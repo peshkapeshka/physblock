@@ -1317,23 +1317,7 @@ impl BlockPart for Deployer {
     /// `DeployerBlock.getStateForPlacement`: рукой от игрока (с Shift — к нему); вал — по
     /// соседним валам.
     fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
-        let c = &e.context;
-        let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
-        let look = mech::nearest_dir(mech::look_vec(c.yaw, c.pitch));
-        let facing = if c.sneaking { look } else { -look };
-        let mut hv = mech::look_vec(c.yaw, 0.0);
-        hv.y = 0.0;
-        let horizontal = mech::nearest_dir(hv);
-        let shaft_toward = |d: IVec3| {
-            level
-                .block_state((pos + d).to_array())
-                .and_then(|b| level.state_string(b))
-                .and_then(|s| kinetics::parse(&s))
-                .is_some_and(|n| kinetics::port(&n, -d))
-        };
-        let along = mech::axis_along_first_pub(facing, horizontal, &shaft_toward);
-        let (a, s) = kinetics::axis_sign(facing);
-        level.block_state_id(&format!("{DEPLOYER}[axis_along_first={along},facing={}]", mech::facing_name(a, s))).map(Some)
+        mech::directional_axis(level, e).map(Some)
     }
 
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut UseItemOnEvent<'_>) -> Option<InteractionResult> {

@@ -1225,3 +1225,4 @@ no Create texture pixels, generated tiles, or other assets are bundled here.
   тяга, строки очков); `src/api/airflow.rs` — поток воздуха и его частицы оттуда же; `src/api/bearings.rs`,
   `src/bearing.rs`, `src/physics.rs` — PropellerBearingBlockEntity, GyroscopicPropellerBearingBlockEntity (остановка,
   наклон оси).
+* Create Aeronautics: `src/potato.rs` (`launch`, множитель урона) — MountedPotatoCannonBlockEntity, PotatoProjectileEntityMixin.

@@ -131,6 +131,28 @@ pub(crate) fn directional(level: &dyn mod_api::LevelHost, e: &mod_api::StateForP
     level.block_state_id(&plotsrv::with_prop(&level.state_string(e.state)?, "facing", facing_name(axis, sign)))
 }
 
+/// `DirectionalAxisKineticBlock.getStateForPlacement`: лицом от игрока (с Shift — к нему), вал
+/// поперёк — по соседним валам.
+pub(crate) fn directional_axis(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<BlockState> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let look = nearest_dir(look_vec(c.yaw, c.pitch));
+    let facing = if c.sneaking { look } else { -look };
+    let mut hv = look_vec(c.yaw, 0.0);
+    hv.y = 0.0;
+    let shaft_toward = |d: IVec3| {
+        level
+            .block_state((pos + d).to_array())
+            .and_then(|b| level.state_string(b))
+            .and_then(|s| kinetics::parse(&s))
+            .is_some_and(|n| kinetics::port(&n, -d))
+    };
+    let along = axis_along_first(facing, nearest_dir(hv), &shaft_toward);
+    let (axis, sign) = kinetics::axis_sign(facing);
+    let text = plotsrv::with_prop(&level.state_string(e.state)?, "axis_along_first", if along { "true" } else { "false" });
+    level.block_state_id(&plotsrv::with_prop(&text, "facing", facing_name(axis, sign)))
+}
+
 pub(crate) fn placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
     let name = level.state_string(e.state)?;
     let c = e.context;

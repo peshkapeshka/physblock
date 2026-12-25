@@ -266,6 +266,21 @@ pub fn directional_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateF
     crate::mech::directional(level, e)
 }
 
+/// То же для блока с валом поперёк лица (`facing` и `axis_along_first`), как рука Create.
+pub fn directional_axis_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<mod_api::BlockState> {
+    crate::mech::directional_axis(level, e)
+}
+
+/// Вал насквозь поперёк лица: ось по `facing` и `axis_along_first`.
+pub fn cross_axis(state: &State<'_>) -> Axis {
+    let facing = state.facing().unwrap_or(Direction::North);
+    match net::gauge_axis(Axis::of(facing).index(), state.is("axis_along_first")) {
+        0 => Axis::X,
+        1 => Axis::Y,
+        _ => Axis::Z,
+    }
+}
+
 /// Подключить вращение к своему типу блок-сущности. Блоки типа должны быть описаны через
 /// [`KineticBlock::define`].
 pub fn attach(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {

@@ -335,6 +335,8 @@ struct Proj {
     /// Перемещение, заданное на этот тик.
     moved: DVec3,
     recovery: f32,
+    /// Множитель урона (`additionalDamageMult`).
+    damage: f32,
     stuck: Option<Stuck>,
 }
 
@@ -346,6 +348,8 @@ struct Stuck {
 }
 
 static SERVER: Mutex<Option<HashMap<u32, Proj>>> = Mutex::new(None);
+/// Снаряд без стрелка, которого сейчас создаёт [`launch`], и номер созданного.
+static LAUNCH: Mutex<(Option<Proj>, Option<u32>)> = Mutex::new((None, None));
 /// Снаряды, которые не удалось убрать внутри события попадания.
 static DISCARD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
@@ -394,6 +398,9 @@ fn save(host: &mut dyn ServerHost, id: u32, p: &Proj) {
     c.insert("Item".into(), Tag::Compound(p.stack.to_nbt(&*host).unwrap_or_default()));
     c.insert("Recovery".into(), f32_tag(p.recovery));
     c.insert("Motion".into(), vec_tag(p.moved));
+    if p.damage != 1.0 {
+        c.insert("Damage".into(), f32_tag(p.damage));
+    }
     if let Some(s) = p.stuck {
         c.insert("StuckOffset".into(), vec_tag(s.offset));
     }
@@ -404,6 +411,14 @@ fn save(host: &mut dyn ServerHost, id: u32, p: &Proj) {
 pub(crate) fn join_level(host: &mut dyn ServerHost, e: &mod_api::EntityJoinLevelEvent<'_>) {
     if e.kind != KIND || server(|s| s.contains_key(&e.entity)) {
         return;
+    }
+    {
+        let mut launch = LAUNCH.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(p) = launch.0.take() {
+            launch.1 = Some(e.entity);
+            server(|s| s.insert(e.entity, p));
+            return;
+        }
     }
     let Ok(Some(c)) = DATA.get_existing(host, Holder::Entity(e.entity)) else { return };
     let stack = match get(&c, "Item") {
@@ -418,9 +433,45 @@ pub(crate) fn join_level(host: &mut dyn ServerHost, e: &mod_api::EntityJoinLevel
         stack,
         moved: tag_vec(get(&c, "Motion")).unwrap_or(DVec3::ZERO),
         recovery: tag_f32(get(&c, "Recovery")),
+        damage: get(&c, "Damage").map_or(1.0, |t| tag_f32(Some(t))),
         stuck: None,
     };
     server(|s| s.insert(e.entity, p));
+}
+
+pub(crate) fn ammo_of(item: &str) -> Option<crate::api::potato::Ammo> {
+    let t = &TYPES[type_for(item)?];
+    Some(crate::api::potato::Ammo { reload_ticks: t.reload, damage: t.damage, split: t.split, knockback: t.knockback, velocity: t.velocity, sound_pitch: t.pitch })
+}
+
+/// Выстрел без стрелка. Бросаемую сущность движок создаёт только от живого существа, поэтому
+/// её создаёт `summon`, а данные снаряд получает при входе в мир ([`join_level`]).
+pub(crate) fn launch(host: &mut dyn ServerHost, dim: &str, at: DVec3, motion: DVec3, stack: &ItemStack, damage: f32) {
+    let Some(ti) = type_for(stack.item().id(&*host).as_str()) else { return };
+    let ty = TYPES[ti];
+    let mut one = stack.clone();
+    if one.set_count(1).is_err() {
+        return;
+    }
+    let base = crate::factory::rotate(DVec3::new(0.0, 0.1, 0.0), 360.0 * fx::rand(), 2);
+    for i in 0..ty.split {
+        let mut m = motion;
+        if ty.split > 1 {
+            let turn = i as f64 * 360.0 / ty.split as f64 + 40.0 * (fx::rand() - 0.5);
+            m += look_at(crate::factory::rotate(base, turn, 2), motion);
+        }
+        let moved = (m + DVec3::new(0.0, -0.05 * ty.gravity as f64, 0.0)) * ty.drag as f64;
+        let p = Proj { dim: dim.to_owned(), ty: ti, stack: one.clone(), moved, recovery: 0.0, damage, stuck: None };
+        let lock = || LAUNCH.lock().unwrap_or_else(|e| e.into_inner());
+        *lock() = (Some(p.clone()), None);
+        host.commands().run_command(&format!(
+            "execute in {dim} run summon {KIND} {:.4} {:.4} {:.4} {{NoGravity:1b,Motion:[{:.6},{:.6},{:.6}]}}",
+            at.x, at.y, at.z, moved.x, moved.y, moved.z
+        ));
+        if let Some(id) = std::mem::take(&mut *lock()).1 {
+            save(host, id, &p);
+        }
+    }
 }
 
 /// `PotatoCannonItem.use` на сервере.
@@ -485,7 +536,7 @@ fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemSta
         // Первый тик Create: `(motion + g) * drag`.
         let moved = (m + DVec3::new(0.0, -0.05 * ty.gravity as f64, 0.0)) * ty.drag as f64;
         let _ = pe.set_velocity(host, moved.to_array());
-        let p = Proj { dim: dim.clone(), ty: ti, stack: one.clone(), moved, recovery: if i != 0 { 0.0 } else { recovery }, stuck: None };
+        let p = Proj { dim: dim.clone(), ty: ti, stack: one.clone(), moved, recovery: if i != 0 { 0.0 } else { recovery }, damage: 1.0, stuck: None };
         save(host, id, &p);
         server(|s| s.insert(id, p));
     }
@@ -869,7 +920,7 @@ fn hit_entity(host: &mut dyn ServerHost, id: u32, p: &Proj, target_id: u32, kind
     let fire = target.fire_ticks(&*host).unwrap_or(0);
     let projectile = host.entity(id);
     let owner_ent = if owner != 0 { host.entity(owner) } else { None };
-    let damage = ty.damage as f32;
+    let damage = ty.damage as f32 * p.damage;
     let hurt = crate::fx::hurt_typed(host, target, DAMAGE_TYPE, "minecraft:thrown", damage, projectile, owner_ent);
     if hurt != Some(true) {
         let _ = target.set_remaining_fire_ticks(host, fire);
@@ -1278,6 +1329,7 @@ pub(crate) fn register_renderers(e: &mut mod_api::RegisterEntityRenderersEvent<'
 /// `AirParticle` с `AirParticleData(1, speed)`: время жизни — путь / `speed`, не больше 60.
 struct Air {
     speed: f64,
+    drag: f64,
 }
 
 fn hash01(seed: u64) -> f64 {
@@ -1300,7 +1352,7 @@ impl mod_api::ParticleProvider for Air {
             }
             p.lifetime = ((len / self.speed) as i32).min(60);
         }
-        air_step(p, DVec3::from_array(p.velocity), 1.0);
+        air_step(p, DVec3::from_array(p.velocity), self.drag);
     }
 }
 
@@ -1378,8 +1430,9 @@ impl mod_api::ParticleProvider for FanAir {
 
 pub(crate) fn register_particles(e: &mut mod_api::RegisterParticleProvidersEvent<'_>) {
     // Пушка: `AirParticleData(1, 1/4f)`; баллон: `AirParticleData(1, .05f)`.
-    e.providers.register("create:air".into(), Arc::new(Air { speed: 0.25 }));
-    e.providers.register("physblock:air_slow".into(), Arc::new(Air { speed: 0.05 }));
+    e.providers.register("create:air".into(), Arc::new(Air { speed: 0.25, drag: 1.0 }));
+    e.providers.register("physblock:air_slow".into(), Arc::new(Air { speed: 0.05, drag: 1.0 }));
+    e.providers.register("physblock:air_shot".into(), Arc::new(Air { speed: 0.1, drag: 0.5 }));
     e.providers.register("physblock:air_fan".into(), Arc::new(FanAir));
     e.providers.register("physblock:air_chute".into(), Arc::new(ChuteAir));
 }

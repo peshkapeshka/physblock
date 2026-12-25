@@ -2685,6 +2685,8 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/shaft",
     "create:block/cogwheel",
     "create:block/large_cogwheel",
+    "create:block/crushing_wheel/block",
+    "create:block/flywheel/block",
     "create:block/creative_motor/block",
     "create:block/creative_motor/block_vertical",
     "aeronautics:block/wooden_propeller/block",

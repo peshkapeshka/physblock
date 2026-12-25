@@ -1955,16 +1955,16 @@ pub(crate) fn mixer_update_tag(nbt: &Compound) -> Option<(String, Tag)> {
 
 /// Рисунок миксера: шестерня крутится, головка опускается в чашу и вертится.
 pub(crate) fn mixer_render(draw: &mut dyn BlockEntityDrawContext, nbt: &Compound, pos: IVec3, speed: f32) {
-    crate::create::spin(draw, [0.0, 1.0, 0.0], [0.5; 3], speed * 0.3, kinetics::phase(kinetics::Kind::Cog, 1, pos));
+    crate::create::turn(draw, [0.0, 1.0, 0.0], [0.5; 3], speed * 0.3, kinetics::phase(kinetics::Kind::Cog, 1, pos));
     create::draw_model(draw, "create:block/cogwheel_shaftless", &[], None);
-    draw.still();
+    crate::create::rest(draw);
     let (off, head) = mixer_head(nbt, speed, draw.partial());
     draw.push();
     draw.translate([0.0, -off, 0.0]);
     create::draw_model(draw, "create:block/mechanical_mixer/pole", &[], None);
-    crate::create::spin(draw, [0.0, 1.0, 0.0], [0.5, 0.0, 0.5], head * 0.6, 0.0);
+    crate::create::turn(draw, [0.0, 1.0, 0.0], [0.5, 0.0, 0.5], head * 0.6, 0.0);
     create::draw_model(draw, "create:block/mechanical_mixer/head", &[], None);
-    draw.still();
+    crate::create::rest(draw);
     draw.pop();
 }
 

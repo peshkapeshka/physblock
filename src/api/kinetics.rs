@@ -499,12 +499,13 @@ pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: 
     let cell = IVec3::from_array(pos);
     let axis = net::unit(node.axis);
     let speed = net::world_speed(cell);
+    let _fast = crate::create::fast();
     let mut turn = [0.0; 3];
     turn[node.axis] = 1.0;
     if def.shaft_ends {
         for sign in [1, -1] {
             let Some(ratio) = a.end(node.axis, axis * sign) else { continue };
-            crate::create::spin(draw, turn, [0.5; 3], speed * ratio as f32 * 0.3, net::phase(Kind::Shaft, node.axis, cell));
+            crate::create::turn(draw, turn, [0.5; 3], speed * ratio as f32 * 0.3, net::phase(Kind::Shaft, node.axis, cell));
             crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(node.axis, sign)), None);
         }
     }
@@ -516,10 +517,10 @@ pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: 
     };
     for part in def.parts.iter().filter(|p| p.when.is_none_or(|test| test(&view))) {
         if part.speed == 0.0 {
-            draw.still();
+            crate::create::rest(draw);
         } else {
             let phase = net::phase(if part.cog { node.kind } else { Kind::Shaft }, node.axis, cell);
-            crate::create::spin(draw, turn, [0.5; 3], speed * part.speed * 0.3, phase);
+            crate::create::turn(draw, turn, [0.5; 3], speed * part.speed * 0.3, phase);
         }
         let turns = match part.pose {
             Pose::Fixed => (0, 0),
@@ -529,7 +530,7 @@ pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: 
         };
         crate::create::draw_model(draw, part.model, &net::turn_steps(turns), None);
     }
-    draw.still();
+    crate::create::rest(draw);
 }
 
 #[cfg(test)]

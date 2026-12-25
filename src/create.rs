@@ -841,17 +841,28 @@ impl BlockEntityPart for Kinetic {
             if let Some((angle, _)) = pondering {
                 draw.spin(axis_vec(axis), [0.5; 3], 0.0, phase + angle);
             } else {
-                self::spin(draw, axis_vec(axis), [0.5; 3], rpm * 0.3, phase);
+                turn(draw, axis_vec(axis), [0.5; 3], rpm * 0.3, phase);
             }
         };
+        // `BlockEntityDrawContext::block` видеокарте не отдать: такие детали крутит сам движок.
+        let spin_block = |draw: &mut dyn mod_api::BlockEntityDrawContext, axis: usize, rpm: f32, phase: f32| {
+            slow();
+            spin(draw, axis, rpm, phase);
+        };
+        let _fast = pondering.is_none().then(fast).flatten();
         match node.kind {
             // Рисует своя часть (`api::kinetics::render`).
             Kind::Addon(_) => {}
             Kind::Shaft | Kind::Cog | Kind::LargeCog => {
                 crate::brackets::render(host, draw, &e.entity.nbt);
                 let offset = if e.block == crate::engine::POWERED { crate::engine::phase(node.axis, pos) } else { kinetics::phase(node.kind, node.axis, pos) };
-                spin(draw, node.axis, speed, offset);
                 let model_id = if e.block == crate::girders::ENCASED { "create:shaft" } else { e.block };
+                if let Some(model) = whole_model(model_id) {
+                    spin(draw, node.axis, speed, offset);
+                    draw_model(draw, model, &kinetics::turn_steps(kinetics::axis_turns(node.axis)), None);
+                    return;
+                }
+                spin_block(draw, node.axis, speed, offset);
                 if let Some(key) = host.block_key(model_id) {
                     draw.block(key, &[("axis", ["x", "y", "z"][node.axis])]);
                 }
@@ -864,7 +875,7 @@ impl BlockEntityPart for Kinetic {
             Kind::Roller => crate::roller::render(host, draw, &e.entity.nbt, &s, pos),
             Kind::Harvester => {
                 // HarvesterRenderer: в мире колесо стоит (крутится только на ходу постройки).
-                draw.still();
+                rest(draw);
                 draw_model(draw, kinetics::HARVESTER_BLADE, &kinetics::turn_steps((0, kinetics::horizontal_turn(node.axis, node.dir))), None);
             }
             Kind::Plough | Kind::Deployer { .. } => {}
@@ -875,7 +886,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 crate::ejector::render(host, draw, &e.entity.nbt, &s, pos);
             }
             Kind::Backtank { .. } => crate::backtank::render(draw, &s, speed, kinetics::phase(Kind::Shaft, 1, pos)),
@@ -885,15 +896,13 @@ impl BlockEntityPart for Kinetic {
             }
             Kind::CrushingWheel => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
-                if let Some(key) = host.block_key(e.block) {
-                    draw.block(key, &[("axis", ["x", "y", "z"][node.axis])]);
-                }
+                draw_model(draw, "create:block/crushing_wheel/block", &kinetics::turn_steps(kinetics::axis_turns(node.axis)), None);
             }
             Kind::Cuckoo => {
                 // CuckooClockRenderer: вал сзади, стрелки по времени суток, дверцы и фигурка.
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                 draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
-                draw.still();
+                rest(draw);
                 let mut v = kinetics::cuckoo_view((0, pos), speed, draw.partial());
                 [v.hour, v.minute] = crate::mysterious_clock::client_hand_angles(host, e.pos, draw.partial());
                 crate::mysterious_clock::view(&mut v, &e.entity.nbt, crate::create::game_time(&*draw), draw.partial());
@@ -925,7 +934,7 @@ impl BlockEntityPart for Kinetic {
                 } else {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
                 }
-                draw.still();
+                rest(draw);
                 let (model, turns) = kinetics::saw_blade(facing, node.reversed, speed);
                 draw_model(draw, model, &kinetics::turn_steps(turns), None);
                 crate::sawing::render(host, draw, &e.entity.nbt, &s, &node, pos, speed);
@@ -956,7 +965,7 @@ impl BlockEntityPart for Kinetic {
                 draw_model(draw, kinetics::FAN_PROPELLER, &back, None);
             }
             Kind::Belt(b) => {
-                draw.still();
+                rest(draw);
                 let time = draw.animation_time();
                 let steps = kinetics::belt_steps(&b);
                 for (model, _, bottom, (from, to)) in kinetics::belt_parts(&b) {
@@ -969,7 +978,7 @@ impl BlockEntityPart for Kinetic {
                     spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                     draw_model(draw, kinetics::BELT_PULLEY, &kinetics::belt_pulley_steps(&b), None);
                 }
-                draw.still();
+                rest(draw);
                 beltinv::draw_items(host, draw, pos);
             }
             Kind::Crank if crate::valve::is_handle(e.block) => {
@@ -977,14 +986,14 @@ impl BlockEntityPart for Kinetic {
                 // крутит сеть — как обычный кинетический блок.
                 let turning = draw_turning_handle(draw, &e.entity.nbt, &s, node.axis, speed);
                 if !turning {
-                    spin(draw, node.axis, speed, 0.0);
+                    spin_block(draw, node.axis, speed, 0.0);
                 }
                 if let Some(key) = host.block_key(e.block) {
                     draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
                 }
             }
             Kind::Crank => {
-                spin(draw, node.axis, speed, 0.0);
+                spin_block(draw, node.axis, speed, 0.0);
                 if let Some(key) = host.block_key(e.block) {
                     draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
                 }
@@ -1042,7 +1051,7 @@ impl BlockEntityPart for Kinetic {
                 }
             }
             Kind::Turntable => {
-                spin(draw, 1, speed, 0.0);
+                spin_block(draw, 1, speed, 0.0);
                 if let Some(key) = host.block_key(e.block) {
                     draw.block(key, &[]);
                 }
@@ -1059,7 +1068,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 if crate::rope::client_has_rope(pos) {
                     // Модель мотка — вдоль X.
                     let steps: &[(usize, f32)] = match node.axis {
@@ -1076,7 +1085,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 crate::valve::draw_pointer(draw, &s, &e.entity.nbt, node.axis);
                 crate::pipes::draw_attachments(host, draw, pos, &s);
             }
@@ -1090,7 +1099,7 @@ impl BlockEntityPart for Kinetic {
                         draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                     }
                 }
-                draw.still();
+                rest(draw);
                 // GaugeRenderer: головка и стрелка на гранях.
                 let fv = machines::facing_vec(kinetics::FACINGS[facing as usize]).unwrap_or(IVec3::Y);
                 let progress = crate::ponder::gauge_dial(e.pos,draw.partial())
@@ -1130,20 +1139,20 @@ impl BlockEntityPart for Kinetic {
             Kind::Crafter { .. } => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Cog, node.axis, pos));
                 draw_model(draw, "create:block/cogwheel_shaftless", &[(1, if node.axis == 0 { 90. } else { 0. }), (0, 90.)], None);
-                draw.still();
+                rest(draw);
                 crate::crafter::render(host, draw, &e.entity.nbt, &s, pos, speed);
             }
             Kind::Board { .. } => {
                 // FlapDisplayRenderer: шестерня без вала (`partialFacingVertical`) и буквы.
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Cog, node.axis, pos));
                 draw_model(draw, "create:block/cogwheel_shaftless", &kinetics::turn_steps(kinetics::facing_turns_up(node.axis, node.dir)), None);
-                draw.still();
+                rest(draw);
                 crate::flapdisplay::render(host, draw, &e.entity.nbt, &s, pos);
             }
             Kind::Hose { .. } => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                 draw_model(draw, "create:block/shaft", &kinetics::turn_steps(kinetics::axis_turns(node.axis)), None);
-                draw.still();
+                rest(draw);
                 crate::hose::draw(draw, &e.entity.nbt, node.axis);
             }
             Kind::Pump { .. } => {
@@ -1155,10 +1164,9 @@ impl BlockEntityPart for Kinetic {
             Kind::Flywheel => {
                 // FlywheelRenderer: колесо (OBJ-модель блокстейта) и вал крутятся вместе.
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
-                if let Some(key) = host.block_key(e.block) {
-                    draw.block(key, &[("axis", ["x", "y", "z"][node.axis])]);
-                }
-                draw_model(draw, "create:block/shaft", &kinetics::turn_steps(kinetics::axis_turns(node.axis)), None);
+                let steps = kinetics::turn_steps(kinetics::axis_turns(node.axis));
+                draw_model(draw, "create:block/flywheel/block", &steps, None);
+                draw_model(draw, "create:block/shaft", &steps, None);
             }
             Kind::ChainConveyor => crate::chainconv::submit(host, draw, &e.entity.nbt, pos, speed),
             Kind::SpeedController => {
@@ -1167,14 +1175,14 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 let above = client_state(host, pos + IVec3::Y).and_then(|s| kinetics::parse(&s));
                 if above.is_some_and(|b| kinetics::controller_drive(&node, &b, IVec3::Y).is_some()) {
                     draw_model(draw, "create:block/rotation_speed_controller/bracket", &kinetics::turn_steps((0, if node.axis == 0 { 90 } else { 0 })), None);
                 }
             }
             Kind::GantryShaft => {
-                spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
+                spin_block(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                 if let Some(key) = host.block_key(e.block) {
                     let part = kinetics::prop(&s, "part").unwrap_or("single");
                     let powered = kinetics::prop(&s, "powered").unwrap_or("false");
@@ -1186,7 +1194,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 draw_gantry_wheels(draw, kinetics::FACINGS[facing as usize], node.reversed, node.axis, speed);
             }
             Kind::Elevator { facing } => {
@@ -1195,7 +1203,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 let turn = kinetics::turn_steps((0, kinetics::elevator_turn(facing)));
                 draw_model(draw, "create:block/elevator_pulley/rope_coil", &turn, None);
                 let drop = kinetics::pulley_drop(pos).unwrap_or(0.0) as f32;
@@ -1223,7 +1231,7 @@ impl BlockEntityPart for Kinetic {
                 }
                 // Катушка каната крутится вместе с валом (AbstractPulleyRenderer).
                 draw_model(draw, kinetics::PULLEY_COIL, &kinetics::turn_steps(kinetics::pulley_coil_turns(node.axis)), None);
-                draw.still();
+                rest(draw);
                 // PulleyRenderer: канат от шкива до магнита (магнит едет вместе с телом).
                 if let Some(drop) = kinetics::pulley_drop(pos) {
                     let top = 0.0f32;
@@ -1241,7 +1249,7 @@ impl BlockEntityPart for Kinetic {
             Kind::Clock => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                 draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
-                draw.still();
+                rest(draw);
                 let deg = kinetics::bearing_angle(0, pos, node.axis, node.dir);
                 draw.push();
                 draw.rotate_about(axis_vec(node.axis), deg, [0.5; 3]);
@@ -1253,7 +1261,7 @@ impl BlockEntityPart for Kinetic {
                 // BearingRenderer: вал сзади и верх, повёрнутый вместе с постройкой.
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
                 draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
-                draw.still();
+                rest(draw);
                 let deg = kinetics::bearing_angle(0, pos, node.axis, node.dir);
                 draw.push();
                 draw.rotate_about(axis_vec(node.axis), deg, [0.5; 3]);
@@ -1266,7 +1274,7 @@ impl BlockEntityPart for Kinetic {
                 for sign in [1, -1] {
                     draw_model(draw, "create:block/shaft_half", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, sign)), None);
                 }
-                draw.still();
+                rest(draw);
                 let off = machines::head_offset(kinetics::client_key(pos), draw.partial());
                 draw.push();
                 draw.translate([0.0, -off, 0.0]);
@@ -1274,7 +1282,7 @@ impl BlockEntityPart for Kinetic {
                 draw.pop();
             }
         }
-        draw.still();
+        rest(draw);
     }
 }
 
@@ -1314,6 +1322,19 @@ fn split_half_speed(host: &dyn ClientHost, pos: IVec3, node: &kinetics::Node, k:
 /// Нарисовать отдельную модель, повёрнутую шагами `steps` вокруг центра клетки.
 pub(crate) fn draw_model(draw: &mut dyn mod_api::BlockEntityDrawContext, name: &str, steps: &[(usize, f32)], shift: Option<mod_api::TerrainUvShift<'_>>) {
     let Some(model) = model_ref(name) else { return };
+    let quick = FAST.get();
+    if let Some(Some(t)) = quick {
+        draw.push();
+        draw.rotate_about(t.axis, t.degrees(draw.animation_time()), t.pivot);
+        draw_posed(draw, name, model, steps, shift, true);
+        draw.pop();
+        return;
+    }
+    draw_posed(draw, name, model, steps, shift, quick.is_some());
+}
+
+/// `quick` — отдать непрозрачную модель видеокарте (`draw.model`), а не считать вершины здесь.
+fn draw_posed(draw: &mut dyn mod_api::BlockEntityDrawContext, name: &str, model: ModelRef, steps: &[(usize, f32)], shift: Option<mod_api::TerrainUvShift<'_>>, quick: bool) {
     if crate::ponder::scene_rendering() {
         push_model_pose(draw, steps);
         let options = mod_api::TerrainModelOptions::default();
@@ -1330,6 +1351,9 @@ pub(crate) fn draw_model(draw: &mut dyn mod_api::BlockEntityDrawContext, name: &
     // модели `render_type` не задан — без этого вместо зубьев сплошной прямоугольник.
     if name.contains("mechanical_saw/blade") || name.contains("_door/") || name.contains("/track/bogey/") || name.contains("/track_overlay/") || name.contains("/track_station/") {
         plain = plain.with_material(mod_api::TerrainMaterial::CutoutMipped);
+    } else if quick && shift.is_none() && draw.model(model, 0xffff_ffff).is_ok() {
+        draw.pop();
+        return;
     }
     match shift {
         // Без прокручиваемой текстуры (не нашлась) лента рисуется неподвижной.
@@ -1373,8 +1397,82 @@ pub(crate) fn terrain(draw: &mut dyn mod_api::BlockEntityDrawContext, model: Mod
     }
     draw.model(model, options.tint | 0xff00_0000).is_ok()
 }
+/// Поворот следующих моделей, пока включён быстрый путь.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Turn {
+    axis: [f32; 3],
+    pivot: [f32; 3],
+    rate: f32,
+    phase: f32,
+}
+
+impl Turn {
+    /// Угол по часам движка — тот же, что у `BlockEntityDrawContext::spin`.
+    fn degrees(&self, time: f64) -> f32 {
+        (time * f64::from(self.rate) + f64::from(self.phase)).rem_euclid(360.0) as f32
+    }
+}
+
+thread_local! {
+    /// Быстрый путь: движок отдаёт модель видеокарте одной записью (`draw.model`), только если
+    /// блок ни разу не позвал `spin`/`still`. Поэтому поворот держим здесь и ставим его в позу.
+    /// `None` — путь выключен, `Some(None)` — деталь стоит.
+    static FAST: std::cell::Cell<Option<Option<Turn>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Быстрый путь до конца жизни значения. В сцене Ponder — None.
+pub(crate) struct FastGuard(());
+
+impl Drop for FastGuard {
+    fn drop(&mut self) {
+        slow();
+    }
+}
+
+pub(crate) fn fast() -> Option<FastGuard> {
+    if crate::ponder::show::frame().is_some() || crate::ponder::scene_rendering() {
+        return None;
+    }
+    FAST.set(Some(None));
+    Some(FastGuard(()))
+}
+
+/// Выключить быстрый путь: дальше крутит движок.
+fn slow() {
+    FAST.set(None);
+}
+
+/// [`spin`] для деталей, которые рисует только [`draw_model`]. Звать, пока поза не повёрнута.
+pub(crate) fn turn(draw: &mut dyn mod_api::BlockEntityDrawContext, axis: [f32; 3], pivot: [f32; 3], rate: f32, phase: f32) {
+    if FAST.get().is_some() {
+        FAST.set(Some(Some(Turn { axis, pivot, rate, phase })));
+    } else {
+        spin(draw, axis, pivot, rate, phase);
+    }
+}
+
+/// Дальше детали стоят (после [`turn`]).
+pub(crate) fn rest(draw: &mut dyn mod_api::BlockEntityDrawContext) {
+    if FAST.get().is_some() {
+        FAST.set(Some(None));
+    } else {
+        draw.still();
+    }
+}
+
+/// Модель блока, у которого blockstate — это она же, повёрнутая по оси.
+fn whole_model(block: &str) -> Option<&'static str> {
+    match block {
+        "create:shaft" => Some("create:block/shaft"),
+        "create:cogwheel" => Some("create:block/cogwheel"),
+        "create:large_cogwheel" => Some("create:block/large_cogwheel"),
+        _ => None,
+    }
+}
+
 /// Вращение в градусах за тик; в сцене Ponder — по её часам.
 pub(crate) fn spin(draw: &mut dyn mod_api::BlockEntityDrawContext, axis: [f32; 3], pivot: [f32; 3], rate: f32, phase: f32) {
+    slow();
     match crate::ponder::show::frame() {
         Some(f) => draw.spin(axis, pivot, 0.0, ((f.clock as f64 + f64::from(f.partial)) * f64::from(rate) % 360.0) as f32 + phase),
         None => draw.spin(axis, pivot, rate, phase),
@@ -1403,19 +1501,21 @@ fn submit_scene_model(
 
 // ───────────────────────── модели ─────────────────────────
 
-static MODELS: Mutex<Vec<(&'static str, ModelRef)>> = Mutex::new(Vec::new());
+static MODELS: std::sync::LazyLock<Mutex<HashMap<&'static str, ModelRef>>> = std::sync::LazyLock::new(Default::default);
 
 pub(crate) fn model_ref(name: &str) -> Option<ModelRef> {
-    MODELS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(n, _)| *n == name).map(|(_, m)| *m)
+    MODELS.lock().unwrap_or_else(|e| e.into_inner()).get(name).copied()
 }
 
 /// Найти отдельные модели после загрузки ресурсов (и после каждой перезагрузки).
 pub(crate) fn resolve_models(host: &dyn ClientHost) {
-    let mut out = Vec::new();
+    let mut out = HashMap::new();
     for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::cart::visual::MODELS).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
         let Ok(id) = mod_api::Identifier::parse(name) else { continue };
         match host.render_assets().model(&id) {
-            Ok(m) => out.push((name, m)),
+            Ok(m) => {
+                out.insert(name, m);
+            }
             Err(e) => eprintln!("physblock: модель {name} не найдена: {e:?}"),
         }
     }
@@ -2246,6 +2346,41 @@ fn wheel_budget(host: &dyn ClientHost, pos: IVec3, large: bool) -> bool {
     }
     w.used += verts;
     true
+}
+
+#[cfg(test)]
+mod fast_path_tests {
+    use super::*;
+
+    #[test]
+    fn turn_angle_wraps_and_keeps_phase_in_long_sessions() {
+        let t = Turn { axis: [0.0, 1.0, 0.0], pivot: [0.5; 3], rate: 19.25, phase: 22.5 };
+        assert!((t.degrees(0.0) - 22.5).abs() < 1e-3);
+        assert!((t.degrees(10.0) - 215.0).abs() < 1e-3);
+        // Целое число оборотов; за сто миллионов тиков точность та же.
+        assert!((t.degrees(75.0 * 1_500_000.0) - 22.5).abs() < 1e-2);
+        let back = Turn { rate: -19.25, ..t };
+        assert!((0.0..360.0).contains(&back.degrees(10.0)));
+    }
+
+    #[test]
+    fn fast_path_ends_with_its_guard() {
+        {
+            let _g = fast().expect("вне Ponder путь включён");
+            assert_eq!(FAST.get(), Some(None));
+        }
+        assert_eq!(FAST.get(), None);
+    }
+
+    #[test]
+    fn whole_models_are_registered() {
+        for block in ["create:shaft", "create:cogwheel", "create:large_cogwheel"] {
+            assert!(kinetics::EXTRA_MODELS.contains(&whole_model(block).unwrap()));
+        }
+        for m in ["create:block/crushing_wheel/block", "create:block/flywheel/block"] {
+            assert!(kinetics::EXTRA_MODELS.contains(&m));
+        }
+    }
 }
 
 #[cfg(test)]

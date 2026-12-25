@@ -32,6 +32,11 @@ KineticBlock::new("mymod:doubler").shape(|s| {
 
 `.cog(Cog::Small)` и `.cog(Cog::Large)` добавляют зубья вокруг оси: цепляются и друг за друга, и за шестерни Create.
 
+`.outer_cog(|state| k)` — малая шестерня снаружи, которая крутится отдельно от вала: в `k` раз быстрее его, 0 —
+расцеплены. Вести может и вал, и шестерня. Если от шестерни вал пришлось бы раскрутить выше предельной скорости, они
+расцепляются. На ходу отношение меняет `kinetics::set_outer_ratio` (зовите каждый тик), скорость — `outer_speed` на
+сервере и `client_outer_speed` на клиенте. Её деталь помечают `Part::along_axis("…").outer()`.
+
 Блок с валом сзади ставят как подшипник Create — к соседнему валу, а без него лицом к игроку:
 `kinetics::directional_placement(level, e)` в `state_for_placement`. Для блока с валом поперёк лица (свойства `facing` и
 `axis_along_first`, как у руки) — `kinetics::directional_axis_placement`, а сам вал —

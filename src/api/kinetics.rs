@@ -90,12 +90,13 @@ pub struct Part {
     pose: Pose,
     speed: f32,
     cog: bool,
+    outer: bool,
     when: Option<fn(&State<'_>) -> bool>,
 }
 
 impl Part {
     fn new(model: &str, pose: Pose) -> Part {
-        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, when: None }
+        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, when: None }
     }
 
     /// Модель без поворота, крутится вокруг оси блока.
@@ -130,6 +131,13 @@ impl Part {
         self
     }
 
+    /// Деталь — наружная шестерня ([`KineticBlock::outer_cog`]): крутится с её скоростью.
+    pub fn outer(mut self) -> Part {
+        self.outer = true;
+        self.cog = true;
+        self
+    }
+
     /// Рисовать, только когда это верно для состояния блока.
     pub fn when(mut self, test: fn(&State<'_>) -> bool) -> Part {
         self.when = Some(test);
@@ -142,6 +150,7 @@ type OfState<T> = Box<dyn Fn(&State<'_>) -> T + Send + Sync>;
 pub(crate) struct Def {
     shape: OfState<Shape>,
     cog: Cog,
+    outer: Option<OfState<f32>>,
     impact: f64,
     capacity: f64,
     generated: Option<OfState<f32>>,
@@ -163,6 +172,7 @@ impl KineticBlock {
         let def = Def {
             shape: Box::new(|s| Shape::through(s.axis().unwrap_or(Axis::Y))),
             cog: Cog::None,
+            outer: None,
             impact: 0.0,
             capacity: 0.0,
             generated: None,
@@ -206,6 +216,15 @@ impl KineticBlock {
 
     pub fn cog(mut self, cog: Cog) -> Self {
         self.def.cog = cog;
+        self
+    }
+
+    /// Малая шестерня снаружи, которая крутится отдельно от вала: `ratio` — её скорость
+    /// относительно вала, 0 — расцеплены. Вести может и вал, и шестерня; если от шестерни вал
+    /// пришлось бы раскрутить выше предельной скорости, они расцепляются. Отношение не из
+    /// состояния блока задаёт [`set_outer_ratio`].
+    pub fn outer_cog(mut self, ratio: impl Fn(&State<'_>) -> f32 + Send + Sync + 'static) -> Self {
+        self.def.outer = Some(Box::new(ratio));
         self
     }
 
@@ -345,6 +364,11 @@ pub fn speed_in(dimension: &str, pos: [i32; 3]) -> f32 {
     crate::mech::speed_at(dimension, IVec3::from_array(pos)) as f32
 }
 
+/// Предельная скорость, об/мин (`maxRotationSpeed` Create).
+pub fn max_speed() -> f32 {
+    net::max_rpm() as f32
+}
+
 /// Сервер: сеть блока.
 pub fn network(host: &dyn ServerHost, pos: [i32; 3]) -> Network {
     let (stress, capacity) = crate::mech::stress_at(host.dimension(), IVec3::from_array(pos));
@@ -366,6 +390,7 @@ pub fn client_network(pos: [i32; 3]) -> Option<Network> {
 #[derive(Clone, Copy, Default)]
 struct Live {
     rpm: Option<f32>,
+    ratio: Option<f32>,
     impact: Option<f64>,
     capacity: Option<f64>,
     /// Блок уже был в сети: пропадёт — запись тоже.
@@ -384,6 +409,21 @@ fn live(host: &dyn ServerHost, pos: [i32; 3], change: impl FnOnce(&mut Live)) {
 pub fn set_generated_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
     let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
     live(host, pos, |l| l.rpm = Some(rpm));
+}
+
+/// Сервер: скорость наружной шестерни относительно вала вместо описанной; 0 — расцепить.
+pub fn set_outer_ratio(host: &dyn ServerHost, pos: [i32; 3], ratio: f32) {
+    live(host, pos, |l| l.ratio = Some(if ratio.is_finite() { ratio } else { 0.0 }));
+}
+
+/// Сервер: скорость наружной шестерни, об/мин.
+pub fn outer_speed(host: &dyn ServerHost, pos: [i32; 3]) -> f32 {
+    crate::mech::speed_at(host.dimension(), IVec3::from_array(pos) + net::OUTER) as f32
+}
+
+/// Клиент: скорость наружной шестерни.
+pub fn client_outer_speed(pos: [i32; 3]) -> f32 {
+    net::world_speed(IVec3::from_array(pos) + net::OUTER)
 }
 
 /// Сервер: нагрузка блока за 1 об/мин вместо описанной.
@@ -405,6 +445,9 @@ pub(crate) fn prepare(dim: &str, nodes: &mut HashMap<IVec3, Node>) {
         l.seen = true;
         if let Some(v) = l.rpm {
             a.rpm = v.to_bits();
+        }
+        if let (Some(v), Some(_)) = (l.ratio, a.gear) {
+            a.gear = Some(v.to_bits());
         }
         if let Some(v) = l.impact {
             a.impact = (v as f32).to_bits();
@@ -432,6 +475,8 @@ pub struct Addon {
     ends: [u32; 2],
     far: u32,
     pub(crate) cog: Cog,
+    /// Скорость наружной шестерни относительно вала; None — её нет.
+    gear: Option<u32>,
     rpm: u32,
     impact: u32,
     capacity: u32,
@@ -448,6 +493,16 @@ impl Addon {
     /// Скорость дальней от источника половины относительно ближней.
     pub(crate) fn far(&self) -> f64 {
         f32::from_bits(self.far) as f64
+    }
+
+    pub(crate) fn gear(&self) -> Option<f64> {
+        self.gear.map(|g| f32::from_bits(g) as f64)
+    }
+
+    /// Узел наружной шестерни: только зубья, без нагрузки и мощности.
+    pub(crate) fn outer(&self) -> Option<Addon> {
+        self.gear?;
+        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -486,6 +541,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
         ends: shape.ends.map(f32::to_bits),
         far: shape.far.to_bits(),
         cog: def.cog,
+        gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
         impact: (def.impact as f32).to_bits(),
         capacity: (def.capacity as f32).to_bits(),
@@ -591,6 +647,7 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
             crate::create::rest(draw);
         } else {
             let phase = net::phase(if part.cog { node.kind } else { Kind::Shaft }, node.axis, cell);
+            let speed = if part.outer { net::world_speed(cell + net::OUTER) } else { speed };
             crate::create::turn(draw, turn, [0.5; 3], speed * part.speed * 0.3, phase);
         }
         let turns = match part.pose {
@@ -673,6 +730,44 @@ mod tests {
             assert_eq!(line(facing, motor, 0), (own, Some(-own)));
             assert_eq!(line(facing, motor, 1), (own, None));
         }
+    }
+
+    #[test]
+    fn outer_cog_turns_apart_from_the_shaft() {
+        KineticBlock::new("apitest:outer").shape(|_| Shape::through(Axis::X)).outer_cog(|s| s.number("n").unwrap_or(0) as f32 / 4.0).define();
+        let cog = IVec3::Y;
+        // Мотор на валу либо на шестерне рядом с наружной.
+        let run = |n: u8, rpm: i32, by_shaft: bool| {
+            let (middle, motor) = (format!("apitest:outer[n={n}]"), format!("create:creative_motor[facing=east,rpm=p{rpm}]"));
+            let mut all = nodes(&[(IVec3::ZERO, &middle), (cog, "create:cogwheel[axis=x]"), (IVec3::X, "create:shaft[axis=x]"), (if by_shaft { IVec3::NEG_X } else { cog - IVec3::X }, &motor)]);
+            net::add_outer(&mut all);
+            let v = net::solve(&all);
+            [IVec3::X, net::OUTER, cog].map(|p| v.get(&p).copied())
+        };
+        assert_eq!(run(4, 32, true), [Some(32.0), Some(32.0), Some(-32.0)]);
+        assert_eq!(run(1, 32, true), [Some(32.0), Some(8.0), Some(-8.0)]);
+        assert_eq!(run(1, 32, false), [Some(-128.0), Some(-32.0), Some(32.0)]);
+        // 0 — расцеплены, и каждая половина живёт сама.
+        assert_eq!(run(0, 32, true), [Some(32.0), None, None]);
+        assert_eq!(run(0, 32, false), [None, Some(-32.0), Some(32.0)]);
+        // Вал пошёл бы вчетверо быстрее 128: расцепляется, а не ломается.
+        assert_eq!(run(1, 128, false), [None, Some(-128.0), Some(128.0)]);
+    }
+
+    #[test]
+    fn opposed_outer_cog_breaks_whole_block() {
+        KineticBlock::new("apitest:outer_pair").shape(|_| Shape::through(Axis::X)).outer_cog(|_| 1.0).define();
+        let mut all = nodes(&[
+            (IVec3::NEG_X, "create:creative_motor[facing=east,rpm=p32]"),
+            (IVec3::new(-1, 1, 0), "create:creative_motor[facing=east,rpm=p32]"),
+            (IVec3::Y, "create:cogwheel[axis=x]"),
+        ]);
+        let known = all.clone();
+        all.insert(IVec3::ZERO, net::parse("apitest:outer_pair").unwrap());
+        net::add_outer(&mut all);
+        let (speeds, _, broken) = net::solve_breaking(&all, &HashMap::new(), &HashMap::new(), &known);
+        assert_eq!(broken, [IVec3::ZERO]);
+        assert_eq!((speeds.get(&net::OUTER), speeds.get(&IVec3::Y)), (None, Some(&32.0)));
     }
 
     #[test]

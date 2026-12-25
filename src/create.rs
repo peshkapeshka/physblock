@@ -1589,6 +1589,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     let links = crate::chainconv::take_links(dim);
     let engines = crate::engine::prepare(host, dim, level, &ticked, &mut nodes);
     let mut sequences = crate::sequencer::prepare(host, level, &mut nodes);
+    kinetics::add_outer(&mut nodes);
     let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).remove(dim).unwrap_or_default();
     let (mut speeds, mut nets, mut broken) = kinetics::solve_breaking(&nodes, &links, &engines, &known);
     if crate::sequencer::step(host, level, dim, &mut nodes, &speeds, &mut sequences) {
@@ -1596,6 +1597,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     }
     for p in broken {
         nodes.remove(&p);
+        nodes.remove(&(p + kinetics::OUTER));
         destroy_kinetic(host, level, p, bodies.get(&p).map(|(_, local, pose)| pose.to_world(local.as_dvec3() + 0.5)));
     }
     KNOWN.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(dim.to_owned(), nodes.clone());
@@ -1623,6 +1625,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 let p = base + v.local;
                 if nodes.contains_key(&p) {
                     on_body.insert(p, (*id, v.local));
+                }
+                if nodes.contains_key(&(p + kinetics::OUTER)) {
+                    on_body.insert(p + kinetics::OUTER, (*id, v.local + kinetics::OUTER));
                 }
             }
         }

@@ -687,8 +687,40 @@ pub fn gantry_pinion(shaft_axis: usize, shaft_dir: i32, pin_axis: usize, pin_dir
     if flip { -m } else { m }
 }
 
+/// Наружная шестерня блока аддона — второй узел той же клетки, под ключом «клетка + OUTER».
+/// Столько по высоте не бывает ни в мире, ни на участке тела.
+pub(crate) const OUTER: IVec3 = IVec3::new(0, 1 << 24, 0);
+
+/// Наружная ли это шестерня.
+pub(crate) fn is_outer(p: IVec3) -> bool {
+    p.y >= OUTER.y / 2
+}
+
+/// Клетка узла.
+pub(crate) fn cell_of(p: IVec3) -> IVec3 {
+    if is_outer(p) { p - OUTER } else { p }
+}
+
+/// Наружная шестерня блока, если она у него есть.
+pub(crate) fn outer_node(n: &Node) -> Option<Node> {
+    let Kind::Addon(a) = n.kind else { return None };
+    Some(Node { kind: Kind::Addon(a.outer()?), ..*n })
+}
+
+/// Добавить блокам их наружные шестерни.
+pub(crate) fn add_outer(nodes: &mut HashMap<IVec3, Node>) {
+    let more: Vec<_> = nodes.iter().filter_map(|(p, n)| Some((*p + OUTER, outer_node(n)?))).collect();
+    nodes.extend(more);
+}
+
 /// Передача между соседями: скорость `b` = скорость `a` × ответ. None — не связаны.
 pub fn link(pa: IVec3, a: &Node, pb: IVec3, b: &Node) -> Option<f64> {
+    if pa.y.abs_diff(pb.y) == OUTER.y as u32 && cell_of(pa) == cell_of(pb) {
+        let Kind::Addon(k) = a.kind else { return None };
+        let r = k.gear().filter(|r| *r != 0.0)?;
+        return Some(if is_outer(pb) { r } else { 1.0 / r });
+    }
+    let (pa, pb) = (cell_of(pa), cell_of(pb));
     let d = pb - pa;
     let l1 = d.x.abs() + d.y.abs() + d.z.abs();
     if l1 == 1 && port(a, d) && port(b, -d) {
@@ -892,15 +924,17 @@ pub(crate) fn solve_breaking(
     let mut left;
     let mut current = nodes;
     loop {
-        let mut p = Propagator { nodes: current, extra, engines, active: HashSet::new(), speed: HashMap::new(), parent: HashMap::new(), group: HashMap::new() };
+        let outer = current.keys().any(|p| is_outer(*p));
+        let mut p = Propagator { outer, nodes: current, extra, engines, active: HashSet::new(), speed: HashMap::new(), parent: HashMap::new(), group: HashMap::new() };
         match p.run(known) {
             Ok(()) => {
                 let (speeds, nets) = p.finish();
                 return (speeds, nets, broken);
             }
             Err(pos) => {
-                broken.push(pos);
-                left = nodes.iter().filter(|(p, _)| !broken.contains(p)).map(|(p, n)| (*p, *n)).collect::<HashMap<_, _>>();
+                // Блок ломается целиком, с наружной шестернёй.
+                broken.push(cell_of(pos));
+                left = nodes.iter().filter(|(p, _)| !broken.contains(&cell_of(**p))).map(|(p, n)| (*p, *n)).collect::<HashMap<_, _>>();
                 current = &left;
             }
         }
@@ -910,6 +944,8 @@ pub(crate) fn solve_breaking(
 /// `RotationPropagator`: блок берёт скорость у более быстрого соседа (`setSource`), равные и
 /// более медленные источники лишь добавляют мощность.
 struct Propagator<'a> {
+    /// Есть ли в сетях наружные шестерни: без них вторые узлы клеток не ищутся.
+    outer: bool,
     nodes: &'a HashMap<IVec3, Node>,
     extra: &'a HashMap<IVec3, Vec<IVec3>>,
     engines: &'a HashMap<IVec3, f64>,
@@ -930,7 +966,7 @@ impl Propagator<'_> {
 
     /// Направление на источник блока; дальняя связь (цепь конвейеров) — ноль.
     fn source_dir(&self, p: IVec3) -> Option<IVec3> {
-        let d = *self.parent.get(&p)? - p;
+        let d = cell_of(*self.parent.get(&p)?) - cell_of(p);
         Some(if d.abs().max_element() > 1 { IVec3::ZERO } else { d })
     }
 
@@ -952,12 +988,16 @@ impl Propagator<'_> {
     /// Соседи, с которыми блок может быть связан.
     fn around(&self, p: IVec3) -> Vec<IVec3> {
         let mut out = Vec::new();
+        let cell = cell_of(p);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for dz in -1..=1 {
-                    let q = p + IVec3::new(dx, dy, dz);
+                    let q = cell + IVec3::new(dx, dy, dz);
                     if q != p && self.active.contains(&q) {
                         out.push(q);
+                    }
+                    if self.outer && q + OUTER != p && self.active.contains(&(q + OUTER)) {
+                        out.push(q + OUTER);
                     }
                 }
             }
@@ -979,7 +1019,14 @@ impl Propagator<'_> {
     /// если источником станет `p`.
     fn conveyed(&self, p: IVec3, q: IVec3) -> Option<(f64, f64)> {
         let s = *self.speed.get(&p)?;
-        let (a, b, d) = (&self.nodes[&p], &self.nodes[&q], q - p);
+        let (a, b, d) = (&self.nodes[&p], &self.nodes[&q], cell_of(q) - cell_of(p));
+        if d == IVec3::ZERO {
+            let r = link(p, a, q, b)?;
+            // Вал, которому шестерня дала бы скорость выше предельной, расцепляется с ней.
+            let wheel = if is_outer(p) { s } else { self.speed.get(&q).copied().unwrap_or(0.0) };
+            let shaft = if is_outer(p) { s * r } else { wheel / r };
+            return (shaft.abs() <= max_rpm() + 1e-6).then_some((s * r, s * r));
+        }
         if d.abs().max_element() > 1 {
             return Some((s, s));
         }
@@ -2964,6 +3011,10 @@ pub fn place_helper(held: Kind, at: IVec3, target: &Node, hit: [f64; 3], face: [
     // малая шестерня без вала (`PumpBlock implements ICogWheel`): к ней — только зубьями.
     let helped = |k: Kind| matches!(k, Kind::Shaft | Kind::Cog | Kind::LargeCog | Kind::Motor | Kind::Propeller { .. });
     let pump = matches!(target.kind, Kind::Pump { .. });
+    // Блок с наружной шестернёй ведёт себя так же.
+    let outer = outer_node(target);
+    let pump = pump || outer.is_some();
+    let target = outer.as_ref().unwrap_or(target);
     if !helped(held) || !(helped(target.kind) || pump) {
         return None;
     }

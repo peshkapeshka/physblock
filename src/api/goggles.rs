@@ -54,6 +54,14 @@ impl Tooltip<'_> {
         self.0.push(indent, spans);
     }
 
+    /// Длинный текст с переносом, как у подсказок Create: серый, `_выделенное_` — белым.
+    pub fn wrapped(&mut self, host: &dyn ClientHost, text: &str) {
+        let width = |s: &str| host.text_width(&mod_api::Text::literal(s)).map_or(0.0, |w| w as f32);
+        for row in crate::exception::cut(text, &width) {
+            self.0.push(0, row.into_iter().map(|(t, lit)| (t, if lit { WHITE } else { GRAY })).collect());
+        }
+    }
+
     /// Пустая строка.
     pub fn blank(&mut self) {
         self.0.blank();

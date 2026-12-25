@@ -637,6 +637,14 @@ impl Search<'_> {
                 return Err(crate::exception::error("structureTooLarge", &[limit.to_string()]));
             }
         }
+        // Create спрашивает клей на каждой грани, и у взятых раньше соседей тоже (`isGlued` в
+        // `moveBlock`): область, чьи блоки уже держало что-то другое, уезжает вместе с ними.
+        let taken: HashSet<IVec3> = cells.iter().copied().collect();
+        for g in self.glue.iter().filter(|g| !g.honey) {
+            if !used.contains(g) && g.bonds(&taken) {
+                used.push(*g);
+            }
+        }
         Ok((cells, used))
     }
 

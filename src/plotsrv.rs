@@ -132,7 +132,9 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
             if sub.plot == Some(job.base) {
                 sub.plot_ready = true;
                 // Клей тела теперь стоит метками на его участке.
-                for b in std::mem::take(&mut sub.bearing_glue) {
+                let glue = sub.taken_glue();
+                sub.bearing_glue.clear();
+                for b in glue {
                     create::add_glue(host, dim, b.shift(job.base));
                 }
                 crate::advancements::bearing_ready(&*host, level, dim, child, &world.scene, sub);

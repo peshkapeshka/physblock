@@ -172,6 +172,8 @@ struct TrackMotion {
 
 /// Группа столкновений секций мира.
 const WORLD_GROUP: Group = Group::GROUP_1;
+/// Вагоны поездов.
+const RAIL_GROUP: Group = Group::GROUP_4;
 
 /// Сила тяжести по умолчанию (Sable `DEFAULT_GRAVITY`: 11 м/с², не 9.81).
 pub const SABLE_GRAVITY: f64 = 11.0;
@@ -196,6 +198,20 @@ fn body_groups(carried: bool) -> InteractionGroups {
         InteractionGroups::new(Group::ALL, Group::ALL.difference(WORLD_GROUP), InteractionTestMode::And)
     } else {
         InteractionGroups::all()
+    }
+}
+
+/// Вагоны: сквозь мир и друг сквозь друга. В Create поезд с блоками не сталкивается
+/// (`supportsTerrainCollision` верно только для поступательных построек), а столкновение поездов
+/// считает `Train.collideWithOtherTrains` по рельсам (`railway/train/crash.rs`). Контакт с землёй
+/// или соседним вагоном на кривой обрывал ход: поезд трясло или он вставал. Свободные тела толкает.
+fn rail_groups() -> InteractionGroups {
+    InteractionGroups::new(RAIL_GROUP, Group::ALL.difference(WORLD_GROUP | RAIL_GROUP), InteractionTestMode::And)
+}
+
+impl Body {
+    fn groups(&self) -> InteractionGroups {
+        if self.track.is_some() { rail_groups() } else { body_groups(self.carried || self.no_world) }
     }
 }
 
@@ -552,14 +568,20 @@ impl Scene {
                 false,
             );
         }
+        let groups = body.groups();
         self.attach_colliders(handle, id, &free);
         let ghosts = self.world.bodies.get(handle).map(|rb| rb.colliders().to_vec()).unwrap_or_default();
-        for c in ghosts {
+        for &c in &ghosts {
             if let Some(col) = self.world.colliders.get_mut(c) {
                 col.set_collision_groups(InteractionGroups::none());
             }
         }
         self.attach_colliders(handle, id, &solid);
+        for c in self.world.bodies.get(handle).map(|rb| rb.colliders().to_vec()).unwrap_or_default() {
+            if let Some(col) = self.world.colliders.get_mut(c).filter(|_| !ghosts.contains(&c)) {
+                col.set_collision_groups(groups);
+            }
+        }
         if let Some(rb) = self.world.bodies.get_mut(handle) {
             rb.recompute_mass_properties_from_colliders(&self.world.colliders);
         }
@@ -585,11 +607,11 @@ impl Scene {
             );
         }
         self.attach_colliders(handle, id, blocks);
-        let carried = self.bodies.get(&id).is_some_and(|b| (b.carried && b.track.is_none()) || b.no_world);
-        if carried && let Some(rb) = self.world.bodies.get(handle) {
+        let groups = self.bodies.get(&id).map_or_else(InteractionGroups::all, Body::groups);
+        if let Some(rb) = self.world.bodies.get(handle) {
             for c in rb.colliders().to_vec() {
                 if let Some(col) = self.world.colliders.get_mut(c) {
-                    col.set_collision_groups(body_groups(true));
+                    col.set_collision_groups(groups);
                 }
             }
         }
@@ -880,7 +902,7 @@ impl Scene {
             rb.set_angular_damping(0.);
             for &handle in rb.colliders() {
                 if let Some(c) = self.world.colliders.get_mut(handle) {
-                    c.set_collision_groups(InteractionGroups::all());
+                    c.set_collision_groups(rail_groups());
                 }
             }
         }

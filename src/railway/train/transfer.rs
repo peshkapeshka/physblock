@@ -659,7 +659,7 @@ pub(super) fn carry(dim: &str, w: &mut LevelWorld) -> Vec<(u64, DVec3, DQuat)> {
         for c in &t.cars {
             let Some((id, start)) = c.body_in(false).and_then(|b| Some((b, w.scene.pose(b)?))) else { continue };
             let delta = c.origin + c.rotation * start.com_local - start.com_world();
-            let turn = (c.rotation * start.rotation.inverse()).to_scaled_axis();
+            let turn = crate::shape::turn_between(start.rotation, c.rotation);
             let axis = (start.rotation * -t.front.as_dvec3()).normalize_or_zero();
             w.scene.drive_rail_body(id, delta / crate::DT, turn / crate::DT, axis);
             out.push((id, delta / crate::DT, DQuat::from_scaled_axis(turn)));

@@ -1683,6 +1683,19 @@ impl GlueBox {
     pub(crate) fn new(a: IVec3, b: IVec3) -> Self {
         GlueBox { lo: a.min(b), hi: a.max(b), honey: false }
     }
+    /// Склеены ли ею хоть две соседние клетки постройки.
+    pub(crate) fn bonds(&self, cells: &HashSet<IVec3>) -> bool {
+        cells.iter().any(|&p| self.contains(p) && [IVec3::X, IVec3::Y, IVec3::Z].iter().any(|&d| self.contains(p + d) && cells.contains(&(p + d))))
+    }
+    /// `minimisedGlue` (`Contraption.removeBlocksFromWorld`): область суперклея обрезается по
+    /// уехавшим блокам, а из одного блока — пропадает. Иначе после разборки она висит в воздухе.
+    pub(crate) fn cropped(&self, cells: impl Iterator<Item = IVec3>) -> Option<Self> {
+        if self.honey {
+            return Some(*self);
+        }
+        let (lo, hi) = cells.filter(|p| self.contains(*p)).map(|p| (p, p)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))?;
+        (lo != hi).then_some(GlueBox { lo, hi, honey: false })
+    }
     /// Та же область после переноса: клетка → клетка.
     pub(crate) fn map(&self, f: impl Fn(IVec3) -> IVec3) -> Self {
         GlueBox { honey: self.honey, ..Self::new(f(self.lo), f(self.hi)) }
@@ -1773,7 +1786,7 @@ pub(crate) fn remove_glue(host: &mut dyn ServerHost, dim: &str, b: GlueBox) {
 
 /// Склейки тела в его сетке: ещё не записанные и стоящие метками на участке.
 pub(crate) fn body_glue(host: &dyn ServerHost, dim: &str, sub: &SubLevel) -> Vec<GlueBox> {
-    let mut out = sub.bearing_glue.clone();
+    let mut out = sub.taken_glue();
     if let Some(base) = sub.plot {
         let slot = plot::slot_of(base);
         out.extend(
@@ -2168,6 +2181,12 @@ mod tests {
         let c = GlueBox::new(IVec3::new(4, 60, 5), IVec3::new(5, 60, 5));
         assert_eq!(c.shift(IVec3::X).lo.x, 5);
         assert!(a.contains(IVec3::new(0, 62, 7)));
+        // Область 1×3×1, из постройки в ней два нижних блока; ни одной пары — клей остаётся в мире.
+        let g = GlueBox::new(IVec3::ZERO, IVec3::Y * 2);
+        let cells: HashSet<IVec3> = [IVec3::ZERO, IVec3::Y, IVec3::X].into();
+        assert!(g.bonds(&cells) && !g.bonds(&[IVec3::ZERO, IVec3::X].into()));
+        assert_eq!(g.cropped(cells.iter().copied()), Some(GlueBox::new(IVec3::ZERO, IVec3::Y)));
+        assert_eq!(g.cropped([IVec3::ZERO].into_iter()), None);
         assert_eq!(uuid_text(0x0123_4567_89ab_cdef_0011_2233_4455_6677), "01234567-89ab-cdef-0011-223344556677");
     }
 }

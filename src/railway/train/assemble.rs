@@ -384,7 +384,7 @@ fn prepare(
                 .filter(|b| !used.contains(b))
                 .collect::<Vec<_>>(),
         );
-        let local_glue = used_here.iter().map(|b| [b.lo - min, b.hi - min]).collect();
+        let local_glue = used_here.iter().filter_map(|b| b.cropped(cells.iter().copied())).map(|b| [b.lo - min, b.hi - min]).collect();
         cars.push(Carriage {
             plot: IVec3::ZERO,
             cells: cells.iter().map(|p| *p - min).collect(),

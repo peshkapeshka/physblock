@@ -1224,7 +1224,7 @@ fn tick_one(
         let (pos, rot) = transfer::placed(dim, &g, car, t.front).unwrap_or((start.origin, start.rotation));
         let delta = pos + rot * start.com_local - start.com_world();
         let axis = (start.rotation * -t.front.as_dvec3()).normalize_or_zero();
-        let turn = (rot * start.rotation.inverse()).to_scaled_axis();
+        let turn = crate::shape::turn_between(start.rotation, rot);
         targets.push((id, start, delta, axis, turn));
         w.scene.drive_rail_body(id, delta / crate::DT, turn / crate::DT, axis);
     }
@@ -1238,7 +1238,7 @@ fn tick_one(
 fn solved_fraction(start: BodyPose, end: BodyPose, linear: DVec3, turn: DVec3) -> f64 {
     let mut f = 1_f64;
     for (wanted, actual) in [(linear,end.com_world()-start.com_world()),
-            (turn,(end.rotation*start.rotation.inverse()).to_scaled_axis())] {
+            (turn,crate::shape::turn_between(start.rotation, end.rotation))] {
         if wanted.length_squared() > 1e-14 {
             let a = actual.dot(wanted)/wanted.length_squared();
             // Finite step integration can undershoot a rotation very slightly
@@ -1370,7 +1370,7 @@ fn finish_step(h:&mut dyn ServerHost,l:LevelRef,dim:&str,w:&mut LevelWorld,t:&mu
             if let Some(p) = old {
                 let com = c.origin + c.rotation * p.com_local;
                 let v = (com - p.to_world(p.com_local)) / crate::DT;
-                let angular = (c.rotation * p.rotation.inverse()).to_scaled_axis() / crate::DT;
+                let angular = crate::shape::turn_between(p.rotation, c.rotation) / crate::DT;
                 w.scene.rail_velocity(id, v, angular);
             }
             w.scene.set_pose(id, c.origin, c.rotation);
@@ -1642,7 +1642,7 @@ mod tests {
     }
 
     #[test]
-    fn driven_wagon_hits_world_and_pushes_free_blocks() {
+    fn driven_wagon_pushes_free_blocks_until_a_wall_pins_them() {
         let mut scene = Scene::new();
         scene.set_gravity(0.);
         let id = rolling_car(&mut scene);
@@ -1656,6 +1656,7 @@ mod tests {
         }
         let x = scene.pose(id).unwrap().origin.x;
         let cargo_x = scene.pose(cargo).unwrap().origin.x;
+        // Мир держит свободный блок, а не вагон (`terrain_neither_stops_nor_shakes_a_wagon`).
         assert!(x > 0.4 && x < 1.2, "wagon x={x}");
         assert!(cargo_x > 1.6 && cargo_x < 2.2, "cargo x={cargo_x}");
     }

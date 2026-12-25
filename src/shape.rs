@@ -7,7 +7,7 @@
 //!  * переносит игрока, стоящего на теле, вместе с ним.
 
 use crate::physics::{BodyPose, Box6};
-use rapier3d_f64::glamx::{DVec3, IVec3};
+use rapier3d_f64::glamx::{DQuat, DVec3, IVec3};
 use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -232,6 +232,13 @@ pub fn carry_point(from: &BodyPose, to: &BodyPose, p: DVec3) -> DVec3 {
 /// Поворот тела вокруг вертикали между позами, в градусах взгляда Minecraft (для взгляда
 /// игрока). Берётся только вертикальная составляющая (twist) поворота `from → to`, поэтому
 /// качание и наклон тела взгляд не крутят.
+/// Поворот из `from` в `to` кратчайшим путём (ось × угол). У одного поворота два кватерниона,
+/// `q` и `-q`; без выбора знака разность соседних поз выходила полным оборотом.
+pub fn turn_between(from: DQuat, to: DQuat) -> DVec3 {
+    let d = to * from.inverse();
+    (if d.w < 0.0 { -d } else { d }).to_scaled_axis()
+}
+
 pub fn yaw_delta(from: &BodyPose, to: &BodyPose) -> f64 {
     let d = to.rotation * from.rotation.inverse();
     let (y, w) = (d.y, d.w);
@@ -253,7 +260,6 @@ pub fn yaw_delta(from: &BodyPose, to: &BodyPose) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rapier3d_f64::glamx::DQuat;
 
     fn cube(n: i32) -> BodyShape {
         let mut cells = HashMap::new();

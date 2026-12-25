@@ -346,6 +346,10 @@ impl SubLevel {
             clip: None,
         }
     }
+    /// Увезённый клей, обрезанный до блоков тела.
+    fn taken_glue(&self) -> Vec<create::GlueBox> {
+        self.bearing_glue.iter().filter_map(|b| b.cropped(self.visuals.iter().map(|v| v.local))).collect()
+    }
 }
 
 /// Что уже отправлено одному игроку.

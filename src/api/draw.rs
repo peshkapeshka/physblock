@@ -1,0 +1,44 @@
+//! Отрисовка в `block_entity_submit` аддона теми же средствами, что и у Create.
+
+use crate::kinetics as net;
+use mod_api::{BlockEntityDrawContext, Direction};
+use rapier3d_f64::glamx::IVec3;
+use std::sync::Mutex;
+
+static MODELS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+
+/// Загрузить отдельную модель (`mymod:block/mill/head`), чтобы потом рисовать её [`model`].
+/// Звать в `register` аддона. Модели деталей `KineticBlock` загружаются сами.
+pub fn load_model(name: &str) {
+    MODELS.lock().unwrap_or_else(|e| e.into_inner()).push(Box::leak(name.to_owned().into_boxed_str()));
+}
+
+pub(crate) fn models() -> Vec<&'static str> {
+    MODELS.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Нарисовать модель как есть. Можно рисовать и модели Create из списка загруженных модом:
+/// `create:block/shaft`, `create:block/shaft_half`, `create:block/cogwheel_shaftless`…
+pub fn model(draw: &mut dyn BlockEntityDrawContext, name: &str) {
+    crate::create::draw_model(draw, name, &[], None);
+}
+
+/// Модель, сделанная лицом вверх, — лицом в сторону `side`.
+pub fn model_up(draw: &mut dyn BlockEntityDrawContext, name: &str, side: Direction) {
+    let (axis, dir) = net::axis_sign(super::vec_of(side));
+    crate::create::draw_model(draw, name, &net::turn_steps(net::facing_turns_up(axis, dir)), None);
+}
+
+/// Модель, сделанная лицом на юг, — лицом в сторону `side`.
+pub fn model_south(draw: &mut dyn BlockEntityDrawContext, name: &str, side: Direction) {
+    let (axis, dir) = net::axis_sign(super::vec_of(side));
+    crate::create::draw_model(draw, name, &net::turn_steps(net::facing_turns_south(axis, dir)), None);
+}
+
+/// Дальше рисовать крутящимся вокруг середины клетки со скоростью `rpm`; отменяет
+/// `draw.still()`. `pos` нужен, чтобы угол совпал с соседними валами.
+pub fn spin(draw: &mut dyn BlockEntityDrawContext, axis: super::Axis, rpm: f32, pos: [i32; 3]) {
+    let mut v = [0.0; 3];
+    v[axis.index()] = 1.0;
+    crate::create::spin(draw, v, [0.5; 3], rpm * 0.3, net::phase(net::Kind::Shaft, axis.index(), IVec3::from_array(pos)));
+}

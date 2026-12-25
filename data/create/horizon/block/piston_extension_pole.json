@@ -1,0 +1,96 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [
+        [
+          0.375,
+          0.0,
+          0.375,
+          0.625,
+          1.0,
+          0.625
+        ]
+      ],
+      "down": [
+        [
+          0.375,
+          0.0,
+          0.375,
+          0.625,
+          1.0,
+          0.625
+        ]
+      ],
+      "north": [
+        [
+          0.375,
+          0.375,
+          0.0,
+          0.625,
+          0.625,
+          1.0
+        ]
+      ],
+      "south": [
+        [
+          0.375,
+          0.375,
+          0.0,
+          0.625,
+          0.625,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.375,
+          0.375,
+          1.0,
+          0.625,
+          0.625
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.375,
+          0.375,
+          1.0,
+          0.625,
+          0.625
+        ]
+      ]
+    }
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

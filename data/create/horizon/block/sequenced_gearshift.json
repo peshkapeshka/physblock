@@ -1,0 +1,17 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "map_color": 48,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:andesite"
+  },
+  "state_properties": {
+    "axis": { "type": "enum", "values": ["x", "z"] },
+    "state": { "type": "enum", "values": ["0", "1", "2", "3", "4", "5"] },
+    "vertical": { "type": "boolean" }
+  },
+  "default_state": { "axis": "x", "state": "0", "vertical": "false" }
+}

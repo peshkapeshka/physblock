@@ -1,0 +1,29 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up"
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

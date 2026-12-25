@@ -1,0 +1,726 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/copper_diving_layer_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/netherite_diving_layer_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/netherite_diving_layer_2"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/netherite_diving_arm"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/cardboard_layer_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:models/armor/cardboard_layer_2"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:misc/package_blur"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/honey_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/honey_flow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/chocolate_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/chocolate_flow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/tea_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/milk_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:entity/blueprint_small"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:entity/blueprint_medium"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:entity/blueprint_large"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/potion_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:fluid/potion_flow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/thin_checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/highlighted_checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/glue"
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/vertical_belt_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "physblock:ponder/outline_white"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "simulated:special/honey_glue"
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/black_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/black_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/black_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/black_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/blue_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/blue_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/blue_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/blue_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/brown_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/brown_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/brown_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/brown_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/cyan_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/cyan_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/cyan_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/cyan_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/gray_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/gray_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/gray_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/gray_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/green_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/green_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/green_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/green_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/light_blue_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/light_blue_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/light_blue_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/light_blue_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/light_gray_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/light_gray_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/light_gray_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/light_gray_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/lime_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/lime_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/lime_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/lime_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/magenta_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/magenta_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/magenta_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/magenta_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/orange_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/orange_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/orange_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/orange_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/pink_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/pink_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/pink_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/pink_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/purple_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/purple_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/purple_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/purple_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/red_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/red_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/red_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/red_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/white_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/white_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/white_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/white_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/yellow_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/yellow_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt/yellow_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt/yellow_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt_diagonal_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt_diagonal_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/belt_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/belt_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/blaze_burner_flame_scroll",
+      "divisor_x": 32,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/blaze_burner_flame_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/blaze_burner_flame_superheated_scroll",
+      "divisor_x": 32,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/blaze_burner_flame_superheated_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 32,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/bogey/belt_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/bogey/belt_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/elevator_pulley_belt_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/elevator_pulley_belt_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/elevator_pulley_coil_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/elevator_pulley_coil_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/hose_pulley_coil_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/hose_pulley_coil_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "create:block/rope_pulley_coil_scroll",
+      "divisor_x": 16,
+      "divisor_y": 32,
+      "regions": [
+        {
+          "sprite": "physblock:ponder/scroll/rope_pulley_coil_scroll",
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 32
+        }
+      ]
+    }
+  ]
+}

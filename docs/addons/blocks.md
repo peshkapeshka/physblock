@@ -1,0 +1,106 @@
+# Предметы, рука, ключ, очки и остальное
+
+Имя блока всюду полное: `"mymod:sifter"`. Замыкания получают `State` — состояние блока: `get`, `is`, `number`, `facing`,
+`axis`, `with`.
+
+## Хранилища
+
+Чтобы блок грузили и разгружали машины Create, ничего из physblock не нужно — только контейнер Horizon:
+
+```rust
+let key = r.block_key("mymod:sifter");
+r.block_container(&key, ModContainer {
+    slots: 2,
+    faces: std::array::from_fn(|_| vec![0, 1]),
+    inputs: vec![0],
+    outputs: vec![1],
+    menu: None,
+});
+```
+
+Обратное — положить или взять у соседа, чьим бы он ни был (сервер):
+
+```rust
+use physblock::api::storage;
+let left = storage::insert(host, level, pos, Some(Direction::Up), stack);     // что не влезло
+let fits = storage::room(host, level, pos, None, &stack);                     // только спросить
+let got = storage::extract(host, level, pos, None, 16, |host, s| s.item().id(host).as_str() == "minecraft:coal");
+```
+
+Свою блок-сущность в её собственном тике читайте через `e.entity`, а не через `storage`: движок её в это время не отдаёт.
+
+## Механическая рука — `api::arm`
+
+```rust
+arm::point("mymod:sifter", |_| Some(ArmPoint::top()));
+arm::point("mymod:furnace", |s| (!s.is("closed")).then(|| ArmPoint::top().deposit_only().target([0.5, 0.8, 0.5])));
+```
+
+## Гаечный ключ — `api::wrench`
+
+`KineticBlock` включает ключ сам. Для остальных — `wrench::allow(id)`: крутит `axis`/`facing`, с Shift снимает в инвентарь.
+Своё действие без Shift (`true` — сделано, поворачивать не надо):
+
+```rust
+wrench::on_use("mymod:valve", |host, click| {
+    let next = click.state.with("open", if click.state.is("open") { "false" } else { "true" });
+    let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
+    host.block_state_id(&next).is_some_and(|s| click.level.set_block(host, click.pos, s, flags).is_ok())
+});
+```
+
+## Очки — `api::goggles`
+
+```rust
+goggles::info("mymod:sifter", |host, target, tip| {
+    let Some(data) = target.data(host) else { return };
+    tip.title("Просеяно:");
+    tip.value(count(&data).to_string(), goggles::GOLD);
+});
+```
+
+`info` видно в очках, следом идут нагрузка и мощность. `hover` видно и без очков — для предупреждений. `target.data` — то,
+что сервер прислал в `block_entity_update_tag`. Пустая подсказка не показывается.
+
+## Окошко значения — `api::values`
+
+Прокрутка и доска настроек Create для свойства состояния:
+
+```rust
+// число: свойство gear со значениями 1…8
+values::Modes::number("gear", "mymod.gear", 1..=8).register("mymod:motor");
+// режимы со значками из create:textures/gui/icons.png (столбец, строка)
+values::Modes::icons("mode", "mymod.mode")
+    .mode("push", "mymod.mode.push", [0, 5])
+    .mode("pull", "mymod.mode.pull", [1, 5])
+    .register("mymod:pusher");
+```
+
+Подписи — ключи перевода вашего мода. Окошко видно на гранях, кроме концов вала и лица `facing`. Если блок рисуете вы, а
+не `KineticBlock`, добавьте `values::render(&mut *e.draw, e.pos)` в `block_entity_submit`.
+
+## Нагрев — `api::heat`
+
+```rust
+heat::source("mymod:heater", |s| if s.is("lit") { Heat::Kindled } else { Heat::None });
+```
+
+Греет чашу и паровой котёл над собой: `Smouldering` — котлу пассивный нагрев, `Kindled` — рецепты `heated`, `Seething` —
+`superheated`.
+
+## Передатчик информации — `api::display`
+
+```rust
+display::source("mymod:sifter", "mymod.display.sifted", |host, level, pos| {
+    let data = host.block_entity(level, pos)?.data(host)?;
+    Some(count(&data).to_string())
+});
+```
+
+Второй аргумент — ключ названия источника в окне передатчика. Строка обновляется раз в 100 тиков.
+
+## Клик предметом
+
+Если ваш блок забирает клик предметом на сервере, игра клиента всё равно успеет показать блок из руки. Для блоков с
+`KineticBlock` на телах physblock передаёт такие клики вашим `use_item_on` и `use_without_item` как есть, от
+имени настоящего игрока.

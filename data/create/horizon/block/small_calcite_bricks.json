@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 0.75,
+    "explosion_resistance": 0.75,
+    "map_color": 36,
+    "sounds": "minecraft:calcite",
+    "requires_tool": true
+  }
+}

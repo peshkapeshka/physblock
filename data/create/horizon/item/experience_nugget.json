@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:paper",
+  "rarity": "uncommon",
+  "components": {
+    "minecraft:enchantment_glint_override": true
+  }
+}

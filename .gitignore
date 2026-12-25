@@ -1,0 +1,26 @@
+target/
+.horizon/
+__pycache__/
+*.hmod
+# Рабочие файлы автора: журнал, проверки, снимки, сборка для своего инстанса
+/AGENTS.md
+/qa/
+/shot*.png
+/horizon-modding-info.zip
+/build.sh
+/build-drisna.sh
+/PONDER_API.md
+/SCHEMATIC_PREVIEW_REVIEW.md
+/docs/*
+!/docs/addons/
+!/docs/images/
+# Отдельные ветки репозитория: gearworks (пример аддона) и jei_horizon
+/third_party/
+/examples/
+
+# Готовили урезанный jar Ponder; теперь берётся исходный
+/tools/prepare_ponder_art.py
+/tools/test_ponder_art.py
+/tools/package_jei_pair.py
+# Лаунчер не принимает .rs вне src/
+/tests/

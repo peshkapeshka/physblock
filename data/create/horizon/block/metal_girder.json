@@ -1,0 +1,124 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "map_color": 21,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "top": {
+      "type": "boolean"
+    },
+    "bottom": {
+      "type": "boolean"
+    },
+    "attached_north": {
+      "type": "boolean"
+    },
+    "attached_south": {
+      "type": "boolean"
+    },
+    "attached_west": {
+      "type": "boolean"
+    },
+    "attached_east": {
+      "type": "boolean"
+    },
+    "x": {
+      "type": "boolean"
+    },
+    "z": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "axis": "y",
+    "waterlogged": "false",
+    "top": "false",
+    "bottom": "false",
+    "attached_north": "false",
+    "attached_south": "false",
+    "attached_west": "false",
+    "attached_east": "false",
+    "x": "false",
+    "z": "false"
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  },
+  "shapes": {
+    "properties": [
+      "x",
+      "z"
+    ],
+    "values": {
+      "false,false": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          1.0,
+          0.75
+        ]
+      ],
+      "true,false": [
+        [
+          0.0,
+          0.125,
+          0.25,
+          1.0,
+          0.875,
+          0.75
+        ]
+      ],
+      "false,true": [
+        [
+          0.25,
+          0.125,
+          0.0,
+          0.75,
+          0.875,
+          1.0
+        ]
+      ],
+      "true,true": [
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          1.0,
+          0.8125
+        ],
+        [
+          0.0,
+          0.125,
+          0.25,
+          1.0,
+          0.875,
+          0.75
+        ],
+        [
+          0.25,
+          0.125,
+          0.0,
+          0.75,
+          0.875,
+          1.0
+        ]
+      ]
+    }
+  }
+}

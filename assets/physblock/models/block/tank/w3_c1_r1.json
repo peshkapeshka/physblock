@@ -1,0 +1,12 @@
+{
+ "parent": "block/block",
+ "ambientocclusion": false,
+ "textures": {
+  "particle": "create:block/fluid_tank",
+  "side": "create:block/fluid_tank_connected",
+  "top": "create:block/fluid_tank_top_connected",
+  "inner": "create:block/fluid_tank_inner_connected",
+  "window": "create:block/fluid_tank_window"
+ },
+ "elements": []
+}

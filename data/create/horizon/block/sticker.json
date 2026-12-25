@@ -1,0 +1,35 @@
+{
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "map_color": 11,
+    "sounds": "minecraft:andesite"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west",
+        "up",
+        "down"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    },
+    "extended": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "powered": "false",
+    "extended": "false"
+  }
+}

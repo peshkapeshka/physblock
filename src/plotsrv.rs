@@ -1,0 +1,1035 @@
+//! Сервер: участки тел (что это — в plot.rs).
+//!
+//! * `run_jobs` — загрузить чанки участка, расчистить его и поставить блоки тела;
+//! * `apply_changes` — изменения блоков на участке (пойманные хуком `block_changed`)
+//!   перенести на тела: вид, форму, физику; новый блок рядом с телом — к телу;
+//! * `pull_items` — предметы, выпавшие на участке, перенести к телу в мир;
+//! * `use_on` / `break_at` — клик игрока по телу выполняет фейковый игрок на участке;
+//! * `release` — убрать блоки тела с участка, когда тела больше нет.
+
+use super::*;
+use mod_api::Compound;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// Команда мода; неудачные пишутся в лог игры (не больше 100 за запуск).
+pub(crate) fn run_logged(host: &mut dyn ServerHost, line: &str) -> bool {
+    static FAILED: AtomicU32 = AtomicU32::new(0);
+    let ok = host.commands().run_command(line);
+    if !ok && FAILED.fetch_add(1, Ordering::Relaxed) < 100 {
+        eprintln!("physblock: команда не выполнена: {line}");
+    }
+    ok
+}
+
+/// Участок, который ждёт загрузки чанков.
+pub(crate) struct Job {
+    base: IVec3,
+    /// Локальные границы тела (включительно).
+    lo: IVec3,
+    hi: IVec3,
+    /// Что поставить на участок. None — участок уже заполнен (тело из сохранения).
+    write: Option<Vec<(IVec3, BlockState, Option<Compound>)>>,
+    /// Тик, когда участок последний раз просили загрузить.
+    asked: u64,
+    forced: bool,
+}
+
+impl Job {
+    pub fn new(base: IVec3, lo: IVec3, hi: IVec3, write: Option<Vec<(IVec3, BlockState, Option<Compound>)>>, tick: u64) -> Self {
+        Job { base, lo, hi, write, asked: tick, forced: false }
+    }
+}
+
+/// Мировые границы области участка вокруг тела (с запасом).
+pub(crate) fn area(base: IVec3, lo: IVec3, hi: IVec3) -> (IVec3, IVec3) {
+    (base + lo - plot::MARGIN, base + hi + plot::MARGIN)
+}
+
+pub(crate) fn forceload(host: &mut dyn ServerHost, dim: &str, a: IVec3, b: IVec3, add: bool) {
+    let verb = if add { "add" } else { "remove" };
+    host.commands().run_command(&format!("execute in {dim} run forceload {verb} {} {} {} {}", a.x, a.z, b.x, b.z));
+}
+
+pub(crate) fn chunks_loaded(host: &dyn ServerHost, level: LevelRef, a: IVec3, b: IVec3) -> bool {
+    for cx in a.x.div_euclid(16)..=b.x.div_euclid(16) {
+        for cz in a.z.div_euclid(16)..=b.z.div_euclid(16) {
+            if host.chunk(level, [cx, cz]).is_none() {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Расчистить область (воздухом, командой fill кусками до 32³).
+fn clear_area(host: &mut dyn ServerHost, dim: &str, a: IVec3, b: IVec3) {
+    let mut x = a.x;
+    while x <= b.x {
+        let mut y = a.y;
+        while y <= b.y {
+            let mut z = a.z;
+            while z <= b.z {
+                let e = IVec3::new((x + 31).min(b.x), (y + 31).min(b.y), (z + 31).min(b.z));
+                host.commands().run_command(&format!(
+                    "execute in {dim} run fill {} {} {} {} {} {} minecraft:air",
+                    x, y, z, e.x, e.y, e.z
+                ));
+                z += 32;
+            }
+            y += 32;
+        }
+        x += 32;
+    }
+}
+
+/// Флаги записи блоков участка: без обновления соседей (иначе факел, поставленный раньше
+/// своей опоры, отвалится) и без высыпания содержимого.
+fn quiet() -> BlockUpdateFlags {
+    BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE | BlockUpdateFlags::SUPPRESS_DROPS
+}
+
+/// Каждый тик: довести участки, ждущие загрузки.
+pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &mut LevelWorld) {
+    if world.jobs.is_empty() {
+        return;
+    }
+    let tick = world.tick;
+    let mut jobs = std::mem::take(&mut world.jobs);
+    jobs.retain_mut(|job| {
+        let (a, b) = area(job.base, job.lo, job.hi);
+        if !job.forced || tick.saturating_sub(job.asked) > 400 {
+            forceload(host, dim, a, b, true);
+            job.forced = true;
+            job.asked = tick;
+        }
+        if !chunks_loaded(&*host, level, a, b) {
+            return true;
+        }
+        if let Some(mut write) = job.write.take() {
+            write.sort_by_key(|(_, s, _)| contraption::brittle_state(&*host, *s));
+            clear_area(host, dim, a, b);
+            for old in create::glue_boxes(&*host, dim) {
+                if old.lo.cmpge(a).all() && old.lo.cmple(b).all() {
+                    create::remove_glue(host, dim, old);
+                }
+            }
+            for (local, state, _) in &write {
+                let _ = level.set_block(host, arr_i(job.base + *local), *state, quiet());
+            }
+            for (local, _, data) in &write {
+                let Some(data) = data.clone() else { continue };
+                if let Some(be) = host.block_entity(level, arr_i(job.base + *local)) {
+                    let _ = be.merge_data(host, data);
+                }
+            }
+            // Всё стоит — теперь редстоун пересчитывается, как после обычной установки:
+            // провода, повторители, лампы и поршни приходят в верное состояние.
+            for (local, state, _) in &write {
+                let _ = level.update_neighbors(host, arr_i(job.base + *local), *state, mod_api::NeighbourUpdate::Neighbours);
+            }
+        }
+        for (&child, sub) in &mut world.subs {
+            if sub.plot == Some(job.base) {
+                sub.plot_ready = true;
+                // Клей тела теперь стоит метками на его участке.
+                for b in std::mem::take(&mut sub.bearing_glue) {
+                    create::add_glue(host, dim, b.shift(job.base));
+                }
+                crate::advancements::bearing_ready(&*host, level, dim, child, &world.scene, sub);
+                // Сверить вид с участком: его блоки могли поменяться, пока тело не видело.
+                for v in &sub.visuals {
+                    plot::push_change(job.base + v.local);
+                }
+            }
+        }
+        false
+    });
+    jobs.append(&mut world.jobs);
+    world.jobs = jobs;
+}
+
+/// Что сделать с клеткой тела по изменению на участке.
+enum Edit {
+    Remove,
+    /// Новый блок, его форма и, если он едет поршнем, откуда (в клетках).
+    Update(BlockState, Vec<Box6>, Option<DVec3>),
+    Add(BlockState, Vec<Box6>, Option<DVec3>),
+}
+
+/// Направление по имени (`north`...).
+pub(crate) fn direction_named(n: &str) -> Option<IVec3> {
+    Some(match n {
+        "down" => IVec3::NEG_Y,
+        "up" => IVec3::Y,
+        "north" => IVec3::NEG_Z,
+        "south" => IVec3::Z,
+        "west" => IVec3::NEG_X,
+        "east" => IVec3::X,
+        _ => return None,
+    })
+}
+
+pub(crate) fn direction_name(d: IVec3) -> &'static str {
+    match (d.x, d.y, d.z) {
+        (0, -1, 0) => "down",
+        (0, 1, 0) => "up",
+        (0, 0, -1) => "north",
+        (0, 0, 1) => "south",
+        (-1, 0, 0) => "west",
+        _ => "east",
+    }
+}
+
+fn prop<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    let props = &text[text.find('[')? + 1..text.len() - 1];
+    props.split(',').find_map(|kv| kv.split_once('=').filter(|(k, _)| *k == key).map(|(_, v)| v))
+}
+
+pub(crate) fn with_prop(text: &str, key: &str, value: &str) -> String {
+    let Some(i) = text.find('[') else { return text.to_owned() };
+    let props: Vec<String> = text[i + 1..text.len() - 1]
+        .split(',')
+        .map(|kv| match kv.split_once('=') {
+            Some((k, _)) if k == key => format!("{k}={value}"),
+            _ => kv.to_owned(),
+        })
+        .collect();
+    format!("{}[{}]", &text[..i], props.join(","))
+}
+
+/// Что поршни этого тика сделали на участках: какой блок показать в клетке, куда въезжает
+/// движущийся блок (и откуда он едет), и какие клетки уезжают с тела (втягиваемая голова).
+#[derive(Default)]
+struct PistonPlan {
+    arrive: HashMap<IVec3, (BlockState, DVec3)>,
+    leave: HashMap<IVec3, DVec3>,
+}
+
+/// По событиям поршней (хук `piston_pre`) и прежним блокам тел (`cells`) расписать движение.
+fn plan_pistons(host: &dyn ServerHost, moves: &[plot::PistonMove], cells: &HashMap<IVec3, (u64, IVec3, BlockState)>) -> PistonPlan {
+    let mut plan = PistonPlan::default();
+    for m in moves {
+        let Some(&(_, _, piston)) = cells.get(&m.piston) else { continue };
+        let Some(text) = host.block_state_string(piston) else { continue };
+        // Сторона поршня — из его блока; иначе из события.
+        let facing = prop(&text, "facing").and_then(direction_named).unwrap_or(m.direction);
+        let step = if m.extending { facing } else { -facing };
+        for p in &m.push {
+            if let Some(&(_, _, s)) = cells.get(p) {
+                plan.arrive.insert(*p + step, (s, -step.as_dvec3()));
+            }
+        }
+        let head = m.piston + facing;
+        if m.extending {
+            let kind = if text.contains("sticky") { "sticky" } else { "normal" };
+            let name = format!("minecraft:piston_head[facing={},short=false,type={kind}]", direction_name(facing));
+            if let Some(h) = host.block_state_id(&name) {
+                plan.arrive.insert(head, (h, -facing.as_dvec3()));
+            }
+        } else {
+            plan.leave.insert(head, -facing.as_dvec3());
+            if let Some(base) = host.block_state_id(&with_prop(&text, "extended", "false")) {
+                plan.arrive.insert(m.piston, (base, DVec3::ZERO));
+            }
+        }
+    }
+    plan
+}
+
+/// Перенести на тела изменения блоков их участков.
+pub(crate) fn apply_changes(host: &mut dyn ServerHost, st: &mut State) {
+    let changes = plot::take_changes();
+    let moves = plot::take_pistons();
+    if changes.is_empty() {
+        return;
+    }
+    let dims: Vec<String> = st.worlds.keys().cloned().collect();
+    for dim in dims {
+        let Some(level) = level_of(&*host, &dim) else { continue };
+        let Some(world) = st.worlds.get(&dim) else { continue };
+        // Клетка участка → (тело, начало участка, его блок сейчас).
+        let mut cells: HashMap<IVec3, (u64, IVec3, BlockState)> = HashMap::new();
+        for (id, sub) in &world.subs {
+            let (Some(base), true) = (sub.plot, sub.plot_ready) else { continue };
+            for v in &sub.visuals {
+                cells.insert(base + v.local, (*id, base, v.state));
+            }
+        }
+        if cells.is_empty() {
+            continue;
+        }
+        let plan = plan_pistons(&*host, &moves, &cells);
+        let mut edits: Vec<(u64, IVec3, Edit)> = Vec::new();
+        let mut done = HashSet::new();
+        for c in &changes {
+            if !done.insert(c.pos) {
+                continue;
+            }
+            let Some(mut state) = level.block_state(&*host, arr_i(c.pos)) else { continue };
+            let air = is_air(&block_id(&*host, state));
+            // Поршень двигает блок: на теле показать сам блок, едущим.
+            let mut slide = None;
+            if block_id(&*host, state) == "minecraft:moving_piston" {
+                match plan.arrive.get(&c.pos) {
+                    Some(&(s, from)) => {
+                        state = s;
+                        slide = (from != DVec3::ZERO).then_some(from);
+                    }
+                    // Неизвестно, что едет: оставить, как было (иначе блок мигнёт пустотой).
+                    None => continue,
+                }
+            }
+            match cells.get(&c.pos) {
+                Some(&(id, base, old)) => {
+                    if old == state {
+                        continue;
+                    }
+                    let local = c.pos - base;
+                    if air {
+                        edits.push((id, local, Edit::Remove));
+                    } else {
+                        edits.push((id, local, Edit::Update(state, block_boxes(&*host, level, c.pos), slide)));
+                    }
+                }
+                None if !air => {
+                    // Новый блок рядом с телом (поставлен, выдвинут поршнем) — к этому телу.
+                    // Сосед гранью, ребром или углом (шестерня по диагонали — тоже к телу).
+                    let near = crate::physics::neighbors26().find_map(|d| cells.get(&(c.pos + d)).copied());
+                    if let Some((id, base, _)) = near {
+                        let local = c.pos - base;
+                        cells.insert(c.pos, (id, base, state));
+                        edits.push((id, local, Edit::Add(state, block_boxes(&*host, level, c.pos), slide)));
+                    }
+                }
+                None => {}
+            }
+        }
+        for (id, local, edit) in edits {
+            match edit {
+                Edit::Remove => {
+                    if let Some(&to) = plan.leave.get(&(local + base_of(st, &dim, id))) {
+                        retract_ghost(st, &dim, id, local, to);
+                    }
+                    let _ = st.break_on_body(host, &dim, id, local);
+                }
+                Edit::Update(state, boxes, slide) => st.update_cell(host, &dim, id, local, state, boxes, slide),
+                Edit::Add(state, boxes, slide) => {
+                    let _ = st.add_cell(host, &dim, id, local, state, boxes, slide);
+                }
+            }
+        }
+    }
+}
+
+fn base_of(st: &State, dim: &str, id: u64) -> IVec3 {
+    st.worlds.get(dim).and_then(|w| w.subs.get(&id)).and_then(|s| s.plot).unwrap_or(IVec3::MAX)
+}
+
+/// Голова втягивающегося поршня исчезает с участка сразу; на теле её display доезжает до
+/// поршня (на `to` клеток) и только потом исчезает.
+fn retract_ghost(st: &mut State, dim: &str, id: u64, local: IVec3, to: DVec3) {
+    let Some(world) = st.worlds.get_mut(dim) else { return };
+    let tick = world.tick;
+    let Some(sub) = world.subs.get_mut(&id) else { return };
+    let Some(v) = sub.visuals.iter_mut().find(|v| v.local == local) else { return };
+    let Some(display) = v.display.take() else { return };
+    world.ghosts.push(Ghost { body: id, display, local, to, start: tick, shown: false });
+}
+
+/// Предметы, оказавшиеся на участке (выпали из сломанного блока, выброшены
+/// воронкой), переносятся к телу в мир, в ту же точку тела.
+pub(crate) fn pull_items(host: &mut dyn ServerHost, level: LevelRef, world: &LevelWorld) {
+    for (id, sub) in &world.subs {
+        let (Some(base), true) = (sub.plot, sub.plot_ready) else { continue };
+        let (Some(body), Some(pose)) = (world.scene.body(*id), world.scene.pose(*id)) else { continue };
+        let Some((lo, hi)) = local_bounds(body) else { continue };
+        let a = (base + lo - 2).as_dvec3();
+        let b = (base + hi + 3).as_dvec3();
+        let Some(found) = level.entities_in(&*host, arr(a), arr(b)) else { continue };
+        for e in found {
+            if host.item_entity(e).is_none() && !crate::pkgentity::is_package(&*host, e) {
+                continue;
+            }
+            let (Some(p), v) = (e.position(&*host), e.velocity(&*host).unwrap_or([0.0; 3])) else { continue };
+            let local = v3(p) - base.as_dvec3();
+            let to = pose.to_world(local);
+            let _ = e.teleport_to(host, arr(to), None);
+            let _ = e.set_velocity(host, arr(pose.rotation * v3(v)));
+        }
+    }
+}
+
+/// Локальные границы клеток тела (включительно).
+fn local_bounds(body: &physics::Body) -> Option<(IVec3, IVec3)> {
+    let mut it = body.specs.keys();
+    let first = *it.next()?;
+    Some(it.fold((first, first), |(lo, hi), c| (lo.min(*c), hi.max(*c))))
+}
+
+/// Где тела этого уровня: для проверки досягаемости меню их блоков (миксин меню).
+pub(crate) fn publish_reach(dim: &str, world: &LevelWorld) {
+    let mut list = Vec::new();
+    for (id, sub) in &world.subs {
+        let Some(base) = sub.plot else { continue };
+        let (Some(body), Some(pose)) = (world.scene.body(*id), world.scene.pose(*id)) else { continue };
+        let Some((lo, hi)) = local_bounds(body) else { continue };
+        list.push(plot::Reach { dim: dim.to_owned(), lo: base + lo, hi: base + hi, base, pose, rides: crate::transport::is_contraption(sub) });
+    }
+    plot::publish_reach(dim, list);
+}
+
+/// Тела `id` больше нет (вернулось в мир, удалено, упало за мир): убрать его блоки с
+/// участка, ничего не высыпая; если участком больше никто не пользуется — отпустить чанки.
+pub(crate) fn release(host: &mut dyn ServerHost, dim: &str, world: &LevelWorld, id: u64) {
+    let Some(sub) = world.subs.get(&id) else { return };
+    if let Some(base) = sub.plot
+        && !world.subs.iter().any(|(other, s)| *other != id && s.plot == Some(base))
+    {
+        plot::free(dim, base);
+    }
+    let (Some(base), true) = (sub.plot, sub.plot_ready) else { return };
+    let Some(level) = level_of(&*host, dim) else { return };
+    let Some(air) = host.block_state_id("minecraft:air") else { return };
+    let mut lo = IVec3::MAX;
+    let mut hi = IVec3::MIN;
+    let mut order: Vec<&Visual> = sub.visuals.iter().collect();
+    order.sort_by_key(|v| !contraption::brittle_state(&*host, v.state));
+    for v in order {
+        let _ = level.set_block(host, arr_i(base + v.local), air, quiet() | BlockUpdateFlags::SKIP_BLOCK_ENTITY_SIDE_EFFECTS);
+        lo = lo.min(v.local);
+        hi = hi.max(v.local);
+    }
+    let shared = world.subs.iter().any(|(other, s)| *other != id && s.plot == Some(base));
+    if !shared && lo.x <= hi.x {
+        let (a, b) = area(base, lo, hi);
+        forceload(host, dim, a, b, false);
+    }
+}
+
+/// Данные блок-сущности клетки `local` тела с участка (для возврата тела в мир).
+pub(crate) fn cell_data(host: &dyn ServerHost, level: LevelRef, sub: &SubLevel, local: IVec3) -> Option<Compound> {
+    let (Some(base), true) = (sub.plot, sub.plot_ready) else { return None };
+    host.block_entity(level, arr_i(base + local))?.data(host)
+}
+
+/// Настоящий блок клетки `local` тела на участке (None — участок не готов).
+pub(crate) fn cell_state(host: &dyn ServerHost, level: LevelRef, sub: &SubLevel, local: IVec3) -> Option<BlockState> {
+    let (Some(base), true) = (sub.plot, sub.plot_ready) else { return None };
+    level.block_state(host, arr_i(base + local))
+}
+
+/// Идентификатор фейкового игрока, который выполняет клики по телам.
+pub(crate) const FAKE: u128 = 0x7068_7973_626c_6f63_6b00_0000_0000_0001;
+
+/// Взгляд Minecraft (рыскание, тангаж, градусы) по направлению.
+pub(crate) fn look_angles(d: DVec3) -> (f32, f32) {
+    let d = d.normalize_or_zero();
+    let pitch = (-d.y).clamp(-1.0, 1.0).asin().to_degrees();
+    let yaw = (-d.x).atan2(d.z).to_degrees();
+    (yaw as f32, pitch as f32)
+}
+
+/// Чем кончился клик через участок.
+pub(crate) enum Used {
+    /// Выполнен (или ничего не сделал, но и ставить нечего).
+    Done,
+    /// Участок ещё не готов.
+    NotReady,
+    /// Игра или ваниль отказали; клик выполняется по-старому.
+    Refused(String),
+}
+
+/// Поставить блок `state` на участок тела в клетку `cell` (если там пусто): запасной
+/// путь, когда ванильная установка через фейкового игрока не сработала.
+pub(crate) fn place_plain(host: &mut dyn ServerHost, st:&State, dim:&str, id:u64, cell:IVec3, state:BlockState) -> Result<(),String> {
+    let level = level_of(host, dim).ok_or("нет уровня")?;
+    let sub = st.worlds.get(dim).and_then(|w|w.subs.get(&id)).ok_or("нет тела")?;
+    let base = sub.plot.filter(|_|sub.plot_ready).ok_or("участок не готов")?;
+    let pos = base.checked_add(cell).ok_or("нет координаты")?;
+    if let Some(train) = sub.train && !railway::train::cells::can_place(dim,train,id,base,cell,1) {
+        return Err(format!("участок {pos:?}: нет права роста вагона"));
+    }
+    let before = level.block_state(host,pos.to_array()).ok_or_else(||format!("участок {pos:?}: не загружен"))?;
+    if !is_air(&block_id(host,before)) {return Err(format!("участок {pos:?} занят {}",block_id(host,before)));}
+    let wrote=level.set_block(host,pos.to_array(),state,BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
+    if !matches!(wrote,Ok(true)) {return Err(format!("участок {pos:?}: запись {wrote:?}"));}
+    if sub.train.is_some() && level.block_state(host,pos.to_array())!=Some(state) {
+        return Err(format!("участок {pos:?}: чтение после записи отличается"));
+    }
+    plot::push_change(pos);
+    Ok(())
+}
+
+/// ПКМ игрока по клетке `local` тела (грань `face` в сетке тела, точка `hit` в мире):
+/// фейковый игрок на участке делает то же, что сделал бы игрок, стоя так же относительно
+/// блока, — с тем же предметом в руке. Предмет после действия возвращается игроку;
+/// если блок открывает меню — оно открывается игроку.
+/// Настоящий игрок, за которого сейчас кликает фейк (для сообщений в чат).
+static REAL_PLAYER: Mutex<Option<u128>> = Mutex::new(None);
+
+/// Кому писать о клике `player` (фейк на участке — тому, за кого он кликает).
+pub(crate) fn real_player(player: u128) -> u128 {
+    REAL_PLAYER.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(player)
+}
+
+pub(crate) fn use_on(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str, id: u64, local: IVec3, face: IVec3, hit: DVec3) -> Used {
+    *REAL_PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = Some(player.uuid());
+    let r = use_on_inner(host, st, player, dim, id, local, face, hit);
+    *REAL_PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    r
+}
+
+fn use_on_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str, id: u64, local: IVec3, face: IVec3, hit: DVec3) -> Used {
+    let Some(level) = level_of(&*host, dim) else { return Used::NotReady };
+    let Some(world) = st.worlds.get(dim) else { return Used::NotReady };
+    let (Some(sub), Some(pose)) = (world.subs.get(&id), world.scene.pose(id)) else { return Used::NotReady };
+    let (Some(base), true) = (sub.plot, sub.plot_ready) else { return Used::NotReady };
+    let e = player.entity();
+    let living = mod_api::LivingRef::new(e);
+    let Some(eye) = e.eye_position(&*host).map(v3) else { return Used::NotReady };
+    let look = e.view_vector(&*host).map(v3).unwrap_or(DVec3::Z);
+    let to_plot = |w: DVec3| base.as_dvec3() + pose.to_local(w);
+    let (yaw, pitch) = look_angles(pose.rotation.inverse() * look);
+    let stack = living.hand_item(&*host, Hand::Main);
+    if let Some(train) = sub.train
+        && stack.as_ref().is_some_and(|s|host.item_block(s.item()).is_some())
+        && !railway::train::cells::can_place(dim,train,id,base,local+face,2)
+    { return Used::Refused("за пределами вагона".into()); }
+    let sneaking = e.is_shift_key_down(&*host).unwrap_or(false);
+    let pos = base + local;
+    let Some(fake) = host.fake_player(level, FAKE, "physblock") else { return Used::Refused("фейковый игрок не создан".into()) };
+    let setup = mod_api::PlayerActionSetup::new(stack.clone(), arr(to_plot(eye)), yaw, pitch, sneaking);
+    let action = mod_api::PlayerAction::UseOn {
+        hand: Hand::Main,
+        pos: arr_i(pos),
+        hit: mod_api::BlockHit::new(arr(to_plot(hit)), arr_i(face), false),
+    };
+    let before = level.block_state(&*host, arr_i(pos + face));
+    let res = match fake.perform_action_scoped(host, action, setup) {
+        Ok(r) => r,
+        Err(e) => { return Used::Refused(format!("{e:?}")) }
+    };
+    // Изменения ловит хук block_changed; на всякий случай сверить обе клетки и так.
+    plot::push_change(pos);
+    plot::push_change(pos + face);
+    if !creative(&*host, Some(player)) {
+        let _ = living.set_hand_item(host, Hand::Main, res.held.clone());
+        if let Some(at) = e.position(&*host) {
+            for s in res.other.iter().cloned() {
+                let _ = level.spawn_item(host, at[0], at[1], at[2], s, 0);
+            }
+        }
+    }
+    let passed = matches!(res.outcome, mod_api::backend::ActionOutcome::Passed);
+    // Меню блока (сундук, печь, бочка) открывается игроку: фейк сам его не держит.
+    let menu = matches!(res.outcome, mod_api::backend::ActionOutcome::EffectBlocked(mod_api::FakeEffect::Menu));
+    if menu || (!passed && !sneaking) {
+        if let Some(be) = host.block_entity(level, arr_i(pos)) {
+            let _ = player.open_menu(host, be);
+        }
+    }
+    if passed {
+        // Ничего не произошло: если в руке блок и рядом пусто — поставить его по-старому.
+        let placed = level.block_state(&*host, arr_i(pos + face)) != before;
+        if !placed && stack.as_ref().is_some_and(|s| host.item_block(s.item()).is_some()) {
+            return Used::Refused("ваниль не поставила блок (Passed)".into());
+        }
+        return Used::Done;
+    }
+    let _ = living.swing(host, Hand::Main, false);
+    Used::Done
+}
+
+/// ЛКМ игрока по клетке `local` тела: блок ломается на участке с инструментом игрока,
+/// добыча выпадает у тела в мире. Ложь — участок не готов.
+/// `quiet` — клиент игрока сам показал звук и частицы (предсказал ломание).
+pub(crate) fn break_at(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str, id: u64, local: IVec3, quiet: bool) -> bool {
+    let Some(level) = level_of(&*host, dim) else { return false };
+    let Some(world) = st.worlds.get(dim) else { return false };
+    let (Some(sub), Some(pose)) = (world.subs.get(&id), world.scene.pose(id)) else { return false };
+    let (Some(base), true) = (sub.plot, sub.plot_ready) else { return false };
+    let living = mod_api::LivingRef::new(player.entity());
+    let creative = creative(&*host, Some(player));
+    let tool = living.hand_item(&*host, Hand::Main);
+    let at = pose.to_world(local.as_dvec3() + 0.5);
+    let state = level.block_state(&*host, arr_i(base + local));
+    if let Ok(Some(drops)) = level.destroy_block(host, arr_i(base + local), !creative, tool.as_ref(), true) {
+        for s in drops {
+            let _ = level.spawn_item(host, at.x, at.y, at.z, s, 10);
+        }
+    }
+    if let Some(state) = state {
+        let except = if quiet { player.name(&*host) } else { None };
+        broken_effects(host, dim, level, state, at, except.as_deref());
+    }
+    let _ = living.swing(host, Hand::Main, false);
+    true
+}
+
+/// Частицы и звук сломанного блока у тела (на участке их некому увидеть и услышать).
+/// `except` — игрок, которому их не слать (его клиент уже показал их сам).
+pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef, state: BlockState, at: DVec3, except: Option<&str>) {
+    if is_air(&block_id(&*host, state)) {
+        return;
+    }
+    // Кроме ломающего, на уровне никого — слать некому.
+    let except = except.map(|n| n.to_owned());
+    let alone = except.is_some() && level_players(&*host, level).len() <= 1;
+    if alone {
+        return;
+    }
+    let except = except.as_deref();
+    if let Some(s) = host.block_states().sound(state) {
+        match except {
+            None => {
+                let _ = level.play_sound(host, &s.break_sound, arr(at), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
+            }
+            Some(name) => {
+                run_logged(host, &format!(
+                    "execute in {dim} run playsound {} block @a[name=!{name}] {:.3} {:.3} {:.3} {} {}",
+                    s.break_sound,
+                    at.x,
+                    at.y,
+                    at.z,
+                    (s.volume + 1.0) / 2.0,
+                    s.pitch * 0.8
+                ));
+            }
+        }
+    }
+    if let Some(text) = host.block_state_string(state) {
+        let viewers = except.map(|n| format!(" normal @a[name=!{n}]")).unwrap_or_default();
+        run_logged(host, &format!(
+            "execute in {dim} run particle minecraft:block{{block_state:\"{}\"}} {:.3} {:.3} {:.3} 0.25 0.25 0.25 0 48{viewers}",
+            text.replace('"', ""),
+            at.x,
+            at.y,
+            at.z
+        ));
+    }
+}
+
+/// Частицы, которые клиент рисует у настоящих блоков сам (`animateTick`: пламя факела,
+/// дым печи, искры редстоуна), у блоков тел он не рисует: их шлёт сервер.
+pub(crate) fn ambient_particles(host: &mut dyn ServerHost, dim: &str, world: &LevelWorld) {
+    let tick = world.tick;
+    let mut sent = 0;
+    for (id, sub) in &world.subs {
+        let Some(pose) = world.scene.pose(*id) else { continue };
+        for v in &sub.visuals {
+            if sent >= 48 {
+                return;
+            }
+            let roll = |salt: u64| {
+                let mut h = (v.uid ^ salt).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ tick.wrapping_mul(0xD1B5_4A32_D192_ED03);
+                h ^= h >> 31;
+                h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                (h >> 11) as f64 / (1u64 << 53) as f64
+            };
+            let Some(text) = host.block_state_string(v.state) else { continue };
+            let Some(list) = ambient_of(&text, roll(1), roll(2), roll(3)) else { continue };
+            for (particle, local, chance) in list {
+                if roll(4) >= chance {
+                    continue;
+                }
+                let at = pose.to_world(v.local.as_dvec3() + local);
+                run_logged(host, &format!("execute in {dim} run particle {particle} {:.3} {:.3} {:.3} 0 0 0 0 1", at.x, at.y, at.z));
+                sent += 1;
+            }
+        }
+    }
+}
+
+/// Как часто клиент зовёт `animateTick` блока рядом с игроком (667 случайных клеток куба 32³
+/// и 667 клеток куба 64³ за тик): примерно раз в 43 тика.
+const AMBIENT: f64 = 667.0 / 32768.0 + 667.0 / 262144.0;
+
+/// Частицы блока `text` (`minecraft:wall_torch[facing=north]`): (частица, точка в клетке,
+/// вероятность за тик). `a`, `b`, `c` — случайные числа 0..1 для разброса.
+pub(crate) fn ambient_of(text: &str, a: f64, b: f64, c: f64) -> Option<Vec<(String, DVec3, f64)>> {
+    let (name, props) = match text.find('[') {
+        Some(i) => (&text[..i], &text[i + 1..text.len() - 1]),
+        None => (text, ""),
+    };
+    let prop = |k: &str| props.split(',').find_map(|kv| kv.split_once('=').filter(|(key, _)| *key == k).map(|(_, v)| v));
+    let lit = prop("lit") != Some("false");
+    let facing = match prop("facing") {
+        Some("north") => DVec3::NEG_Z,
+        Some("south") => DVec3::Z,
+        Some("west") => DVec3::NEG_X,
+        Some("east") => DVec3::X,
+        _ => DVec3::ZERO,
+    };
+    let center = DVec3::new(0.5, 0.0, 0.5);
+    let name = name.trim_start_matches("minecraft:");
+    let flame_of = |n: &str| if n.starts_with("soul") { "minecraft:soul_fire_flame" } else { "minecraft:flame" };
+    Some(match name {
+        "torch" | "soul_torch" => {
+            let p = center + DVec3::new(0.0, 0.7, 0.0);
+            vec![("minecraft:smoke".into(), p, AMBIENT), (flame_of(name).into(), p, AMBIENT)]
+        }
+        "wall_torch" | "soul_wall_torch" => {
+            let p = center + DVec3::new(0.0, 0.92, 0.0) - facing * 0.27;
+            vec![("minecraft:smoke".into(), p, AMBIENT), (flame_of(name).into(), p, AMBIENT)]
+        }
+        "redstone_torch" if lit => vec![("minecraft:dust{color:[1.0,0.0,0.0],scale:1.0}".into(), center + DVec3::new((a - 0.5) * 0.2, 0.7 + (b - 0.5) * 0.2, (c - 0.5) * 0.2), AMBIENT)],
+        "redstone_wall_torch" if lit => {
+            vec![("minecraft:dust{color:[1.0,0.0,0.0],scale:1.0}".into(), center + DVec3::new(0.0, 0.92, 0.0) - facing * 0.27, AMBIENT)]
+        }
+        "redstone_wire" => {
+            let power: f64 = prop("power").and_then(|p| p.parse().ok()).unwrap_or(0.0);
+            if power <= 0.0 {
+                return None;
+            }
+            let k = power / 15.0;
+            let color = format!("minecraft:dust{{color:[{:.2},{:.2},0.0],scale:1.0}}", k * 0.6 + 0.4, (k * k * 0.7 - 0.5).max(0.0));
+            vec![(color, DVec3::new(a, 0.06, b), AMBIENT)]
+        }
+        "furnace" | "blast_furnace" | "smoker" if lit && prop("lit") == Some("true") => {
+            let p = center + DVec3::new(0.0, a * 0.375, 0.0) + facing * 0.52 + DVec3::new(facing.z, 0.0, facing.x) * ((b - 0.5) * 0.6);
+            vec![("minecraft:smoke".into(), p, AMBIENT), (if name == "smoker" { "minecraft:smoke" } else { "minecraft:flame" }.into(), p, AMBIENT)]
+        }
+        "campfire" | "soul_campfire" if prop("lit") == Some("true") => {
+            vec![("minecraft:campfire_cosy_smoke".into(), center + DVec3::new((a - 0.5) * 0.6, 0.5, (b - 0.5) * 0.6), 0.1)]
+        }
+        "candle" | "white_candle" if prop("lit") == Some("true") => vec![("minecraft:small_flame".into(), center + DVec3::new(0.0, 0.5, 0.0), AMBIENT)],
+        _ if name.ends_with("_candle") && prop("lit") == Some("true") => vec![("minecraft:small_flame".into(), center + DVec3::new(0.0, 0.5, 0.0), AMBIENT)],
+        _ => return None,
+    })
+}
+
+// ───────────────────────── ломание по времени ─────────────────────────
+
+/// Игрок ломает блок тела: ванильное `MultiPlayerGameMode.continueDestroyBlock`.
+pub(crate) struct Mining {
+    dim: String,
+    body: u64,
+    local: IVec3,
+    state: BlockState,
+    progress: f32,
+    stage: i32,
+    /// Тик последнего удара (ЛКМ держат, пока удары идут каждый тик).
+    last: u64,
+    ticks: u32,
+}
+
+/// Номер ломающего для трещин клиента: у каждого игрока свой.
+fn breaker_of(player: PlayerRef) -> i64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    player.hash(&mut h);
+    h.finish() as i64
+}
+
+fn send_crack(host: &mut dyn ServerHost, dim: &str, breaker: i64, body: u64, local: IVec3, stage: i32, state: BlockState, rate: f32) {
+    let (Some(tok), Some(level)) = (TO_CLIENT_CRACK.get(), level_of(&*host, dim)) else { return };
+    let mut msg = look::CrackMsg {
+        dim: dim.to_owned(),
+        breaker,
+        body: body as i64,
+        x: local.x,
+        y: local.y,
+        z: local.z,
+        stage,
+        rate,
+        state: host.block_state_string(state).unwrap_or_default(),
+    };
+    for p in level_players(&*host, level) {
+        // Everyone sees the crack, but only its owner may use this tool's
+        // speed for local mining prediction.
+        msg.rate = if breaker_of(p) == breaker { rate } else { 0.0 };
+        let _ = tok.send(host, p, &msg);
+    }
+}
+
+/// `Player.getDestroySpeed / BlockState.getDestroySpeed / (30 или 100)`: доля блока за тик.
+/// Скорость инструмента берётся у блока на участке (`plot`), у тела без участка — рукой.
+pub(crate) fn dig_delta(host: &dyn Host, player: PlayerRef, level: LevelRef, plot: Option<[i32; 3]>, state: BlockState) -> f32 {
+    let hard = host.block_states().destroy_speed(state).unwrap_or(1.0);
+    if hard < 0.0 {
+        return 0.0;
+    }
+    if hard == 0.0 {
+        return f32::INFINITY;
+    }
+    let living = mod_api::LivingRef::new(player.entity());
+    let tool = living.hand_item(host, Hand::Main);
+    let mut speed = plot.and_then(|p| level.block_break_speed(host, p, tool.as_ref())).unwrap_or(1.0);
+    if speed > 1.0 {
+        speed += living.attribute_value(host, "minecraft:mining_efficiency").unwrap_or(0.0) as f32;
+    }
+    let effects = living.effects(host).unwrap_or_default();
+    let amp = |name: &str| effects.iter().filter(|e| e.id.id(host) == name).map(|e| e.amplifier).max();
+    if let Some(a) = amp("minecraft:haste").max(amp("minecraft:conduit_power")) {
+        speed *= 1.0 + (a + 1) as f32 * 0.2;
+    }
+    if let Some(a) = amp("minecraft:mining_fatigue") {
+        speed *= match a {
+            0 => 0.3,
+            1 => 0.09,
+            2 => 0.0027,
+            _ => 8.1e-4,
+        };
+    }
+    speed *= living.attribute_value(host, "minecraft:block_break_speed").unwrap_or(1.0) as f32;
+    let bs = host.block_states();
+    let correct = !bs.requires_correct_tool(state).unwrap_or(false)
+        || tool.as_ref().is_some_and(|t| bs.is_correct_tool_for_drops(state, t).unwrap_or(false));
+    speed / hard / if correct { 30.0 } else { 100.0 }
+}
+
+/// Клиент доломал клетку тела и уже убрал её у себя (`ServerPlayerGameMode` на
+/// `STOP_DESTROY_BLOCK`): ломать, если прогресс сервера с учётом прошедших тиков не меньше
+/// 0.7 (пакеты идут неровно, и счёт сервера отстаёт от клиентского). В творческом —
+/// если пауза между блоками почти вышла. Истина — блок пора сломать.
+pub(crate) fn finish_mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str, id: u64, local: IVec3) -> bool {
+    let Some(level) = level_of(&*host, dim) else { return false };
+    let Some(world) = st.worlds.get(dim) else { return false };
+    let tick = world.tick;
+    let Some(sub) = world.subs.get(&id) else { return false };
+    let plot = sub.plot.filter(|_| sub.plot_ready).map(|b| arr_i(b + local));
+    let state = match plot {
+        Some(p) => level.block_state(&*host, p),
+        None => sub.visuals.iter().find(|v| v.local == local).map(|v| v.state),
+    };
+    // Уже сломан (последний удар сервер засчитал сам).
+    let Some(state) = state.filter(|s| !is_air(&block_id(&*host, *s))) else { return false };
+    if creative(&*host, Some(player)) {
+        if st.mine_wait.get(&player).is_some_and(|&t| tick + 2 < t) {
+            return false;
+        }
+        st.mine_wait.insert(player, tick + DESTROY_DELAY);
+        return true;
+    }
+    let Some(m) = st.mining.get(&player) else { return false };
+    if m.dim != dim || m.body != id || m.local != local {
+        return false;
+    }
+    let delta = dig_delta(&*host, player, level, plot, state);
+    let progress = m.progress + delta * tick.saturating_sub(m.last).min(3) as f32;
+    if progress < 0.7 {
+        return false;
+    }
+    if st.mining.remove(&player).is_some_and(|o| o.stage >= 0) {
+        send_crack(host, dim, breaker_of(player), id, local, -1, state, 0.0);
+    }
+    st.mine_wait.insert(player, tick + DESTROY_DELAY);
+    true
+}
+
+/// Задержка между сломанными блоками (`destroyDelay`), тиков.
+const DESTROY_DELAY: u64 = 5;
+
+/// Удар по блоку тела (ЛКМ нажата или держится): копит прогресс, показывает трещину,
+/// стучит и сыплет крошкой.
+/// Удар ЛКМ по клетке тела. Some — блок ломается сейчас (истина — клиент игрока предсказал
+/// это сам и уже показал звук и частицы). `held` — ЛКМ удерживают: взмах виден и самому.
+pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str, id: u64, local: IVec3, face: IVec3, hit: DVec3, held: bool) -> Option<bool> {
+    let Some(level) = level_of(&*host, dim) else { return None };
+    let Some(world) = st.worlds.get(dim) else { return None };
+    let tick = world.tick;
+    let (Some(sub), Some(pose)) = (world.subs.get(&id), world.scene.pose(id)) else { return None };
+    let plot = sub.plot.filter(|_| sub.plot_ready).map(|b| arr_i(b + local));
+    let state = match plot {
+        Some(p) => level.block_state(&*host, p),
+        None => sub.visuals.iter().find(|v| v.local == local).map(|v| v.state),
+    };
+    let Some(state) = state else { return None };
+    if is_air(&block_id(&*host, state)) {
+        return None;
+    }
+    let living = mod_api::LivingRef::new(player.entity());
+    // Клик клиент машет сам; при удержании ЛКМ по телу клиент не машет — взмах шлёт сервер.
+    let _ = living.swing(host, Hand::Main, held);
+    // Each fresh creative press can mine immediately. Held attack keeps the ordinary cadence.
+    if !held && sub.train.is_some() && creative(&*host,Some(player)) {
+        st.mine_wait.insert(player,tick + DESTROY_DELAY);
+        return Some(true);
+    }
+    if st.mine_wait.get(&player).is_some_and(|&t| tick < t) {
+        return None;
+    }
+    let breaker = breaker_of(player);
+    if creative(&*host, Some(player)) {
+        st.mine_wait.insert(player, tick + DESTROY_DELAY);
+        return Some(true);
+    }
+    // Новый блок — новый прогресс (старая трещина гаснет).
+    let same = st.mining.get(&player).is_some_and(|m| m.dim == dim && m.body == id && m.local == local && m.state == state && m.last + 2 >= tick);
+    if !same {
+        if let Some(old) = st.mining.remove(&player) {
+            if old.stage >= 0 {
+                send_crack(host, &old.dim, breaker, old.body, old.local, -1, old.state, 0.0);
+            }
+        }
+        st.mining.insert(player, Mining { dim: dim.to_owned(), body: id, local, state, progress: 0.0, stage: -1, last: tick, ticks: 0 });
+    }
+    let delta = dig_delta(&*host, player, level, plot, state);
+    let center = pose.to_world(local.as_dvec3() + 0.5);
+    let Some(m) = st.mining.get_mut(&player) else { return None };
+    if m.last == tick && same {
+        // Второй удар за тик (пакеты пришли пачкой) не ускоряет ломание.
+        return None;
+    }
+    // Прогресс идёт по тикам сервера, как в ванилле: пакеты ЛКМ приходят неровно (тик без
+    // пакета, потом два сразу), и пропущенный тик не должен замедлять ломание.
+    let gained = if same { tick.saturating_sub(m.last).clamp(1, 3) } else { 1 };
+    m.last = tick;
+    m.progress += delta * gained as f32;
+    if m.ticks % 4 == 0 {
+        if let Some(s) = host.block_states().sound(state) {
+            let _ = level.play_sound(host, &s.hit, arr(center), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 8.0, s.pitch * 0.5);
+        }
+    }
+    m.ticks += 1;
+    if m.progress >= 1.0 {
+        let old = st.mining.remove(&player);
+        // Трещина уже была — клиент знал скорость ломания и предсказал конец сам.
+        let predicted = old.is_some_and(|o| o.stage >= 0);
+        if predicted {
+            send_crack(host, dim, breaker, id, local, -1, state, 0.0);
+        }
+        st.mine_wait.insert(player, tick + DESTROY_DELAY);
+        return Some(predicted);
+    }
+    let stage = ((m.progress * 10.0) as i32).clamp(0, 9);
+    if stage != m.stage {
+        m.stage = stage;
+        send_crack(host, dim, breaker, id, local, stage, state, delta);
+    }
+    // Крошка от удара (`ParticleEngine.crack`): одна частица у грани.
+    if let Some(name) = host.block_state_string(state) {
+        let n = pose.rotation * face.as_dvec3();
+        let at = hit + n * 0.1;
+        run_logged(host, &format!(
+            "execute in {dim} run particle minecraft:block{{block_state:\"{}\"}} {:.3} {:.3} {:.3} 0.05 0.05 0.05 0 1",
+            name.replace('"', ""),
+            at.x,
+            at.y,
+            at.z
+        ));
+    }
+    None
+}
+
+/// Игроки, отпустившие ЛКМ или отвернувшиеся: их трещины гаснут.
+pub(crate) fn mining_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str) {
+    let Some(tick) = st.worlds.get(dim).map(|w| w.tick) else { return };
+    let gone: Vec<PlayerRef> = st.mining.iter().filter(|(_, m)| m.dim == dim && m.last + 2 < tick).map(|(p, _)| *p).collect();
+    for p in gone {
+        if let Some(m) = st.mining.remove(&p) {
+            if m.stage >= 0 {
+                send_crack(host, dim, breaker_of(p), m.body, m.local, -1, m.state, 0.0);
+            }
+        }
+    }
+    st.mine_wait.retain(|_, t| *t > tick);
+}
+
+// ───────────────────────── крышки сундуков ─────────────────────────
+
+/// Сколько игроков держат открытым каждый сундук на участках.
+static OPENERS: std::sync::Mutex<Option<HashMap<IVec3, u32>>> = std::sync::Mutex::new(None);
+
+/// Игрок открыл или закрыл меню блока `pos` на участке. Первый открывший поднимает крышку
+/// сундука, последний закрывший опускает (`ContainerOpenersCounter`); у двойного сундука —
+/// обеих половин. Звук сундука Horizon играет мимо хука звуков, поэтому считаем сами.
+pub(crate) fn opener(host: &dyn ServerHost, dim: &str, pos: IVec3, open: bool) {
+    let Some(level) = level_of(host, dim) else { return };
+    let Some(state) = level.block_state(host, arr_i(pos)) else { return };
+    if !block_id(host, state).ends_with("chest") {
+        return;
+    }
+    let edge = {
+        let mut g = OPENERS.lock().unwrap_or_else(|e| e.into_inner());
+        let map = g.get_or_insert_with(HashMap::new);
+        let n = map.entry(pos).or_insert(0);
+        let before = *n;
+        *n = if open { *n + 1 } else { n.saturating_sub(1) };
+        let after = *n;
+        if after == 0 {
+            map.remove(&pos);
+        }
+        (before == 0) != (after == 0)
+    };
+    if !edge {
+        return;
+    }
+    let mut cells = vec![pos];
+    let text = host.block_state_string(state).unwrap_or_default();
+    if matches!(prop(&text, "type"), Some("left") | Some("right")) {
+        for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            let Some(other) = level.block_state(host, arr_i(pos + d)) else { continue };
+            let t = host.block_state_string(other).unwrap_or_default();
+            if block_id(host, other) == block_id(host, state)
+                && prop(&t, "facing") == prop(&text, "facing")
+                && matches!(prop(&t, "type"), Some("left") | Some("right"))
+                && prop(&t, "type") != prop(&text, "type")
+            {
+                cells.push(pos + d);
+                break;
+            }
+        }
+    }
+    for c in cells {
+        plot::push_lid(plot::LidEvent { at: c.as_dvec3() + 0.5, open });
+    }
+}
+
+/// Сундук на участке открылся или закрылся: сказать клиентам, какой сундук тела открыт, —
+/// у display крышка своя.
+pub(crate) fn send_lids(host: &mut dyn ServerHost, st: &State) {
+    let lids = plot::take_lids();
+    if lids.is_empty() {
+        return;
+    }
+    let Some(tok) = TO_CLIENT_LID.get() else { return };
+    for (dim, world) in &st.worlds {
+        let Some(level) = level_of(&*host, dim) else { continue };
+        let mut msgs = Vec::new();
+        for (id, sub) in &world.subs {
+            let (Some(base), true) = (sub.plot, sub.plot_ready) else { continue };
+            for v in &sub.visuals {
+                let center = (base + v.local).as_dvec3() + 0.5;
+                for lid in &lids {
+                    if center.distance(lid.at) < 0.25 {
+                        msgs.push(look::LidMsg { dim: dim.clone(), body: *id as i64, x: v.local.x, y: v.local.y, z: v.local.z, open: lid.open });
+                    }
+                }
+            }
+        }
+        if msgs.is_empty() {
+            continue;
+        }
+        for p in level_players(&*host, level) {
+            for m in &msgs {
+                let _ = tok.send(host, p, m);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambient_particles_follow_the_block() {
+        let t = ambient_of("minecraft:wall_torch[facing=north]", 0.5, 0.5, 0.5).unwrap();
+        assert_eq!(t[1].0, "minecraft:flame");
+        assert!((t[1].1 - DVec3::new(0.5, 0.92, 0.77)).length() < 1e-9);
+        assert!(ambient_of("minecraft:redstone_wire[east=none,north=none,power=0,south=none,west=none]", 0.5, 0.5, 0.5).is_none());
+        assert!(ambient_of("minecraft:redstone_wire[east=none,north=none,power=15,south=none,west=none]", 0.5, 0.5, 0.5).is_some());
+        assert!(ambient_of("minecraft:furnace[facing=east,lit=false]", 0.5, 0.5, 0.5).is_none());
+        assert!(ambient_of("minecraft:furnace[facing=east,lit=true]", 0.5, 0.5, 0.5).is_some());
+        assert!(ambient_of("minecraft:redstone_torch[lit=false]", 0.5, 0.5, 0.5).is_none());
+        assert!(ambient_of("minecraft:stone", 0.5, 0.5, 0.5).is_none());
+        assert_eq!(prop("minecraft:piston[extended=true,facing=east]", "facing"), Some("east"));
+        assert_eq!(with_prop("minecraft:piston[extended=true,facing=east]", "extended", "false"), "minecraft:piston[extended=false,facing=east]");
+        assert_eq!(direction_named(direction_name(IVec3::NEG_Z)), Some(IVec3::NEG_Z));
+        // Блок, выдвинутый на клетку по +X, едет из −X за 2 тика.
+        assert_eq!(slide_offset(DVec3::NEG_X, 10, 10), Some(DVec3::NEG_X));
+        assert_eq!(slide_offset(DVec3::NEG_X, 10, 11), Some(DVec3::NEG_X * 0.5));
+        assert_eq!(slide_offset(DVec3::NEG_X, 10, 12), None);
+    }
+}

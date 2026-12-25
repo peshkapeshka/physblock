@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "biomeswevegone"
+    }
+  ],
+  "type": "create:filling",
+  "ingredients": [
+    [
+      "biomeswevegone:lush_dirt"
+    ],
+    {
+      "amount": 500,
+      "fluid": "minecraft:water"
+    }
+  ],
+  "results": [
+    {
+      "id": "biomeswevegone:lush_grass_block"
+    }
+  ]
+}

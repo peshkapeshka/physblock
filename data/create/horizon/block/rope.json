@@ -1,0 +1,26 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:white_wool"
+  },
+  "item": false,
+  "pick_item": "create:rope_pulley",
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.375,
+        0,
+        0.375,
+        0.625,
+        1,
+        0.625
+      ]
+    ]
+  }
+}

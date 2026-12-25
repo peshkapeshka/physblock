@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:gold_ore",
+  "properties": {
+    "map_color": 6,
+    "requires_tool": true
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:paper",
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 6400,
+      "speed_multiplier": 1.0
+    }
+  }
+}

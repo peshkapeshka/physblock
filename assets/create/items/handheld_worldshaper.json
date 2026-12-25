@@ -1,0 +1,19 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "create:item/handheld_worldshaper/item"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "create:item/handheld_worldshaper/core"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "create:item/handheld_worldshaper/accelerator"
+      }
+    ]
+  }
+}

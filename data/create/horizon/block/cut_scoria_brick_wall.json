@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:cobblestone_wall",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6,
+    "map_color": 26,
+    "sounds": "minecraft:blackstone",
+    "requires_tool": true
+  }
+}

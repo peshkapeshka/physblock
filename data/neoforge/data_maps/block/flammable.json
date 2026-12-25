@@ -1,0 +1,12 @@
+{
+  "values": {
+    "create:cardboard_block": {
+      "ignite_odds": 100,
+      "burn_odds": 20
+    },
+    "create:bound_cardboard_block": {
+      "ignite_odds": 100,
+      "burn_odds": 20
+    }
+  }
+}

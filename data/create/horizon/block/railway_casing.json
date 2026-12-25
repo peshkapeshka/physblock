@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:andesite",
+  "properties": {
+    "sounds": "minecraft:netherite_block",
+    "map_color": 45,
+    "light": 0
+  }
+}

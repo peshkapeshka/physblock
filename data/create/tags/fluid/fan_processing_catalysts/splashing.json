@@ -1,0 +1,9 @@
+{
+  "values": [
+    "minecraft:water",
+    {
+      "id": "minecraft:flowing_water",
+      "required": false
+    }
+  ]
+}

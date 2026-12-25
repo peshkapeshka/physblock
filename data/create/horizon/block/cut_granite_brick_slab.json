@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:stone_slab",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6,
+    "map_color": 10,
+    "sounds": "minecraft:granite",
+    "requires_tool": true
+  }
+}

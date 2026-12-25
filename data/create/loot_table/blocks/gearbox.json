@@ -1,0 +1,56 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create:gearbox"
+        }
+      ],
+      "condition": {
+        "type": "minecraft:all_of",
+        "terms": [
+          {
+            "type": "minecraft:survives_explosion"
+          },
+          {
+            "block": "create:gearbox",
+            "properties": {
+              "axis": "y"
+            },
+            "type": "minecraft:block_state_property"
+          }
+        ]
+      }
+    },
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create:vertical_gearbox"
+        }
+      ],
+      "condition": {
+        "type": "minecraft:all_of",
+        "terms": [
+          {
+            "type": "minecraft:survives_explosion"
+          },
+          {
+            "term": {
+              "block": "create:gearbox",
+              "properties": {
+                "axis": "y"
+              },
+              "type": "minecraft:block_state_property"
+            },
+            "type": "minecraft:inverted"
+          }
+        ]
+      }
+    }
+  ]
+}

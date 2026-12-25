@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "aether"
+    }
+  ],
+  "type": "create:filling",
+  "ingredients": [
+    [
+      "aether:aether_dirt"
+    ],
+    {
+      "amount": 500,
+      "fluid": "minecraft:water"
+    }
+  ],
+  "results": [
+    {
+      "id": "aether:aether_grass_block"
+    }
+  ]
+}

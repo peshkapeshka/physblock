@@ -1,0 +1,41 @@
+{
+  "template": "minecraft:stone",
+  "item": false,
+  "pick_item": "create:fluid_pipe",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block",
+    "map_color": 44
+  },
+  "state_properties": {
+    "down": {
+      "type": "boolean"
+    },
+    "east": {
+      "type": "boolean"
+    },
+    "north": {
+      "type": "boolean"
+    },
+    "south": {
+      "type": "boolean"
+    },
+    "up": {
+      "type": "boolean"
+    },
+    "west": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "down": "false",
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "up": "false",
+    "west": "false"
+  }
+}

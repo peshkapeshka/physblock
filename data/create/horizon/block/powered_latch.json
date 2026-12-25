@@ -1,0 +1,53 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    },
+    "powering": {
+      "type": "boolean"
+    },
+    "powered_side": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "powered": "false",
+    "powering": "false",
+    "powered_side": "false"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.125,
+        1.0
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "parent": "create:block/mechanical_roller/wheel",
+  "visibility": {
+    "Bounding.001": false,
+    "Bounding_2.001": false
+  }
+}

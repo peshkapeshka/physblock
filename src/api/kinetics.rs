@@ -1,0 +1,599 @@
+//! Вращение: как блок аддона входит в сеть, берёт из неё и отдаёт в неё.
+//!
+//! ```ignore
+//! KineticBlock::new("mymod:mill")   // имя уже объявленного блока
+//!     .bottom_shaft()               // вал снизу
+//!     .cog(Cog::Small)              // и зубья малой шестерни вокруг
+//!     .stress_impact(4.0)           // нагрузка на об/мин
+//!     .part(Part::up("mymod:block/mill/wheel").cog_phase())
+//!     .register(r);
+//! ```
+
+use super::{Axis, State, Table, opposite, vec_of};
+use crate::kinetics::{self as net, Kind, Node};
+use mod_api::{BlockEntityPart, BlockEntityTypeKey, BlockPart, Direction, Registrar, ServerHost};
+use rapier3d_f64::glamx::IVec3;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, RwLock};
+
+/// Куда у блока выходят валы. Все валы блока лежат на одной оси, вокруг неё же он крутится.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shape {
+    axis: Axis,
+    /// Скорость вала на положительном конце оси и на отрицательном относительно скорости
+    /// блока; 0 — вала нет.
+    ends: [f32; 2],
+}
+
+impl Shape {
+    /// Без валов: блок цепляется только зубьями.
+    pub fn none(axis: Axis) -> Shape {
+        Shape { axis, ends: [0.0; 2] }
+    }
+
+    /// Вал насквозь.
+    pub fn through(axis: Axis) -> Shape {
+        Shape { axis, ends: [1.0; 2] }
+    }
+
+    /// Вал с одной стороны.
+    pub fn one(side: Direction) -> Shape {
+        Shape::none(Axis::of(side)).ratio(side, 1.0)
+    }
+
+    /// Вал со стороны `side` крутится в `ratio` раз быстрее блока. Отрицательное — в обратную
+    /// сторону, 0 — отключён. Сторона поперёк оси не меняет ничего.
+    pub fn ratio(mut self, side: Direction, ratio: f32) -> Shape {
+        if Axis::of(side) == self.axis && ratio.is_finite() {
+            let v = vec_of(side);
+            self.ends[usize::from(v.x + v.y + v.z < 0)] = ratio;
+        }
+        self
+    }
+}
+
+/// Зубья вокруг оси.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Cog {
+    #[default]
+    None,
+    /// Как малая шестерня Create.
+    Small,
+    /// Как большая: с малой по диагонали — вдвое медленнее её.
+    Large,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pose {
+    /// Как есть.
+    Fixed,
+    /// Модель стоит вдоль Y, как вал Create: кладётся вдоль оси блока.
+    Axis,
+    /// Модель смотрит вверх / на юг: поворачивается к `facing` блока.
+    Up,
+    South,
+}
+
+/// Подвижная деталь: модель, которую рисует physblock поверх модели блока.
+#[derive(Clone, Copy, Debug)]
+pub struct Part {
+    model: &'static str,
+    pose: Pose,
+    speed: f32,
+    cog: bool,
+    when: Option<fn(&State<'_>) -> bool>,
+}
+
+impl Part {
+    fn new(model: &str, pose: Pose) -> Part {
+        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, when: None }
+    }
+
+    /// Модель без поворота, крутится вокруг оси блока.
+    pub fn fixed(model: &str) -> Part {
+        Part::new(model, Pose::Fixed)
+    }
+
+    /// Модель, сделанная вдоль Y (как `create:block/shaft`), — вдоль оси блока.
+    pub fn along_axis(model: &str) -> Part {
+        Part::new(model, Pose::Axis)
+    }
+
+    /// Модель, сделанная лицом вверх, — лицом к `facing` блока.
+    pub fn up(model: &str) -> Part {
+        Part::new(model, Pose::Up)
+    }
+
+    /// Модель, сделанная лицом на юг (как `create:block/shaft_half`), — лицом к `facing`.
+    pub fn south(model: &str) -> Part {
+        Part::new(model, Pose::South)
+    }
+
+    /// Во сколько раз быстрее блока; 0 — стоит.
+    pub fn speed(mut self, times: f32) -> Part {
+        self.speed = times;
+        self
+    }
+
+    /// У детали зубья: начальный угол такой, чтобы они попадали между зубьями соседей.
+    pub fn cog_phase(mut self) -> Part {
+        self.cog = true;
+        self
+    }
+
+    /// Рисовать, только когда это верно для состояния блока.
+    pub fn when(mut self, test: fn(&State<'_>) -> bool) -> Part {
+        self.when = Some(test);
+        self
+    }
+}
+
+type OfState<T> = Box<dyn Fn(&State<'_>) -> T + Send + Sync>;
+
+pub(crate) struct Def {
+    shape: OfState<Shape>,
+    cog: Cog,
+    impact: f64,
+    capacity: f64,
+    generated: Option<OfState<f32>>,
+    minimum: f32,
+    parts: Vec<Part>,
+    shaft_ends: bool,
+}
+
+/// Описание вращающегося блока.
+pub struct KineticBlock {
+    id: String,
+    def: Def,
+}
+
+impl KineticBlock {
+    /// `id` — имя блока вместе с пространством имён. Без других вызовов это вал насквозь по
+    /// свойству `axis` (или `facing`), без нагрузки.
+    pub fn new(id: &str) -> KineticBlock {
+        let def = Def {
+            shape: Box::new(|s| Shape::through(s.axis().unwrap_or(Axis::Y))),
+            cog: Cog::None,
+            impact: 0.0,
+            capacity: 0.0,
+            generated: None,
+            minimum: 0.0,
+            parts: Vec::new(),
+            shaft_ends: true,
+        };
+        KineticBlock { id: id.to_owned(), def }
+    }
+
+    /// Валы по состоянию блока. Готовые случаи — методы ниже.
+    pub fn shape(mut self, shape: impl Fn(&State<'_>) -> Shape + Send + Sync + 'static) -> Self {
+        self.def.shape = Box::new(shape);
+        self
+    }
+
+    /// Вал сзади: против `facing` (как у вентилятора).
+    pub fn back_shaft(self) -> Self {
+        self.shape(|s| Shape::one(opposite(s.facing().unwrap_or(Direction::North))))
+    }
+
+    /// Вал спереди: в сторону `facing` (как у мотора).
+    pub fn front_shaft(self) -> Self {
+        self.shape(|s| Shape::one(s.facing().unwrap_or(Direction::North)))
+    }
+
+    /// Вал снизу, ось вертикальная (как у жерновов).
+    pub fn bottom_shaft(self) -> Self {
+        self.shape(|_| Shape::one(Direction::Down))
+    }
+
+    /// Вал насквозь поперёк горизонтального `facing` (как у пресса сбоку).
+    pub fn cross_shaft(self) -> Self {
+        self.shape(|s| Shape::through(if s.axis() == Some(Axis::X) { Axis::Z } else { Axis::X }))
+    }
+
+    /// Без валов, только зубья: ось — по состоянию или вертикальная.
+    pub fn no_shaft(self) -> Self {
+        self.shape(|s| Shape::none(s.axis().unwrap_or(Axis::Y)))
+    }
+
+    pub fn cog(mut self, cog: Cog) -> Self {
+        self.def.cog = cog;
+        self
+    }
+
+    /// Нагрузка на сеть за 1 об/мин. У пресса Create — 8, у жерновов — 4, у вентилятора — 2.
+    pub fn stress_impact(mut self, su: f64) -> Self {
+        self.def.impact = su.max(0.0);
+        self
+    }
+
+    /// Мощность источника за 1 об/мин. У водяного колеса Create — 32, у мотора — 16384.
+    pub fn stress_capacity(mut self, su: f64) -> Self {
+        self.def.capacity = su.max(0.0);
+        self
+    }
+
+    /// Источник: с какой скоростью он крутит сеть в этом состоянии (0 — не крутит).
+    /// Скорость не из состояния блока задаёт [`set_generated_speed`].
+    pub fn generates(mut self, rpm: impl Fn(&State<'_>) -> f32 + Send + Sync + 'static) -> Self {
+        self.def.generated = Some(Box::new(rpm));
+        self
+    }
+
+    /// Наименьшая рабочая скорость: ниже неё очки предупреждают «недостаточно быстро».
+    /// Останавливать машину должен сам аддон.
+    pub fn minimum_speed(mut self, rpm: f32) -> Self {
+        self.def.minimum = rpm.max(0.0);
+        self
+    }
+
+    /// Подвижная деталь.
+    pub fn part(mut self, part: Part) -> Self {
+        self.def.parts.push(part);
+        self
+    }
+
+    /// Не рисовать концы валов (`create:block/shaft_half`): они уже есть в деталях.
+    pub fn hide_shafts(mut self) -> Self {
+        self.def.shaft_ends = false;
+        self
+    }
+
+    /// Объявить тип блок-сущности с именем блока и подключить всё: сеть, вид, ключ, очки.
+    /// К тому же типу аддон может добавить свою часть: `r.block_entity_part(&key, MyPart)`.
+    pub fn register(self, r: &mut dyn Registrar) -> BlockEntityTypeKey {
+        let id = self.id.clone();
+        self.define();
+        let key = r.block_entity_type(&id).blocks(&[&id]).build();
+        attach(r, &key);
+        key
+    }
+
+    /// Только описать блок. Тип блок-сущности аддон объявляет сам и подключает его [`attach`].
+    pub fn define(self) {
+        super::wrench::allow(&self.id);
+        let mut all = DEFS.write().unwrap_or_else(|e| e.into_inner());
+        let def: &'static Def = Box::leak(Box::new(self.def));
+        let index = all.len().min(u16::MAX as usize) as u16;
+        all.push(def);
+        drop(all);
+        BLOCKS.set(&self.id, index);
+    }
+}
+
+/// Подключить вращение к своему типу блок-сущности. Блоки типа должны быть описаны через
+/// [`KineticBlock::define`].
+pub fn attach(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {
+    if let Err(e) = r.block_entity_part(kind, Joined) {
+        eprintln!("physblock: вращение аддона не подключено: {e:?}");
+    }
+}
+
+// ───────────────────────── чтение и управление ─────────────────────────
+
+/// Сеть, в которой стоит блок.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Network {
+    /// Занято, в единицах нагрузки.
+    pub stress: f64,
+    /// Всего.
+    pub capacity: f64,
+}
+
+impl Network {
+    /// Перегружена: вся сеть стоит.
+    pub fn overstressed(&self) -> bool {
+        self.stress > self.capacity + 1e-3
+    }
+}
+
+/// Сервер: скорость блока сейчас, об/мин. 0 — стоит, сеть перегружена или блока нет в сети.
+pub fn speed(host: &dyn ServerHost, pos: [i32; 3]) -> f32 {
+    speed_in(host.dimension(), pos)
+}
+
+/// То же по имени измерения (`minecraft:overworld`).
+pub fn speed_in(dimension: &str, pos: [i32; 3]) -> f32 {
+    crate::mech::speed_at(dimension, IVec3::from_array(pos)) as f32
+}
+
+/// Сервер: сеть блока.
+pub fn network(host: &dyn ServerHost, pos: [i32; 3]) -> Network {
+    let (stress, capacity) = crate::mech::stress_at(host.dimension(), IVec3::from_array(pos));
+    Network { stress, capacity }
+}
+
+/// Клиент: скорость блока для отрисовки и частиц. Клетка — та, что пришла в хук, в том числе
+/// у блока на постройке.
+pub fn client_speed(pos: [i32; 3]) -> f32 {
+    net::world_speed(IVec3::from_array(pos))
+}
+
+/// Клиент: сеть блока.
+pub fn client_network(pos: [i32; 3]) -> Option<Network> {
+    let (body, cell) = net::client_key(IVec3::from_array(pos));
+    net::client_net(body, cell).map(|(stress, capacity, _)| Network { stress: stress as f64, capacity: capacity as f64 })
+}
+
+#[derive(Clone, Copy, Default)]
+struct Live {
+    rpm: Option<f32>,
+    impact: Option<f64>,
+    capacity: Option<f64>,
+    /// Блок уже был в сети: пропадёт — запись тоже.
+    seen: bool,
+}
+
+static LIVE: LazyLock<Mutex<HashMap<String, HashMap<IVec3, Live>>>> = LazyLock::new(Default::default);
+
+fn live(host: &dyn ServerHost, pos: [i32; 3], change: impl FnOnce(&mut Live)) {
+    let mut all = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    change(all.entry(host.dimension().to_owned()).or_default().entry(IVec3::from_array(pos)).or_default());
+}
+
+/// Сервер: источник крутит с этой скоростью, пока не скажут иначе. Действует со следующего
+/// тика. После загрузки мира её надо задать снова, поэтому проще звать каждый тик.
+pub fn set_generated_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
+    let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
+    live(host, pos, |l| l.rpm = Some(rpm));
+}
+
+/// Сервер: нагрузка блока за 1 об/мин вместо описанной.
+pub fn set_stress_impact(host: &dyn ServerHost, pos: [i32; 3], su: f64) {
+    live(host, pos, |l| l.impact = Some(su.max(0.0)));
+}
+
+/// Сервер: мощность источника за 1 об/мин вместо описанной.
+pub fn set_stress_capacity(host: &dyn ServerHost, pos: [i32; 3], su: f64) {
+    live(host, pos, |l| l.capacity = Some(su.max(0.0)));
+}
+
+/// Перед расчётом сетей: подставить заданное на ходу.
+pub(crate) fn prepare(dim: &str, nodes: &mut HashMap<IVec3, Node>) {
+    let mut all = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(cells) = all.get_mut(dim) else { return };
+    cells.retain(|p, l| {
+        let Some(Kind::Addon(a)) = nodes.get_mut(p).map(|n| &mut n.kind) else { return !l.seen };
+        l.seen = true;
+        if let Some(v) = l.rpm {
+            a.rpm = v.to_bits();
+        }
+        if let Some(v) = l.impact {
+            a.impact = (v as f32).to_bits();
+        }
+        if let Some(v) = l.capacity {
+            a.capacity = (v as f32).to_bits();
+        }
+        true
+    });
+}
+
+pub(crate) fn clear() {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+// ───────────────────────── для решателя ─────────────────────────
+
+static DEFS: RwLock<Vec<&'static Def>> = RwLock::new(Vec::new());
+static BLOCKS: Table<u16> = Table::new();
+
+/// Блок аддона в сети: числа — биты `f32`, чтобы вид блока сравнивался целиком.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Addon {
+    def: u16,
+    ends: [u32; 2],
+    pub(crate) cog: Cog,
+    rpm: u32,
+    impact: u32,
+    capacity: u32,
+}
+
+impl Addon {
+    /// Во сколько раз вал со стороны `d` быстрее блока; None — вала нет.
+    pub(crate) fn end(&self, axis: usize, d: IVec3) -> Option<f64> {
+        let a = net::unit(axis);
+        let i = if d == a { 0 } else if d == -a { 1 } else { return None };
+        Some(f32::from_bits(self.ends[i]) as f64).filter(|r| *r != 0.0)
+    }
+
+    pub(crate) fn rpm(&self) -> f64 {
+        f32::from_bits(self.rpm) as f64
+    }
+
+    pub(crate) fn impact(&self) -> f64 {
+        f32::from_bits(self.impact) as f64
+    }
+
+    pub(crate) fn capacity(&self) -> f64 {
+        f32::from_bits(self.capacity) as f64
+    }
+
+    pub(crate) fn minimum(&self) -> f32 {
+        self.def().map_or(0.0, |d| d.minimum)
+    }
+
+    fn def(&self) -> Option<&'static Def> {
+        DEFS.read().unwrap_or_else(|e| e.into_inner()).get(self.def as usize).copied()
+    }
+}
+
+/// Блок аддона по записи состояния.
+pub(crate) fn parse(state: &str) -> Option<Node> {
+    if state.starts_with("minecraft:") || state.starts_with("create:") {
+        return None;
+    }
+    let index = *BLOCKS.get(net::block_of(state))?;
+    let def = *DEFS.read().unwrap_or_else(|e| e.into_inner()).get(index as usize)?;
+    let view = State::new(state);
+    let shape = (def.shape)(&view);
+    let rpm = def.generated.as_ref().map_or(0.0, |f| f(&view));
+    let kind = Kind::Addon(Addon {
+        def: index,
+        ends: shape.ends.map(f32::to_bits),
+        cog: def.cog,
+        rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
+        impact: (def.impact as f32).to_bits(),
+        capacity: (def.capacity as f32).to_bits(),
+    });
+    let dir = view.facing().map_or(0, |f| vec_of(f).element_sum());
+    Some(Node { kind, axis: shape.axis.index(), dir, reversed: false, rpm: 0 })
+}
+
+/// Модели деталей всех аддонов — их надо загрузить.
+pub(crate) fn models() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = DEFS.read().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|d| d.parts.iter().map(|p| p.model)).collect();
+    out.extend(super::draw::models());
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+// ───────────────────────── блок-сущность ─────────────────────────
+
+/// Часть, которая вводит блок в сеть и рисует его.
+struct Joined;
+
+#[mod_api::horizon_part]
+impl BlockEntityPart for Joined {
+    fn block_entity_ticks(&self, _host: &dyn mod_api::Host, e: &mut mod_api::BlockEntityTicksEvent<'_>) {
+        e.ticks = true;
+    }
+
+    fn block_entity_tick(&self, host: &mut dyn ServerHost, e: &mut mod_api::BlockEntityTickEvent<'_>) {
+        *e.reply = mod_api::BlockEntityTickReply::Unchanged;
+        join(host, e.pos);
+    }
+
+    fn block_entity_render_bounding_box(&self, _host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntityRenderBoundingBoxEvent<'_>) {
+        for i in 0..3 {
+            e.bounds[i] = e.bounds[i].min(-1.0);
+            e.bounds[i + 3] = e.bounds[i + 3].max(2.0);
+        }
+    }
+
+    fn block_entity_submit(&self, host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
+        if let Some(s) = host.block_state_string(e.state) {
+            crate::createui::submit_box(&mut *e.draw, IVec3::from_array(e.pos));
+            render(&mut *e.draw, &s, e.pos);
+        }
+    }
+}
+
+#[mod_api::horizon_part]
+impl BlockPart for Joined {}
+
+/// Сервер: этот блок в сети в этом тике. [`attach`] делает это сам; звать вручную нужно, только
+/// если у блока своя блок-сущность без `attach`.
+pub fn join(host: &dyn ServerHost, pos: [i32; 3]) {
+    let dim = host.dimension();
+    let state = crate::level_of(host, dim).and_then(|l| l.block_state(host, pos)).and_then(|b| host.block_state_string(b));
+    if let Some(s) = state {
+        net::record(dim, IVec3::from_array(pos), s);
+    }
+}
+
+/// Нарисовать концы валов и детали блока (координаты — от угла его клетки).
+pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: [i32; 3]) {
+    let Some(node) = parse(state) else { return };
+    let Kind::Addon(a) = node.kind else { return };
+    let Some(def) = a.def() else { return };
+    let cell = IVec3::from_array(pos);
+    let axis = net::unit(node.axis);
+    let speed = net::world_speed(cell);
+    let mut turn = [0.0; 3];
+    turn[node.axis] = 1.0;
+    if def.shaft_ends {
+        for sign in [1, -1] {
+            let Some(ratio) = a.end(node.axis, axis * sign) else { continue };
+            crate::create::spin(draw, turn, [0.5; 3], speed * ratio as f32 * 0.3, net::phase(Kind::Shaft, node.axis, cell));
+            crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(node.axis, sign)), None);
+        }
+    }
+    let view = State::new(state);
+    // Деталь смотрит туда же, куда блок; без `facing` — к концу с валом.
+    let (axis, dir) = match view.facing() {
+        Some(f) => (Axis::of(f).index(), vec_of(f).element_sum()),
+        None => (node.axis, 1),
+    };
+    for part in def.parts.iter().filter(|p| p.when.is_none_or(|test| test(&view))) {
+        if part.speed == 0.0 {
+            draw.still();
+        } else {
+            let phase = net::phase(if part.cog { node.kind } else { Kind::Shaft }, node.axis, cell);
+            crate::create::spin(draw, turn, [0.5; 3], speed * part.speed * 0.3, phase);
+        }
+        let turns = match part.pose {
+            Pose::Fixed => (0, 0),
+            Pose::Axis => net::axis_turns(node.axis),
+            Pose::Up => net::facing_turns_up(axis, dir),
+            Pose::South => net::facing_turns_south(axis, dir),
+        };
+        crate::create::draw_model(draw, part.model, &net::turn_steps(turns), None);
+    }
+    draw.still();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn nodes(list: &[(IVec3, &str)]) -> HashMap<IVec3, Node> {
+        list.iter().map(|(p, s)| (*p, net::parse(s).unwrap_or_else(|| panic!("{s}")))).collect()
+    }
+
+    #[test]
+    fn addon_generator_drives_create_and_carries_its_load() {
+        KineticBlock::new("apitest:motor").front_shaft().stress_capacity(8.0).generates(|s| s.number("level").unwrap_or(0) as f32 * 16.0).define();
+        let net_of = |level: u8| {
+            let motor = format!("apitest:motor[facing=east,level={level}]");
+            let n = nodes(&[(IVec3::ZERO, &motor), (IVec3::X, "create:shaft[axis=x]"), (IVec3::X * 2, "create:encased_fan[facing=east]")]);
+            net::solve_nets(&n)
+        };
+        let (speeds, nets) = net_of(2);
+        assert_eq!(speeds[&(IVec3::X * 2)], 32.0);
+        assert_eq!((nets[0].stress.stress, nets[0].stress.capacity), (64.0, 256.0));
+        assert!(net_of(0).0.is_empty());
+        // Сзади вала нет.
+        let n = nodes(&[(IVec3::ZERO, "apitest:motor[facing=east,level=1]"), (IVec3::NEG_X, "create:shaft[axis=x]")]);
+        assert!(!net::solve(&n).contains_key(&IVec3::NEG_X));
+    }
+
+    #[test]
+    fn addon_cogs_mesh_like_create_ones() {
+        KineticBlock::new("apitest:wheel").no_shaft().cog(Cog::Large).define();
+        KineticBlock::new("apitest:pinion").cog(Cog::Small).define();
+        let n = nodes(&[
+            (IVec3::new(0, -1, 0), "create:creative_motor[facing=up,rpm=p16]"),
+            (IVec3::ZERO, "create:large_cogwheel[axis=y]"),
+            (IVec3::new(1, 0, 1), "apitest:pinion[axis=y]"),
+            (IVec3::new(2, 0, 1), "create:cogwheel[axis=y]"),
+            (IVec3::new(3, 0, 2), "apitest:wheel[axis=y]"),
+        ]);
+        let v = net::solve(&n);
+        assert_eq!([v[&IVec3::new(1, 0, 1)], v[&IVec3::new(2, 0, 1)], v[&IVec3::new(3, 0, 2)]], [-32.0, 32.0, -16.0]);
+    }
+
+    #[test]
+    fn end_ratio_works_both_ways_and_zero_disconnects() {
+        KineticBlock::new("apitest:doubler").shape(|s| Shape::through(Axis::X).ratio(Direction::East, if s.is("open") { 0.0 } else { 2.0 })).define();
+        let line = |facing: &str, motor: i32, end: i32, open: bool| {
+            let (motor_state, middle) = (format!("create:creative_motor[facing={facing},rpm=p32]"), format!("apitest:doubler[open={open}]"));
+            let n = nodes(&[(IVec3::X * motor, &motor_state), (IVec3::ZERO, &middle), (IVec3::X * end, "create:shaft[axis=x]")]);
+            net::solve(&n).get(&(IVec3::X * end)).copied()
+        };
+        assert_eq!(line("east", -1, 1, false), Some(64.0));
+        assert_eq!(line("west", 1, -1, false).map(f64::abs), Some(16.0));
+        assert_eq!(line("east", -1, 1, true), None);
+    }
+
+    #[test]
+    fn live_values_replace_declared_until_block_is_gone() {
+        KineticBlock::new("apitest:live").front_shaft().stress_capacity(4.0).define();
+        let at = IVec3::new(5, 0, 0);
+        LIVE.lock().unwrap().entry("apitest:dim".into()).or_default().insert(at, Live { rpm: Some(-48.0), capacity: Some(10.0), ..Live::default() });
+        let mut n = nodes(&[(at, "apitest:live[facing=up]")]);
+        prepare("apitest:dim", &mut n);
+        assert_eq!((net::fixed_speed(&n[&at]), net::capacity(n[&at].kind)), (Some(-48.0), 10.0));
+        prepare("apitest:dim", &mut HashMap::new());
+        assert!(LIVE.lock().unwrap()["apitest:dim"].is_empty());
+    }
+}

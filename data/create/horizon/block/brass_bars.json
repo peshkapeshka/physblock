@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:iron_bars",
+  "properties": {
+    "sounds": "minecraft:copper_block",
+    "map_color": 40
+  }
+}

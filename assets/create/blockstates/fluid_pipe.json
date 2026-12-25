@@ -1,0 +1,760 @@
+{
+ "multipart": [
+  {
+   "when": {
+    "down": "false",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lu_x"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "up": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ru_x"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ld_x"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rd_x"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "false",
+    "up": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_x"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "north": "false",
+    "south": "false",
+    "up": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/u_x"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "false",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/d_x"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "true|rim|drain|detailed",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_x"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/l_x"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "up": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/r_x"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lu_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ru_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ld_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rd_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "false",
+    "south": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/u_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "true|rim|drain|detailed",
+    "south": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/d_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "north": "false",
+    "south": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/l_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "north": "false",
+    "south": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/r_y"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lu_z"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "false",
+    "up": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ru_z"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "east": "true|rim|drain|detailed",
+    "up": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ld_z"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "east": "false",
+    "up": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rd_z"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "east": "false",
+    "up": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_z"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "false",
+    "up": "true|rim|drain|detailed",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/u_z"
+   }
+  },
+  {
+   "when": {
+    "down": "true|rim|drain|detailed",
+    "east": "false",
+    "up": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/d_z"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "true|rim|drain|detailed",
+    "up": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_z"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "true|rim|drain|detailed",
+    "up": "false",
+    "west": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/l_z"
+   }
+  },
+  {
+   "when": {
+    "down": "false",
+    "east": "false",
+    "up": "false",
+    "west": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/r_z"
+   }
+  },
+  {
+   "when": {
+    "down": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/down"
+   }
+  },
+  {
+   "when": {
+    "down": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/down"
+   }
+  },
+  {
+   "when": {
+    "down": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/down"
+   }
+  },
+  {
+   "when": {
+    "down": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/down"
+   }
+  },
+  {
+   "when": {
+    "east": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/east"
+   }
+  },
+  {
+   "when": {
+    "east": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/east"
+   }
+  },
+  {
+   "when": {
+    "east": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/east"
+   }
+  },
+  {
+   "when": {
+    "east": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/east"
+   }
+  },
+  {
+   "when": {
+    "north": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/north"
+   }
+  },
+  {
+   "when": {
+    "north": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/north"
+   }
+  },
+  {
+   "when": {
+    "north": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/north"
+   }
+  },
+  {
+   "when": {
+    "north": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/north"
+   }
+  },
+  {
+   "when": {
+    "south": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/south"
+   }
+  },
+  {
+   "when": {
+    "south": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/south"
+   }
+  },
+  {
+   "when": {
+    "south": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/south"
+   }
+  },
+  {
+   "when": {
+    "south": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/south"
+   }
+  },
+  {
+   "when": {
+    "up": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/up"
+   }
+  },
+  {
+   "when": {
+    "up": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/up"
+   }
+  },
+  {
+   "when": {
+    "up": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/up"
+   }
+  },
+  {
+   "when": {
+    "up": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/up"
+   }
+  },
+  {
+   "when": {
+    "west": "true"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/connection/west"
+   }
+  },
+  {
+   "when": {
+    "west": "rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim_connector/west"
+   }
+  },
+  {
+   "when": {
+    "west": "rim"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/rim/west"
+   }
+  },
+  {
+   "when": {
+    "west": "drain"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/drain/west"
+   }
+  },
+  {
+   "when": {
+    "south": "false",
+    "north": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_x"
+   }
+  },
+  {
+   "when": {
+    "south": "true|rim|drain|detailed",
+    "north": "false",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_x"
+   }
+  },
+  {
+   "when": {
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed",
+    "up": "false",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_x"
+   }
+  },
+  {
+   "when": {
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_x"
+   }
+  },
+  {
+   "when": {
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_x"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "west": "true|rim|drain|detailed",
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "false",
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "south": "false",
+    "north": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "south": "true|rim|drain|detailed",
+    "north": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_y"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "south": "true|rim|drain|detailed",
+    "north": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_y"
+   }
+  },
+  {
+   "when": {
+    "east": "false",
+    "west": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_z"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "false",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/ud_z"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "up": "false",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_z"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "false"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_z"
+   }
+  },
+  {
+   "when": {
+    "east": "true|rim|drain|detailed",
+    "west": "true|rim|drain|detailed",
+    "up": "true|rim|drain|detailed",
+    "down": "true|rim|drain|detailed"
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/lr_z"
+   }
+  },
+  {
+   "when": {
+    "OR": [
+     {
+      "down": "true|rim|drain|detailed",
+      "up": "true|rim|drain|detailed",
+      "north": "true|rim|drain|detailed"
+     },
+     {
+      "down": "true|rim|drain|detailed",
+      "up": "true|rim|drain|detailed",
+      "south": "true|rim|drain|detailed"
+     },
+     {
+      "down": "true|rim|drain|detailed",
+      "north": "true|rim|drain|detailed",
+      "south": "true|rim|drain|detailed"
+     },
+     {
+      "up": "true|rim|drain|detailed",
+      "north": "true|rim|drain|detailed",
+      "south": "true|rim|drain|detailed"
+     },
+     {
+      "north": "true|rim|drain|detailed",
+      "south": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed"
+     },
+     {
+      "north": "true|rim|drain|detailed",
+      "south": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     },
+     {
+      "north": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     },
+     {
+      "south": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     },
+     {
+      "down": "true|rim|drain|detailed",
+      "up": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed"
+     },
+     {
+      "down": "true|rim|drain|detailed",
+      "up": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     },
+     {
+      "down": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     },
+     {
+      "up": "true|rim|drain|detailed",
+      "east": "true|rim|drain|detailed",
+      "west": "true|rim|drain|detailed"
+     }
+    ]
+   },
+   "apply": {
+    "model": "create:block/fluid_pipe/casing"
+   }
+  }
+ ]
+}

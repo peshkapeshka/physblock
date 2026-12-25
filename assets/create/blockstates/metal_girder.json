@@ -1,0 +1,110 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "x": "false",
+        "z": "false"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_pole"
+      }
+    },
+    {
+      "when": {
+        "x": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_x"
+      }
+    },
+    {
+      "when": {
+        "z": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_z"
+      }
+    },
+    {
+      "when": {
+        "x": "true",
+        "z": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_cross"
+      }
+    },
+    {
+      "when": {
+        "top": "true",
+        "x": "true",
+        "z": "false"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_top"
+      }
+    },
+    {
+      "when": {
+        "bottom": "true",
+        "x": "true",
+        "z": "false"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_bottom"
+      }
+    },
+    {
+      "when": {
+        "top": "true",
+        "z": "true",
+        "x": "false"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_top"
+      }
+    },
+    {
+      "when": {
+        "bottom": "true",
+        "z": "true",
+        "x": "false"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/block_bottom"
+      }
+    },
+    {
+      "when": {
+        "attached_north": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_north"
+      }
+    },
+    {
+      "when": {
+        "attached_south": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_south"
+      }
+    },
+    {
+      "when": {
+        "attached_west": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_west"
+      }
+    },
+    {
+      "when": {
+        "attached_east": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_east"
+      }
+    }
+  ]
+}

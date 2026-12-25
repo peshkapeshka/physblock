@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/copper_door/fold_left",
+  "render_type": "minecraft:cutout_mipped"
+}

@@ -1,0 +1,115 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:iron_block"
+  },
+  "state_properties": {
+    "ceiling": {
+      "type": "boolean"
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "round_robin",
+        "forced_round_robin",
+        "prefer_first"
+      ]
+    }
+  },
+  "default_state": {
+    "ceiling": "false",
+    "mode": "round_robin"
+  },
+  "shapes": {
+    "properties": [
+      "ceiling"
+    ],
+    "values": {
+      "false": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ],
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          0.875,
+          0.8125
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.375,
+          1.0
+        ]
+      ],
+      "true": [
+        [
+          0.125,
+          0.375,
+          0.125,
+          0.875,
+          1.0,
+          0.875
+        ],
+        [
+          0.1875,
+          0.125,
+          0.1875,
+          0.8125,
+          1.0,
+          0.8125
+        ],
+        [
+          0.0,
+          0.625,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    "default": [
+      [
+        0.125,
+        0.0,
+        0.125,
+        0.875,
+        0.625,
+        0.875
+      ],
+      [
+        0.1875,
+        0.0,
+        0.1875,
+        0.8125,
+        0.875,
+        0.8125
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.375,
+        1.0
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

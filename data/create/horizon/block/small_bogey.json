@@ -1,0 +1,54 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "map_color": 34,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false,
+    "requires_tool": true
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "z"
+      ]
+    }
+  },
+  "default_state": {
+    "waterlogged": "false",
+    "axis": "x"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    ]
+  },
+  "item": false,
+  "pick_item": "create:railway_casing"
+}

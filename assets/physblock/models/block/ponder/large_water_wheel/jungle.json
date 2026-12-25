@@ -1,0 +1,15 @@
+{
+  "parent": "create:block/large_water_wheel/textures",
+  "loader": "neoforge:obj",
+  "flip_v": true,
+  "model": "create:models/block/large_water_wheel/waterwheel_large.obj",
+  "textures": {
+    "axis": "create:block/axis",
+    "axis_top": "create:block/axis_top",
+    "metal": "create:block/waterwheel_metal",
+    "log": "minecraft:block/jungle_log",
+    "planks": "minecraft:block/jungle_planks",
+    "log_top": "minecraft:block/jungle_log_top",
+    "particle": "#planks"
+  }
+}

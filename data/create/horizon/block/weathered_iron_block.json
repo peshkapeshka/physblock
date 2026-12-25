@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:gold_block",
+  "properties": {
+    "sounds": "minecraft:netherite_block",
+    "map_color": 21
+  }
+}

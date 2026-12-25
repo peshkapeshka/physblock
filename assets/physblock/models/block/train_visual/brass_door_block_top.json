@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/brass_door/block_top",
+  "render_type": "minecraft:cutout_mipped"
+}

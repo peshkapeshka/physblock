@@ -1,0 +1,19 @@
+{
+  "textures": [
+    "physblock:portal_cube"
+  ],
+  "horizon:behaviour": {
+    "animation": "age",
+    "lifetime": 30,
+    "gravity": 0.0,
+    "size": [
+      0.05,
+      0.05
+    ],
+    "velocity": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

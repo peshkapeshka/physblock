@@ -1,0 +1,16 @@
+{
+  "template": "minecraft:structure_void",
+  "item": false,
+  "properties": {
+    "render_shape": "INVISIBLE",
+    "occludes": false,
+    "requires_tool": false,
+    "push_reaction": "IMMOVEABLE"
+  },
+  "shapes": {
+    "default": []
+  },
+  "collision_shapes": {
+    "default": []
+  }
+}

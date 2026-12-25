@@ -1,0 +1,5 @@
+{
+  "template": "minecraft:snowball",
+  "item": "physblock:potato_projectile",
+  "damage": 0.0
+}

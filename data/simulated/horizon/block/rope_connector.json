@@ -1,0 +1,161 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "axis_along_first": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "axis_along_first": "false",
+    "facing": "up"
+  },
+  "shapes": {
+    "properties": [
+      "axis_along_first",
+      "facing"
+    ],
+    "values": {
+      "false,down": [
+        [
+          0.1869,
+          0.625,
+          0.1869,
+          0.8131,
+          1.0,
+          0.8131
+        ]
+      ],
+      "false,east": [
+        [
+          0.0,
+          0.1869,
+          0.1869,
+          0.375,
+          0.8131,
+          0.8131
+        ]
+      ],
+      "false,north": [
+        [
+          0.1869,
+          0.1869,
+          0.625,
+          0.8131,
+          0.8131,
+          1.0
+        ]
+      ],
+      "false,south": [
+        [
+          0.1869,
+          0.1869,
+          0.0,
+          0.8131,
+          0.8131,
+          0.375
+        ]
+      ],
+      "false,up": [
+        [
+          0.1869,
+          0.0,
+          0.1869,
+          0.8131,
+          0.375,
+          0.8131
+        ]
+      ],
+      "false,west": [
+        [
+          0.625,
+          0.1869,
+          0.1869,
+          1.0,
+          0.8131,
+          0.8131
+        ]
+      ],
+      "true,down": [
+        [
+          0.1869,
+          0.625,
+          0.1869,
+          0.8131,
+          1.0,
+          0.8131
+        ]
+      ],
+      "true,east": [
+        [
+          0.0,
+          0.1869,
+          0.1869,
+          0.375,
+          0.8131,
+          0.8131
+        ]
+      ],
+      "true,north": [
+        [
+          0.1869,
+          0.1869,
+          0.625,
+          0.8131,
+          0.8131,
+          1.0
+        ]
+      ],
+      "true,south": [
+        [
+          0.1869,
+          0.1869,
+          0.0,
+          0.8131,
+          0.8131,
+          0.375
+        ]
+      ],
+      "true,up": [
+        [
+          0.1869,
+          0.0,
+          0.1869,
+          0.8131,
+          0.375,
+          0.8131
+        ]
+      ],
+      "true,west": [
+        [
+          0.625,
+          0.1869,
+          0.1869,
+          1.0,
+          0.8131,
+          0.8131
+        ]
+      ]
+    }
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

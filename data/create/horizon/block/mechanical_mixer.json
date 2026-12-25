@@ -1,0 +1,49 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        0.25,
+        1.0,
+        1.0
+      ],
+      [
+        0.75,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      [
+        0.25,
+        0.0,
+        0.0,
+        0.75,
+        1.0,
+        0.25
+      ],
+      [
+        0.25,
+        0.0,
+        0.75,
+        0.75,
+        1.0,
+        1.0
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/track_overlay/observer",
+  "render_type": "minecraft:cutout_mipped"
+}

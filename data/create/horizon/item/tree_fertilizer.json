@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:stick",
+  "max_stack_size": 64,
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

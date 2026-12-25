@@ -1,0 +1,69 @@
+{
+  "multipart": [
+    {
+      "when": {
+        "axis": "z"
+      },
+      "apply": {
+        "model": "create:block/metal_girder_encased_shaft/block"
+      }
+    },
+    {
+      "when": {
+        "axis": "x"
+      },
+      "apply": {
+        "model": "create:block/metal_girder_encased_shaft/block",
+        "y": 90
+      }
+    },
+    {
+      "when": {
+        "top": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder_encased_shaft/block_top"
+      }
+    },
+    {
+      "when": {
+        "bottom": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder_encased_shaft/block_bottom"
+      }
+    },
+    {
+      "when": {
+        "attached_north": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_north"
+      }
+    },
+    {
+      "when": {
+        "attached_south": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_south"
+      }
+    },
+    {
+      "when": {
+        "attached_west": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_west"
+      }
+    },
+    {
+      "when": {
+        "attached_east": "true"
+      },
+      "apply": {
+        "model": "create:block/metal_girder/bracket_east"
+      }
+    }
+  ]
+}

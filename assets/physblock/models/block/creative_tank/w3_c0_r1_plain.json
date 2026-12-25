@@ -1,0 +1,10 @@
+{
+ "parent": "physblock:block/tank/w3_c0_r1_plain",
+ "textures": {
+  "particle": "create:block/creative_fluid_tank",
+  "side": "create:block/creative_fluid_tank_connected",
+  "top": "create:block/creative_casing_connected",
+  "inner": "create:block/creative_casing_connected",
+  "window": "create:block/creative_fluid_tank_window"
+ }
+}

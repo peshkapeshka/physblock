@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "create:mangrove_window_pane"
+        }
+      ],
+      "condition": "minecraft:tool/can_silk_touch"
+    }
+  ],
+  "random_sequence": "create:blocks/mangrove_window_pane"
+}

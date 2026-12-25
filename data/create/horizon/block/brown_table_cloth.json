@@ -1,0 +1,47 @@
+{
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 0.1,
+    "explosion_resistance": 0.1,
+    "map_color": 26,
+    "sounds": "minecraft:brown_carpet",
+    "occludes": false,
+    "requires_tool": false
+  },
+  "state_properties": {
+    "entity": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "entity": "false"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        -0.0625,
+        -0.5625,
+        -0.0625,
+        1.0625,
+        0.0625,
+        1.0625
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0625,
+        1.0
+      ]
+    ]
+  }
+}

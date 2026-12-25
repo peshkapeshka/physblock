@@ -1,0 +1,6 @@
+{
+  "template": "minecraft:glass_pane",
+  "properties": {
+    "map_color": 26
+  }
+}

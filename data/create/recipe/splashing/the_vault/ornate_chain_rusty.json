@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "the_vault"
+    }
+  ],
+  "type": "create:splashing",
+  "ingredients": [
+    [
+      "the_vault:ornate_chain"
+    ]
+  ],
+  "results": [
+    {
+      "id": "the_vault:ornate_chain_rusty"
+    }
+  ]
+}

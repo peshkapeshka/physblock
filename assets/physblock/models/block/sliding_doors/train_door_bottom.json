@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/train_door/block_bottom",
+  "render_type": "minecraft:cutout_mipped"
+}

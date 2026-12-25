@@ -1,0 +1,46 @@
+{
+  "template": "minecraft:stick",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:equippable": {
+      "slot": "head",
+      "equip_sound": "minecraft:item.armor.equip_netherite",
+      "asset_id": "create:netherite_diving"
+    },
+    "minecraft:attribute_modifiers": [
+      {
+        "type": "minecraft:armor",
+        "amount": 3.0,
+        "id": "minecraft:armor.helmet",
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:armor_toughness",
+        "amount": 3.0,
+        "id": "minecraft:armor.helmet",
+        "operation": "add_value",
+        "slot": "head"
+      },
+      {
+        "type": "minecraft:knockback_resistance",
+        "amount": 0.1,
+        "id": "minecraft:armor.helmet",
+        "operation": "add_value",
+        "slot": "head"
+      }
+    ],
+    "minecraft:enchantable": {
+      "value": 15
+    },
+    "minecraft:repairable": {
+      "items": "minecraft:netherite_ingot"
+    },
+    "minecraft:max_damage": 407,
+    "minecraft:damage": 0,
+    "minecraft:damage_resistant": {
+      "types": "#minecraft:is_fire"
+    },
+    "!minecraft:cooking_fuel": {}
+  }
+}

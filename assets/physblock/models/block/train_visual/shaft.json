@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/shaft",
+  "render_type": "minecraft:cutout_mipped"
+}

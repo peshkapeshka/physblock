@@ -1,0 +1,31 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "z"
+      ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "place",
+        "place_returned",
+        "never_place"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "x",
+    "mode": "place"
+  }
+}

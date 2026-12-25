@@ -1,0 +1,88 @@
+{
+ "parent": "block/block",
+ "textures": {
+  "particle": "create:block/vault/vault_top_small",
+  "front": "create:block/vault/vault_front_medium",
+  "side": "create:block/vault/vault_side_medium",
+  "top": "create:block/vault/vault_top_medium",
+  "bottom": "create:block/vault/vault_bottom_medium"
+ },
+ "elements": [
+  {
+   "from": [
+    0,
+    0,
+    0
+   ],
+   "to": [
+    16,
+    16,
+    16
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      0,
+      12,
+      4,
+      16
+     ],
+     "texture": "#front",
+     "cullface": "north"
+    },
+    "south": {
+     "uv": [
+      0,
+      12,
+      4,
+      16
+     ],
+     "texture": "#front",
+     "cullface": "south"
+    },
+    "east": {
+     "uv": [
+      0,
+      4,
+      4,
+      8
+     ],
+     "texture": "#side",
+     "cullface": "east",
+     "rotation": 90
+    },
+    "west": {
+     "uv": [
+      0,
+      8,
+      4,
+      4
+     ],
+     "texture": "#side",
+     "cullface": "west",
+     "rotation": 90
+    },
+    "up": {
+     "uv": [
+      0,
+      4,
+      4,
+      8
+     ],
+     "texture": "#top",
+     "cullface": "up"
+    },
+    "down": {
+     "uv": [
+      0,
+      8,
+      4,
+      4
+     ],
+     "texture": "#bottom",
+     "cullface": "down"
+    }
+   }
+  }
+ ]
+}

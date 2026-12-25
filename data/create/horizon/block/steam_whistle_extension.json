@@ -1,0 +1,142 @@
+{
+  "template": "minecraft:glass",
+  "item": false,
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "map_color": 30,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:copper_block"
+  },
+  "state_properties": {
+    "shape": {
+      "type": "enum",
+      "values": [
+        "single",
+        "double",
+        "double_connected"
+      ]
+    },
+    "size": {
+      "type": "enum",
+      "values": [
+        "small",
+        "medium",
+        "large"
+      ]
+    }
+  },
+  "default_state": {
+    "shape": "single",
+    "size": "medium"
+  },
+  "shapes": {
+    "properties": [
+      "size",
+      "shape"
+    ],
+    "values": {
+      "small,single": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          0.625,
+          0.75
+        ]
+      ],
+      "small,double": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          1.125,
+          0.75
+        ]
+      ],
+      "small,double_connected": [
+        [
+          0.25,
+          0.0,
+          0.25,
+          0.75,
+          1.0,
+          0.75
+        ]
+      ],
+      "medium,single": [
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          0.625,
+          0.8125
+        ]
+      ],
+      "medium,double": [
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          1.125,
+          0.8125
+        ]
+      ],
+      "medium,double_connected": [
+        [
+          0.1875,
+          0.0,
+          0.1875,
+          0.8125,
+          1.0,
+          0.8125
+        ]
+      ],
+      "large,single": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "large,double": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          1.125,
+          0.875
+        ]
+      ],
+      "large,double_connected": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          1.0,
+          0.875
+        ]
+      ]
+    },
+    "default": [
+      [
+        0.1875,
+        0.0,
+        0.1875,
+        0.8125,
+        0.625,
+        0.8125
+      ]
+    ]
+  }
+}

@@ -1,0 +1,115 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "extracting": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "extracting": "false",
+    "facing": "up",
+    "powered": "false",
+    "waterlogged": "false"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.625,
+          1
+        ]
+      ],
+      "down": [
+        [
+          0,
+          0.375,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "north": [
+        [
+          0,
+          0,
+          0.625,
+          1,
+          1,
+          1
+        ]
+      ],
+      "south": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          0.375
+        ]
+      ],
+      "west": [
+        [
+          0.625,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "east": [
+        [
+          0,
+          0,
+          0,
+          0.375,
+          1,
+          1
+        ]
+      ]
+    },
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.625,
+        1
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

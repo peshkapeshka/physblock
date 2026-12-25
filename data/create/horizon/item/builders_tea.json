@@ -1,0 +1,34 @@
+{
+  "template": "minecraft:paper",
+  "max_stack_size": 16,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 1,
+      "saturation": 1.2,
+      "can_always_eat": true
+    },
+    "minecraft:consumable": {
+      "consume_seconds": 2.1,
+      "animation": "drink",
+      "sound": "minecraft:entity.generic.drink",
+      "has_consume_particles": false,
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:haste",
+              "duration": 3600,
+              "ambient": false,
+              "show_particles": false,
+              "show_icon": false
+            }
+          ]
+        }
+      ]
+    },
+    "minecraft:use_remainder": {
+      "id": "minecraft:glass_bottle"
+    }
+  }
+}

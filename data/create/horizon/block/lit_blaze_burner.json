@@ -1,0 +1,47 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:gold_block",
+    "map_color": 22
+  },
+  "state_properties": {
+    "flame_type": {
+      "type": "enum",
+      "values": [
+        "regular",
+        "soul"
+      ]
+    }
+  },
+  "default_state": {
+    "flame_type": "regular",
+    "waterlogged": "false"
+  },
+  "state_light": {
+    "properties": [
+      "flame_type"
+    ],
+    "values": {
+      "regular": 12,
+      "soul": 9
+    }
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0625,
+        0,
+        0.0625,
+        0.9375,
+        0.875,
+        0.9375
+      ]
+    ]
+  },
+  "item": false,
+  "pick_item": "create:empty_blaze_burner"
+}

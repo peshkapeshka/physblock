@@ -1,0 +1,4 @@
+{
+  "parent": "create:block/track/bogey/bogey_drive_wheel",
+  "render_type": "minecraft:cutout_mipped"
+}

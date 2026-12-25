@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:lectern",
+  "item": false,
+  "pick_item": "minecraft:lectern",
+  "default_state": {
+    "has_book": "true"
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "template": "minecraft:scaffolding",
+  "properties": {
+    "sounds": "minecraft:copper_block",
+    "map_color": 15
+  },
+  "shapes": {
+    "property": "bottom",
+    "values": {
+      "true": [
+        [
+          0,
+          0.5,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "false": [
+        [
+          0,
+          0.5,
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          0,
+          0,
+          0,
+          0.125,
+          1,
+          0.125
+        ],
+        [
+          0,
+          0,
+          0.875,
+          0.125,
+          1,
+          1
+        ],
+        [
+          0.875,
+          0,
+          0,
+          1,
+          1,
+          0.125
+        ],
+        [
+          0.875,
+          0,
+          0.875,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "scaffolding_collision": true,
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

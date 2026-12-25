@@ -1,0 +1,42 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 2,
+    "explosion_resistance": 6,
+    "requires_tool": false,
+    "map_color": 40,
+    "sounds": "minecraft:spruce_planks",
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0625,
+        0,
+        0.0625,
+        0.9375,
+        1.1875,
+        0.9375
+      ]
+    ]
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

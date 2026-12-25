@@ -1,0 +1,27 @@
+{
+  "template": "minecraft:oak_planks",
+  "properties": {
+    "hardness": 0.2,
+    "explosion_resistance": 0.2,
+    "map_color": 26,
+    "sounds": "minecraft:chiseled_bookshelf"
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "z"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "x"
+  },
+  "components": {
+    "minecraft:cooking_fuel": {
+      "burn_time": 4000,
+      "speed_multiplier": 1.0
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "template": "minecraft:andesite",
+  "properties": {
+    "sounds": "minecraft:oak_planks",
+    "map_color": 8,
+    "light": 12
+  }
+}

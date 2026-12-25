@@ -1,0 +1,35 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:copper_block"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0.0625,
+        0.125,
+        0.0625,
+        0.9375,
+        0.875,
+        0.9375
+      ],
+      [
+        0.125,
+        0,
+        0.125,
+        0.875,
+        1,
+        0.875
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

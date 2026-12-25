@@ -1,0 +1,96 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "sounds": "minecraft:gold_block",
+    "occludes": false,
+    "requires_tool": true,
+    "map_color": 0,
+    "dynamic_light": true
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "waterlogged": "false"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "down": [
+        [
+          0,
+          0.8125,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "up": [
+        [
+          0,
+          0,
+          0,
+          1,
+          0.1875,
+          1
+        ]
+      ],
+      "north": [
+        [
+          0,
+          0,
+          0.8125,
+          1,
+          1,
+          1
+        ]
+      ],
+      "south": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          0.1875
+        ]
+      ],
+      "west": [
+        [
+          0.8125,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "east": [
+        [
+          0,
+          0,
+          0,
+          0.1875,
+          1,
+          1
+        ]
+      ]
+    }
+  }
+}

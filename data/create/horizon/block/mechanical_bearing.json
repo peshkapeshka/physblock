@@ -1,0 +1,35 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "place",
+        "place_returned",
+        "never_place"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "mode": "place"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "textures": {
+    "a": "create:block/belt_scroll",
+    "b": "create:block/belt_diagonal_scroll",
+    "particle": "create:block/belt_scroll"
+  },
+  "elements": [
+    {
+      "from": [8, 8, 8],
+      "to": [8, 8, 8],
+      "faces": {
+        "north": { "uv": [0, 0, 0, 0], "texture": "#a" },
+        "south": { "uv": [0, 0, 0, 0], "texture": "#b" }
+      }
+    }
+  ]
+}

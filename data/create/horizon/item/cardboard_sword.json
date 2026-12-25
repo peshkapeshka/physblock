@@ -1,0 +1,21 @@
+{
+  "template": "minecraft:stick",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:attribute_modifiers": [
+      {"type":"minecraft:attack_damage","id":"minecraft:base_attack_damage","amount":5.0,"operation":"add_value","slot":"mainhand"},
+      {"type":"minecraft:attack_speed","id":"minecraft:base_attack_speed","amount":1.0,"operation":"add_value","slot":"mainhand"}
+    ],
+    "minecraft:tool": {
+      "rules": [
+        {"blocks":"minecraft:cobweb","speed":15.0,"correct_for_drops":true},
+        {"blocks":"#minecraft:sword_efficient","speed":1.5}
+      ],
+      "default_mining_speed": 1.0,
+      "damage_per_block": 2,
+      "can_destroy_blocks_in_creative": false
+    },
+    "minecraft:enchantable": {"value": 1},
+    "minecraft:cooking_fuel": {"burn_time":1000,"speed_multiplier":1.0}
+  }
+}

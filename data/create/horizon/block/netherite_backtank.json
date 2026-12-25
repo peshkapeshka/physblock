@@ -1,0 +1,48 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 50.0,
+    "explosion_resistance": 1200.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block",
+    "map_color": 29
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "waterlogged": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.1875,
+        0,
+        0.1875,
+        0.8125,
+        0.75,
+        0.8125
+      ],
+      [
+        0.3125,
+        0,
+        0.3125,
+        0.6875,
+        1,
+        0.6875
+      ]
+    ]
+  },
+  "item": false,
+  "pick_item": "create:netherite_backtank"
+}

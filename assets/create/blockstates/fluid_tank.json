@@ -1,0 +1,1168 @@
+{
+ "variants": {
+  "bottom=false,col=0,row=0,top=false,width=1,shape=plain": {
+   "model": "physblock:block/tank/w1_c0_r0_plain"
+  },
+  "bottom=false,col=0,row=0,top=false,width=1,shape=window": {
+   "model": "physblock:block/tank/w1_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=1,shape=window_nw": {
+   "model": "physblock:block/tank/w1_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=1,shape=window_sw": {
+   "model": "physblock:block/tank/w1_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=1,shape=window_ne": {
+   "model": "physblock:block/tank/w1_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=1,shape=window_se": {
+   "model": "physblock:block/tank/w1_c0_r0"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=plain": {
+   "model": "physblock:block/tank/w1_c0_r0_b_plain"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=window": {
+   "model": "physblock:block/tank/w1_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=window_nw": {
+   "model": "physblock:block/tank/w1_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=window_sw": {
+   "model": "physblock:block/tank/w1_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=window_ne": {
+   "model": "physblock:block/tank/w1_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=1,shape=window_se": {
+   "model": "physblock:block/tank/w1_c0_r0_b"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=plain": {
+   "model": "physblock:block/tank/w1_c0_r0_t_plain"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=window": {
+   "model": "physblock:block/tank/w1_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=window_nw": {
+   "model": "physblock:block/tank/w1_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=window_sw": {
+   "model": "physblock:block/tank/w1_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=window_ne": {
+   "model": "physblock:block/tank/w1_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=1,shape=window_se": {
+   "model": "physblock:block/tank/w1_c0_r0_t"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=plain": {
+   "model": "physblock:block/tank/w1_c0_r0_tb_plain"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=window": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=window_nw": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=window_sw": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=window_ne": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=1,shape=window_se": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r0_plain"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r0"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r0_b_plain"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r0_b"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r0_t_plain"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r0_t"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r0_tb_plain"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r1_plain"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r1"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r1_b_plain"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r1_b"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r1_t_plain"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r1_t"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c0_r1_tb_plain"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c0_r1_tb"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r0_plain"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r0"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r0_b_plain"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r0_b"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r0_t_plain"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r0_t"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r0_tb_plain"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r0_tb"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r1_plain"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r1"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r1_b_plain"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r1_b"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r1_t_plain"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r1_t"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=plain": {
+   "model": "physblock:block/tank/w2_c1_r1_tb_plain"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=window": {
+   "model": "physblock:block/tank/w2_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=window_nw": {
+   "model": "physblock:block/tank/w2_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=window_sw": {
+   "model": "physblock:block/tank/w2_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=window_ne": {
+   "model": "physblock:block/tank/w2_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=2,shape=window_se": {
+   "model": "physblock:block/tank/w2_c1_r1_tb"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=false,col=0,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r0"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=true,col=0,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r0_b"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=false,col=0,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r0_t"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r1_plain"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r1"
+  },
+  "bottom=false,col=0,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r1"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r1_b_plain"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r1_b"
+  },
+  "bottom=true,col=0,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r1_b"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r1_t_plain"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r1_t"
+  },
+  "bottom=false,col=0,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r1_t"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r1_tb_plain"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r1_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r1_tb"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=false,col=0,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r2"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=true,col=0,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r2_b"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=false,col=0,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r2_t"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c0_r2_tb"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r0_plain"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r0"
+  },
+  "bottom=false,col=1,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r0"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r0_b_plain"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r0_b"
+  },
+  "bottom=true,col=1,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r0_b"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r0_t_plain"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r0_t"
+  },
+  "bottom=false,col=1,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r0_t"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r0_tb_plain"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r0_tb"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=false,col=1,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r1"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=true,col=1,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r1_b"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=false,col=1,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r1_t"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r1_tb"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r2_plain"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r2"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r2"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r2"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r2"
+  },
+  "bottom=false,col=1,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r2"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r2_b_plain"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r2_b"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r2_b"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r2_b"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r2_b"
+  },
+  "bottom=true,col=1,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r2_b"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r2_t_plain"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r2_t"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r2_t"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r2_t"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r2_t"
+  },
+  "bottom=false,col=1,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r2_t"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c1_r2_tb_plain"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c1_r2_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c1_r2_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c1_r2_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c1_r2_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c1_r2_tb"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=false,col=2,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r0"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=true,col=2,row=0,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r0_b"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=false,col=2,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r0_t"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r0_tb"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r1_plain"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r1"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r1"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r1"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r1"
+  },
+  "bottom=false,col=2,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r1"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r1_b_plain"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r1_b"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r1_b"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r1_b"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r1_b"
+  },
+  "bottom=true,col=2,row=1,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r1_b"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r1_t_plain"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r1_t"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r1_t"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r1_t"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r1_t"
+  },
+  "bottom=false,col=2,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r1_t"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r1_tb_plain"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r1_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r1_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r1_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r1_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r1_tb"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=false,col=2,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r2"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=true,col=2,row=2,top=false,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r2_b"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=false,col=2,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r2_t"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=plain": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=window": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=window_nw": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=window_sw": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=window_ne": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=3,shape=window_se": {
+   "model": "physblock:block/tank/w3_c2_r2_tb"
+  },
+  "bottom=false,col=0,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=0,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=0,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=0,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=0,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=0,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=1,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=2,top=false,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=1": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=0,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=0,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=1,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=1,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=0,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=0,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=0,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=1,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=1,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=1,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=1,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=2,top=false,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=false,col=2,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  },
+  "bottom=true,col=2,row=2,top=true,width=2": {
+   "model": "physblock:block/tank/w1_c0_r0_tb"
+  }
+ }
+}

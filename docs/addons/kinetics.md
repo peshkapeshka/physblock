@@ -1,0 +1,94 @@
+# Вращение — `api::kinetics`
+
+`KineticBlock` описывает блок и регистрирует его. Скорость — в об/мин вокруг **положительного** конца оси
+(восток, верх, юг); знак — направление. Предел сети — 256.
+
+## Валы
+
+| Метод | Валы | Ось | Пример из Create |
+|---|---|---|---|
+| (ничего) | насквозь | свойство `axis`, без него — ось `facing` | вал |
+| `.front_shaft()` | в сторону `facing` | ось `facing` | мотор |
+| `.back_shaft()` | против `facing` | ось `facing` | вентилятор |
+| `.bottom_shaft()` | снизу | Y | жернова |
+| `.cross_shaft()` | насквозь поперёк горизонтального `facing` | X или Z | пресс |
+| `.no_shaft()` | нет, только зубья | `axis`, `facing` или Y | — |
+| `.shape(\|state\| …)` | любые вдоль одной оси | ваша | — |
+
+`Shape` собирают так: `Shape::through(Axis::X)`, `Shape::one(Direction::Up)`, `Shape::none(Axis::Y)`, а
+`.ratio(сторона, k)` делает вал с этой стороны в `k` раз быстрее самого блока. Отрицательное `k` — реверс, 0 — вал
+отключён. Удвоитель, который выключается сигналом:
+
+```rust
+KineticBlock::new("mymod:doubler").shape(|s| {
+    let axis = s.axis().unwrap_or(Axis::X);
+    let out = match axis { Axis::X => Direction::East, Axis::Y => Direction::Up, Axis::Z => Direction::South };
+    Shape::through(axis).ratio(out, if s.is("powered") { 0.0 } else { 2.0 })
+})
+```
+
+`.cog(Cog::Small)` и `.cog(Cog::Large)` добавляют зубья вокруг оси: цепляются и друг за друга, и за шестерни Create.
+
+## Нагрузка и источники
+
+* `.stress_impact(su)` — сколько блок занимает за 1 об/мин.
+* `.stress_capacity(su)` — сколько даёт источник за 1 об/мин.
+* `.generates(|state| rpm)` — блок сам крутит сеть; 0 — не крутит.
+* `.minimum_speed(rpm)` — ниже неё игрок видит предупреждение. Остановить машину должны вы сами.
+
+Скорость, которой нет в состоянии блока, задают на ходу (сервер, действует со следующего тика):
+
+```rust
+kinetics::set_generated_speed(&*host, e.pos, 48.0);
+kinetics::set_stress_capacity(&*host, e.pos, 32.0);
+kinetics::set_stress_impact(&*host, e.pos, 2.0);
+```
+
+Эти значения не сохраняются в мире: после загрузки задайте их снова, проще всего — каждый тик.
+
+Два источника в одной сети: ведёт быстрейший, остальные добавляют мощность. Встречное вращение ломает
+поставленный блок — как в Create.
+
+## Чтение
+
+| Где | Функция |
+|---|---|
+| сервер | `kinetics::speed(&*host, pos)`, `kinetics::network(&*host, pos)` (`stress`, `capacity`, `overstressed()`) |
+| клиент | `kinetics::client_speed(pos)`, `kinetics::client_network(pos)` |
+
+Скорость перегруженной сети — 0.
+
+## Вид
+
+Неподвижную часть рисует обычная модель блока. Концы валов physblock рисует сам (`.hide_shafts()` отключает),
+подвижные детали перечисляются:
+
+```rust
+.part(Part::up("mymod:block/fan_blades").speed(2.0).when(|s| !s.is("covered")))
+```
+
+| Деталь | Как стоит модель |
+|---|---|
+| `Part::fixed` | как есть |
+| `Part::along_axis` | сделана вдоль Y, ложится вдоль оси блока |
+| `Part::up` | сделана лицом вверх, поворачивается к `facing` |
+| `Part::south` | сделана лицом на юг, поворачивается к `facing` |
+
+`.speed(k)` — быстрее блока в `k` раз, 0 — стоит. `.cog_phase()` ставит деталь так, чтобы зубья попадали между
+зубьями соседей. Можно указывать модели Create: `create:block/cogwheel_shaftless`.
+
+## Своя блок-сущность
+
+`register` возвращает тип блок-сущности с именем блока. К нему подключается ваша часть — на одном типе их может быть
+несколько, ответ `Unchanged` одной не мешает другой:
+
+```rust
+let kind = KineticBlock::new("mymod:sifter").bottom_shaft().register(r);
+let _ = r.block_entity_part(&kind, Sifter);
+```
+
+Тип, который реализует и `BlockEntityPart`, и `BlockPart`, движок подключает к блоку сам; `r.block_part` для того же
+блока больше не нужен, иначе игра остановится с «attached twice».
+
+Если тип объявлен у вас: `KineticBlock::…define()`, затем `kinetics::attach(r, &kind)`. Рисуете всё сами —
+`api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`.

@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:stick",
+  "block": "create:gearbox",
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:gold_block",
+    "map_color": 39
+  },
+  "state_properties": {
+    "calling": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    },
+    "powering": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "calling": "false",
+    "facing": "south",
+    "powered": "false",
+    "powering": "false"
+  },
+  "item": false,
+  "pick_item": "create:redstone_contact",
+  "state_light": {
+    "properties": [
+      "powering"
+    ],
+    "values": {
+      "false": 0,
+      "true": 10
+    }
+  }
+}

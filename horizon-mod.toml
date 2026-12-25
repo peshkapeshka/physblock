@@ -1,0 +1,670 @@
+id = "physblock"
+name = "physblock"
+version = "0.1.0"
+description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
+authors = []
+license = "MIT"
+# A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
+api = "0.2"
+side = "both"
+# registries: "May add blocks, items, mob effects and entity types to your worlds".
+capabilities = ["registries"]
+# Блоки Create, Create Simulated и Create Aeronautics (их модели и текстуры — из jar-файлов ниже,
+# в мод они не копируются).
+# NeoForge-compatible block maps: fire, oxidation, waxing.
+namespaces = ["create", "simulated", "aeronautics", "offroad", "neoforge"]
+
+# Optional native bridge; the machine mod remains playable without JEI.
+[dependencies]
+jei = { version = "=0.6.3", optional = true }
+
+[native]
+game = "26.4.1"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
+[[native.mixin]]
+id = "pick"
+target = "horizon_client::game::Game::pick"
+fingerprint = "ba1ef82ccb0b5159899de9b39a2daa5899ecf7d4be0fbf0f9ec487a68caf50ac"
+kind = "OVERWRITE"
+helper = "src/mixins/pick.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+# Клиент: столкновения игрока с телами. Ваниль тел не видит; её ход за тик пересчитывается
+# в системе координат каждого тела, как с блоками мира.
+# Срабатывает до отправки позиции серверу (remote_send_state): иначе сервер слышал ванильный
+# ход — игрок на теле «падал», не стоял на земле, и копал блоки мира в 5 раз медленнее.
+[[native.mixin]]
+id = "after_move"
+target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
+kind = "BEFORE_CALL"
+selector = "self.apply_remote_health"
+require = 1
+ordinal = 0
+helper = "src/mixins/after_move.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Клиент: игрока, стоящего на теле, тело несёт с собой.
+[[native.mixin]]
+id = "carry"
+target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
+kind = "HEAD"
+helper = "src/mixins/carry.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Клиент: перенос не рисуется рывком — прошлая позиция сдвигается вместе с телом.
+[[native.mixin]]
+id = "carry_smooth"
+target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
+kind = "BEFORE_CALL"
+selector = "self.sync_player_body"
+require = 1
+ordinal = 0
+helper = "src/mixins/carry_smooth.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Сервер: меню блока на участке тела (сундук, печь) не закрывается из-за расстояния до
+# участка — проверяется расстояние до самого тела.
+[[native.mixin]]
+id = "menu_reach"
+target = "horizon_client::game::lan_actions::menus::Game::container_menu_valid"
+fingerprint = "6584bc02d167943bacf997787218110a8ba97e45b9e0fd6f8da81165e00dea4c"
+kind = "OVERWRITE"
+helper = "src/mixins/menu_reach.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "g", ty = "&horizon_client::lan::guest::Guest", value = "g" },
+]
+
+# Клиент: выброшенные предметы. Клиент сам ведёт их полёт между поправками сервера;
+# перед его тиком каждому предмету у тела ставится та же скорость, что и на сервере.
+[[native.mixin]]
+id = "items"
+target = "horizon_client::game::remote::entity_section_steps::tick_items"
+kind = "HEAD"
+helper = "src/mixins/items.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *game" }]
+
+# Сервер: клик по слоту меню блока на участке тела (положить вещь в сундук). Игра перед
+# кликом проверяет, что блок рядом с игроком; на время клика игрок стоит у блока на участке.
+[[native.mixin]]
+id = "menu_click"
+target = "horizon_client::game::lan_actions::hub_click::Game::lan_hub_click"
+kind = "HEAD"
+helper = "src/mixins/menu_click.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "conn", ty = "u32", value = "conn" },
+]
+
+[[native.mixin]]
+id = "menu_restore"
+target = "horizon_client::game::lan_actions::hub_click::Game::lan_hub_click"
+kind = "RETURN"
+helper = "src/mixins/menu_restore.rs"
+bindings = [
+    { name = "out", ty = "(Vec<ItemStack>, Option<horizon_client::lan::containers::ObservedClick>,)", value = "$value" },
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "conn", ty = "u32", value = "conn" },
+]
+
+# Клиент: поворот взгляда стоящего на вращающемся теле — плавно по кадрам, а не рывком в тик.
+[[native.mixin]]
+id = "turn_frame"
+target = "horizon_client::game::world_update::Game::update_world"
+kind = "HEAD"
+helper = "src/mixins/turn_frame.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Клиент: тела рисуются сами, блок за блоком в позе кадра, — вместе с block display (их
+# свет, тени и шейдеры). Display-сущности тел невидимы и нужны только для сохранения.
+[[native.mixin]]
+id = "bodies"
+target = "horizon_client::game::text_displays::Game<'_>::block_item_display_geometry"
+kind = "BEFORE_CALL"
+selector = "self.mark_entity"
+require = 2
+ordinal = 1
+helper = "src/mixins/bodies.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "camera", ty = "glam::DVec3", value = "camera" },
+    { name = "partial", ty = "f64", value = "partial" },
+    { name = "out", ty = "&mut Vec<Vertex>", value = "&mut *out" },
+]
+
+# Клиент: новая display-сущность сразу показывает данные, присланные сервером, а не данные
+# по умолчанию до своего первого тика (невидимый display тела мелькал фантомным блоком).
+[[native.mixin]]
+id = "display_first"
+target = "horizon_client::game::text_displays::RemoteTextDisplay::metadata"
+kind = "AFTER_CALL"
+selector = "self.data.apply"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mixins/display_first.rs"
+bindings = [{ name = "d", ty = "&mut RemoteTextDisplay", value = "&mut *self" }]
+
+# Клиент: камера и доля тика кадра — для крышек сундуков и трещин на телах.
+[[native.mixin]]
+id = "frame"
+target = "horizon_client::game::Game::entity_geometry"
+kind = "HEAD"
+helper = "src/mixins/frame.rs"
+bindings = [
+    { name = "camera", ty = "glam::DVec3", value = "camera" },
+    { name = "alpha", ty = "f64", value = "alpha" },
+]
+
+# Клиент: трещины на блоках тел — после ванильных трещин кадра, повёрнутые с телом.
+[[native.mixin]]
+id = "cracks"
+target = "horizon_client::game::Game::entity_geometry"
+kind = "BEFORE_CALL"
+selector = "self.finish_async_occlusion_culling"
+require = 1
+ordinal = 0
+helper = "src/mixins/cracks.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "out", ty = "&mut Vec<Vertex>", value = "&mut out" },
+]
+
+# Клиент: сундук, нарисованный display тела, — с крышкой, раскрытой как у сундука на участке
+# (ваниль рисует сундуки display всегда закрытыми).
+[[native.mixin]]
+id = "chest_lid"
+target = "horizon_client::game::minecarts::Game::special_block_model"
+fingerprint = "26908cf4efef9a07bbc0fa8693f1f1887a802608e4d5da3a77d8b1dfb33d2611"
+kind = "OVERWRITE"
+helper = "src/mixins/chest_lid.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+    { name = "m", ty = "glam::Mat4", value = "m" },
+    { name = "light", ty = "u8", value = "light" },
+    { name = "out", ty = "&mut Vec<Vertex>", value = "out" },
+]
+
+# Сервер: мобы у тел — стоящего на теле тело несёт и он стоит на земле; их ходы упираются в
+# тела в хуке entity_move (src/mobs.rs).
+[[native.mixin]]
+id = "mob_tick"
+target = "horizon_client::game::Game::tick_mobs"
+kind = "HEAD"
+helper = "src/mixins/mob_tick.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Клиент: display-сущность кинетического блока тела (вал, шестерня, мотор, пропеллер Create /
+# Aeronautics) рисует его крутящимся, со скоростью, которую прислал сервер.
+[[native.mixin]]
+id = "kin_display"
+target = "horizon_client::game::minecarts::Game::block_model_vertices"
+fingerprint = "f167d3a2b1f42c3aa391129887e36ddd7e64d970ec4f1d7dcc7d6a7bbf7a14cb"
+kind = "OVERWRITE"
+helper = "src/mixins/kin_display.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+    { name = "seed", ty = "i64", value = "seed" },
+    { name = "m", ty = "glam::Mat4", value = "m" },
+    { name = "light", ty = "u32", value = "light" },
+    { name = "diffuse", ty = "bool", value = "diffuse" },
+    { name = "out", ty = "&mut Vec<Vertex>", value = "out" },
+]
+
+# Tree Fertilizer asks the live vanilla feature graph to grow in an isolated
+# LevelAccess, not on the real map. The usual bone-meal calls are unmodified.
+[[native.module]]
+id = "tree_dream"
+file = "crates/horizon-client/src/game/modding/native_entity_refs.rs"
+name = "fnr_tree_fertilizer"
+source = "src/mixins/tree_dream.rs"
+
+[[native.mixin]]
+id = "tree_fertilizer"
+target = "horizon_client::game::native_entity_refs::Game::level_bone_meal"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/tree_fertilizer.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "level", ty = "LevelRef", value = "level" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
+# For the eight original hand applications, stage one verified block together
+# with ItemPlace::PlayerHand; the default eager level write remains unchanged.
+[[native.mixin]]
+id = "manual_application"
+target = "horizon_client::game::native_entity_refs::Game::level_set_block"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/manual_application.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "level", ty = "LevelRef", value = "level" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+]
+
+# Create's mounted dispenser: the moving contraption asks for one stock dispenser
+# behaviour, with its own direction and motion. Other dispense_default calls are untouched.
+[[native.mixin]]
+id = "mounted_dispense"
+target = "horizon_client::game::dispenser::Game::dispense_default"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/mounted_dispense.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "dimension", ty = "&str", value = "dimension" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+    { name = "facing", ty = "Direction", value = "facing" },
+    { name = "stack", ty = "&ItemStack", value = "&stack" },
+]
+
+# Toolbox radial's original hotbar selectors use the actual Controls binding.
+# Only a physblock screen lends an index; the usual pre-event fires once.
+[[native.mixin]]
+id = "toolbelt_hotbar"
+target = "horizon_client::game::native_hooks::base::Game::native_screen_key_pressed_pre"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/toolbelt_hotbar.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "self" },
+    { name = "screen", ty = "&ScreenView<'_>", value = "screen" },
+    { name = "key", ty = "&str", value = "key" },
+    { name = "repeat", ty = "bool", value = "repeat" },
+    { name = "modifiers", ty = "u32", value = "modifiers" },
+    { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+# All sources of the already-resolved Pick Block mapping converge here, even
+# over air: physical/remapped input, controller, and in-game action tooling.
+# Ordinary block/entity picks continue through this method unchanged.
+[[native.mixin]]
+id = "moving_pick_input"
+target = "horizon_client::game::remote::<RemoteInputWorld<'_, '_> as horizon_client::interaction_input::InteractionWorld>::pick"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/moving_pick_input.rs"
+bindings = [{ name = "input", ty = "&mut RemoteInputWorld<'_, '_>", value = "&mut *self" }]
+
+# Actual inventory operation is the game's guest_pick_item for this guest, not
+# two plugin writes to slots; resolve a requested moving cell in server space.
+[[native.mixin]]
+id = "moving_pick"
+target = "horizon_client::game::lan_actions::tick::Game::guest_player_tick"
+kind = "HEAD"
+helper = "src/mixins/moving_pick.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "conn", ty = "u32", value = "conn" },
+    { name = "hook", ty = "mod_api::HookId", value = "hook" },
+]
+
+[[jar]]
+id = "create"
+version = "6.0.10"
+sha512 = "11cc8fc049d2f67f6548c7abfada6b82a3adb5c7ca410a742de04bbca76e03862c518721b88d806f6e6d768a4d68531fdb903a85859b25d1484d550cc7bafd4b"
+take = ["assets/create"]
+
+[[jar]]
+id = "simulated"
+version = "1.3.2"
+sha512 = "c72f0a20e6fcec6ad7404bea2d3109d20482da20efe5bf477bf9a1a90b600e36c19e209cab0cebee24aaa14171d014560ab6bf3696bec1984c51662daefea15b"
+url = "https://maven.ryanhcode.dev/releases/dev/simulated_team/simulated/simulated-neoforge-1.21.1/1.3.2/simulated-neoforge-1.21.1-1.3.2.jar"
+take = ["assets/simulated"]
+
+[[jar]]
+id = "aeronautics"
+version = "1.3.2"
+sha512 = "e93082d93524831a25e3b74dadf1694d03b63ea8e9bd21334ebe7f63f1c912a711ee53ada3f8b726bdd0b55c48e716ef21ff1b284853e0d0628cf6e764ba007f"
+url = "https://maven.ryanhcode.dev/releases/dev/eriksonn/aeronautics/aeronautics-neoforge-1.21.1/1.3.2/aeronautics-neoforge-1.21.1-1.3.2.jar"
+take = ["assets/aeronautics"]
+
+[[jar]]
+id = "offroad"
+version = "1.3.2"
+sha512 = "34257d9e32f8c81fa49334098b93990e3cb5c7aec007147847d6dc974b6911b93c73da381631cabfe519af431cb9d3635df01bed189d25700bcb27ef895006dc"
+url = "https://maven.ryanhcode.dev/releases/dev/ryanhcode/offroad/offroad-neoforge-1.21.1/1.3.2/offroad-neoforge-1.21.1-1.3.2.jar"
+take = ["assets/offroad"]
+
+# Оригинальные файлы авторов: лаунчер качает их сам (Create — с Modrinth, остальные — с Maven авторов)
+# и берёт из них только ресурсы.
+[[jar]]
+id = "ponder"
+version = "1.0.82+mc1.21.1"
+sha512 = "d335337031fcef2b2d87f5d2d54b1dfecd024851c9d9892dd52060172186b2fc98703e8bd20df5c18dadb2b634a74578302b618d104b817279f50c6ae2575546"
+url = "https://maven.createmod.net/net/createmod/ponder/ponder-neoforge/1.0.82+mc1.21.1/ponder-neoforge-1.0.82+mc1.21.1.jar"
+take = ["assets/ponder"]
+
+# Read the original engine selection/outline boxes for arm connection points.
+[[native.mixin]]
+id = "arm_outline_shape"
+target = "horizon_client::game::native_hooks::client_tick_post::Game::native_client_tick_post"
+kind = "HEAD"
+helper = "src/mixins/arm_outline_shape.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+# Original track highlight after the normal block-highlight dispatch and its vetoes.
+[[native.mixin]]
+id = "stock_track_outline"
+target = "horizon_client::game::native_hooks::base::Game::native_block_highlight"
+kind = "AFTER_CALL"
+selector = "self.fire_block_highlight"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mixins/stock_track_outline.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+    { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+# Separate display-only free Bézier cursor, using the same world geometry stage.
+[[native.mixin]]
+id = "free_curve_outline"
+target = "horizon_client::game::native_hooks::submit_custom_geometry::Game::native_submit_custom_geometry"
+kind = "HEAD"
+helper = "src/mixins/free_curve_outline.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "view", ty = "&mod_api::WorldRenderView", value = "view" },
+    { name = "draw", ty = "&mut horizon_client::world_geometry::WorldGeometry", value = "&mut *draw" },
+]
+
+
+[[native.mixin]]
+id = "walk_local"
+target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
+kind = "BEFORE_CALL"
+selector = "self.tick_player_model"
+require = 1
+ordinal = 0
+helper = "src/mixins/walk_local.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+
+[[native.mixin]]
+id = "walk_world"
+target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
+kind = "AFTER_CALL"
+selector = "self.tick_player_model"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mixins/walk_world.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Track a bound Create seat using the body's actual frame, not the straight tick chord.
+[[native.mixin]]
+id = "seat_frame_camera"
+target = "horizon_client::game::perspective::Game::camera_view"
+kind = "MODIFY_EXPRESSION_VALUE"
+selector = "self.remote_minecart_rider_position(partial)"
+require = 1
+ordinal = 0
+helper = "src/mixins/seat_frame_camera.rs"
+bindings = [
+    { name = "vanilla", ty = "Option<[f64;3]>", value = "$value" },
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+]
+
+[[native.mixin]]
+id = "seat_frame_model"
+target = "horizon_client::game::entity_draw::Game::own_geometry"
+kind = "MODIFY_ARG"
+selector = "self.player_model_geometry"
+argument = 0
+require = 1
+ordinal = 0
+helper = "src/mixins/seat_frame_model.rs"
+bindings = [
+    { name = "camera", ty = "glam::DVec3", value = "$value" },
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+]
+
+
+# Use the engine's ordinary arm swing on the client's held train hit.
+[[native.mixin]]
+id = "train_mine_swing"
+target = "horizon_client::game::native_hooks::client_tick_post::Game::native_client_tick_post"
+kind = "AFTER_CALL"
+selector = "self.fire_client_tick_post"
+require = 1
+ordinal = 0
+result = "()"
+helper = "src/mixins/train_mine_swing.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# A new Creative train click may precede the regular end-of-tick vanilla
+# rotation send. Deliver the real camera on the vanilla channel first.
+[[native.mixin]]
+id = "rail_edit_press_view"
+target = "horizon_client::game::remote::interaction_actions::Game::remote_start_attack_inner"
+kind = "HEAD"
+helper = "src/mixins/rail_edit_press_view.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+# This visual modal never changes, closes, or rebuilds the native parent.
+[[native.module]]
+id = "ponder_hover_native"
+file = "crates/horizon-client/src/game.rs"
+name = "fnr_physblock_ponder_hover"
+source = "src/mixins/ponder_hover_native.rs"
+
+[[native.mixin]]
+id = "ponder_hover_tick"
+target = "horizon_client::game::native_hooks::client_tick_pre::Game::native_client_tick_pre"
+kind = "HEAD"
+helper = "src/mixins/ponder_hover_tick.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "ponder_hover_input"
+target = "horizon_client::game::window_handler::Game::handle_window_event_as"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/ponder_hover_input.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "event", ty = "&WindowEvent", value = "&event" },
+]
+
+[[native.mixin]]
+id = "ponder_hover_observe"
+target = "horizon_client::game::stations::tooltip::Game::draw_stack_tooltip_with"
+kind = "HEAD"
+helper = "src/mixins/ponder_hover_observe.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "stack", ty = "&ItemStack", value = "stack" },
+    { name = "x", ty = "f32", value = "x" },
+    { name = "y", ty = "f32", value = "y" },
+]
+
+# Клиент: чанки участков тел (настоящие блоки и блок-сущности построек) принимаются и не
+# выбрасываются, хотя лежат далеко от игрока.
+[[native.mixin]]
+id = "plot_in_range"
+target = "horizon_client::game::remote::Game::remote_chunk_in_range"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/plot_in_range.rs"
+bindings = [
+    { name = "x", ty = "i32", value = "x" },
+    { name = "z", ty = "i32", value = "z" },
+]
+
+[[native.mixin]]
+id = "plot_inside_range"
+target = "horizon_client::game::remote::Game::chunk_inside_remote_range"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/plot_inside_range.rs"
+bindings = [
+    { name = "x", ty = "i32", value = "x" },
+    { name = "z", ty = "i32", value = "z" },
+]
+
+# Клиент: пока рисуется блок-сущность тела, камера для неё — в координатах участка.
+[[native.mixin]]
+id = "plot_camera"
+target = "horizon_client::game::native_hooks::camera_read::Game::camera"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/plot_camera.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
+# Сервер: игрок рядом с телом получает чанки его участка, как чанки мира.
+[[native.mixin]]
+id = "plot_stream"
+target = "horizon_client::game::lan_actions::effects::Game::lan_prepare_captured_sounds"
+kind = "HEAD"
+helper = "src/mixins/plot_stream.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+[[native.mixin]]
+id = "plot_unhide"
+target = "horizon_client::game::lan_actions::sleep::Game::wake_woken_guests"
+kind = "HEAD"
+helper = "src/mixins/plot_unhide.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Частицы и звуки блоков тел рождаются на участке — видны и слышны у тела.
+[[native.mixin]]
+id = "body_particle"
+target = "horizon_client::game::native_client_particles::Game::add_particle"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_particle.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "options", ty = "&horizon_client::particles::ParticleOptions", value = "options" },
+    { name = "at", ty = "[f64; 3]", value = "at" },
+    { name = "velocity", ty = "[f64; 3]", value = "velocity" },
+]
+
+[[native.mixin]]
+id = "body_sound"
+target = "horizon_client::game::native_hooks::base::Game::play_local_sound"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_sound.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "sound", ty = "&mod_api::SoundPlay", value = "sound" },
+    { name = "after", ty = "u32", value = "after" },
+]
+
+[[native.mixin]]
+id = "body_level_sound"
+target = "horizon_client::game::level_sounds::Game::play_client_local_sound"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_level_sound.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "sound", ty = "&LevelSound<'_>", value = "&sound" },
+]
+
+[[native.mixin]]
+id = "body_sent_particles"
+target = "horizon_client::game::lan_particles::Game::flush_lan_particles"
+kind = "HEAD"
+helper = "src/mixins/body_sent_particles.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+]
+
+# Клик по чужому блоку на теле — обычный клик игры по его клетке участка (src/native_use.rs).
+[[native.mixin]]
+id = "native_use_entity"
+target = "horizon_client::game::remote_vehicles::Game::remote_use_targets_entity"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/native_use_entity.rs"
+bindings = []
+
+[[native.mixin]]
+id = "native_use_done"
+target = "horizon_client::game::remote::interaction_prediction::Game::remote_use_item_on"
+kind = "RETURN"
+helper = "src/mixins/native_use_done.rs"
+bindings = [{ name = "done", ty = "bool", value = "$value" }]
+
+[[native.mixin]]
+id = "native_use_air"
+target = "horizon_client::game::remote::use_item::Game::remote_use_item"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/native_use_air.rs"
+bindings = []
+
+[[native.mixin]]
+id = "guest_use"
+target = "horizon_client::game::lan_actions::interaction::Game::guest_use_item_on"
+kind = "HEAD"
+helper = "src/mixins/guest_use.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "gi", ty = "usize", value = "gi" },
+    { name = "hit", ty = "&Hit", value = "&hit" },
+]
+
+[[native.mixin]]
+id = "guest_use_done"
+target = "horizon_client::game::lan_actions::effects::Game::guest_use_sounds"
+kind = "HEAD"
+helper = "src/mixins/guest_use_done.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "conn", ty = "u32", value = "conn" },
+]
+
+[[native.mixin]]
+id = "player_seen_at"
+target = "horizon_client::game::native_entity_refs::Game::entity_position"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/player_seen_at.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "entity", ty = "mod_api::EntityRef", value = "entity" },
+]
+
+# Учёт сущностей по чанкам читает настоящее место игрока, а не место у блока участка.
+[[native.mixin]]
+id = "section_joined_in"
+target = "horizon_client::game::entity_sections::Game::entity_section_joined"
+kind = "HEAD"
+helper = "src/mixins/section_joined_in.rs"
+bindings = []
+
+[[native.mixin]]
+id = "section_joined_out"
+target = "horizon_client::game::entity_sections::Game::entity_section_joined"
+kind = "RETURN"
+helper = "src/mixins/section_joined_out.rs"
+bindings = [{ name = "out", ty = "()", value = "$value" }]
+
+[[native.mixin]]
+id = "section_moved_in"
+target = "horizon_client::game::entity_sections::Game::entity_section_moved_id"
+kind = "HEAD"
+helper = "src/mixins/section_moved_in.rs"
+bindings = []
+
+[[native.mixin]]
+id = "section_moved_out"
+target = "horizon_client::game::entity_sections::Game::entity_section_moved_id"
+kind = "RETURN"
+helper = "src/mixins/section_moved_out.rs"
+bindings = [{ name = "out", ty = "()", value = "$value" }]

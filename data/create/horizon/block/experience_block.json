@@ -1,0 +1,12 @@
+{
+  "template": "minecraft:gold_block",
+  "properties": {
+    "sounds": "minecraft:amethyst_block",
+    "map_color": 7,
+    "light": 15,
+    "requires_tool": true
+  },
+  "components": {
+    "minecraft:rarity": "uncommon"
+  }
+}

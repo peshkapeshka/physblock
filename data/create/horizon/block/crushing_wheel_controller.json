@@ -1,0 +1,37 @@
+{
+  "template": "minecraft:structure_void",
+  "properties": {
+    "hardness": -1.0,
+    "explosion_resistance": 3600000.0,
+    "render_shape": "INVISIBLE",
+    "occludes": false,
+    "requires_tool": false,
+    "push_reaction": "IMMOVEABLE"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "valid": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "down",
+    "valid": "false"
+  },
+  "shapes": {
+    "default": []
+  },
+  "collision_shapes": {
+    "default": []
+  }
+}

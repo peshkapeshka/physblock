@@ -1,0 +1,39 @@
+{
+  "variants": {
+    "visible=false": {
+      "model": "minecraft:block/block"
+    },
+    "facing=east,half=lower,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_bottom",
+      "y": 0
+    },
+    "facing=east,half=upper,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_top",
+      "y": 0
+    },
+    "facing=south,half=lower,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_bottom",
+      "y": 90
+    },
+    "facing=south,half=upper,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_top",
+      "y": 90
+    },
+    "facing=west,half=lower,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_bottom",
+      "y": 180
+    },
+    "facing=west,half=upper,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_top",
+      "y": 180
+    },
+    "facing=north,half=lower,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_bottom",
+      "y": 270
+    },
+    "facing=north,half=upper,visible=true": {
+      "model": "physblock:block/sliding_doors/copper_door_top",
+      "y": 270
+    }
+  }
+}

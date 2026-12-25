@@ -1,0 +1,13 @@
+{
+  "template": "minecraft:stripped_spruce_log",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "render_shape": "ENTITYBLOCK_ANIMATED",
+    "occludes": false,
+    "sounds": "minecraft:stone"
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

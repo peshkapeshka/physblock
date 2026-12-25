@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "physblock:block/ponder_scene_rotor"
+    }
+  }
+}

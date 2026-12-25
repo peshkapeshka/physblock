@@ -1,0 +1,73 @@
+{
+  "template": "minecraft:stripped_spruce_log",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "render_shape": "ENTITYBLOCK_ANIMATED",
+    "occludes": false
+  },
+  "shapes": {
+    "properties": [
+      "axis"
+    ],
+    "values": {
+      "x": [
+        [
+          0.0,
+          0.375,
+          0.375,
+          1.0,
+          0.625,
+          0.625
+        ],
+        [
+          0.375,
+          0.125,
+          0.125,
+          0.625,
+          0.875,
+          0.875
+        ]
+      ],
+      "y": [
+        [
+          0.375,
+          0.0,
+          0.375,
+          0.625,
+          1.0,
+          0.625
+        ],
+        [
+          0.125,
+          0.375,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "z": [
+        [
+          0.375,
+          0.375,
+          0.0,
+          0.625,
+          0.625,
+          1.0
+        ],
+        [
+          0.125,
+          0.125,
+          0.375,
+          0.875,
+          0.875,
+          0.625
+        ]
+      ]
+    }
+  },
+  "components": {
+    "!minecraft:cooking_fuel": {}
+  }
+}

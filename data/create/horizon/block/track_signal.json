@@ -1,0 +1,27 @@
+{
+  "template": "minecraft:glass",
+  "properties": {
+    "hardness": 3,
+    "explosion_resistance": 6,
+    "map_color": 34,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false,
+    "requires_tool": true
+  },
+  "state_properties": {
+    "powered": {
+      "type": "boolean"
+    },
+    "type": {
+      "type": "enum",
+      "values": [
+        "entry_signal",
+        "cross_signal"
+      ]
+    }
+  },
+  "default_state": {
+    "powered": "false",
+    "type": "entry_signal"
+  }
+}

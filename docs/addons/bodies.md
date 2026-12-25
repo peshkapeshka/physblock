@@ -1,0 +1,45 @@
+# Физические тела — `api::bodies`
+
+Блок на теле — настоящий блок, но стоит он на скрытом участке мира. `api::bodies` переводит его
+координаты в видимые и даёт толкать тело.
+
+```rust
+use physblock::api::bodies;
+
+bodies::on_tick(|_host, b| {
+    for pos in engines(b.dimension) {
+        let Some(body) = b.at_plot(pos) else { continue };       // блок стоит не на теле
+        let Some(up) = b.direction(body, [0.0, 1.0, 0.0]) else { continue };
+        let Some(at) = b.to_world(body, pos.map(|v| v as f64 + 0.5)) else { continue };
+        b.push(body, up.map(|v| v * 20.0 / 20.0), at);           // сила 20 за один тик
+    }
+});
+```
+
+`on_tick` зовётся раз за серверный тик на каждое измерение; звать его в `register`.
+
+| Метод | Что даёт |
+|---|---|
+| `at(pos)`, `at_plot(pos)` | номер тела, на участке которого лежит клетка |
+| `to_world`, `to_plot`, `direction` | точка и направление между участком и миром |
+| `center_of_mass`, `mass` | центр масс в мире и масса в kpg |
+| `velocity(body, точка)`, `angular_velocity` | скорость точки тела и вращение |
+| `push(body, импульс, точка)`, `twist(body, импульс)` | толкнуть в точке, закрутить |
+| `gravity`, `air_pressure(y)` | сила тяжести и плотность воздуха на высоте |
+
+Масса — в kpg Create Aeronautics; `push` и `twist` ждут **импульс**: силу, умноженную на время тика (1/20 с).
+
+На клиенте `bodies::shown(точка)` говорит, где точка видна: точку участка переводит к телу, остальные не меняет.
+
+## Вес блока — `api::materials`
+
+Вес physblock определяет по названию блока, неизвестный блок весит 1. Свой вес задают в `register`:
+
+```rust
+use physblock::api::materials::{self, Material};
+
+materials::set("mymod:balloon", Material::weight(0.25));
+materials::set("mymod:rubber", Material::weight(1.0).friction(1.65).restitution(0.5));
+```
+
+Есть ещё `volume` (плавучесть), `fragile` (ломается от удара) и `air_drag` (сила торможения о воздух при скорости 1 м/с).

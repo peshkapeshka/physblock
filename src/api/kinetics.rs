@@ -260,6 +260,12 @@ impl KineticBlock {
     }
 }
 
+/// Для `state_for_placement`: повернуть `facing` блока с валом сзади, как подшипник Create, —
+/// к соседнему валу, а без него лицом к игроку (с Shift — от него).
+pub fn directional_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<mod_api::BlockState> {
+    crate::mech::directional(level, e)
+}
+
 /// Подключить вращение к своему типу блок-сущности. Блоки типа должны быть описаны через
 /// [`KineticBlock::define`].
 pub fn attach(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {

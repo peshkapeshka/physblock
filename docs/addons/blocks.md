@@ -79,6 +79,29 @@ values::Modes::icons("mode", "mymod.mode")
 Подписи — ключи перевода вашего мода. Окошко видно на гранях, кроме концов вала и лица `facing`. Если блок рисуете вы, а
 не `KineticBlock`, добавьте `values::render(&mut *e.draw, e.pos)` в `block_entity_submit`.
 
+### Число с большим размахом
+
+Число, которому тесно в состоянии блока, лежит в данных блок-сущности:
+
+```rust
+values::Amount {
+    key: "Amount",                      // Tag::Int; клиенту — через block_entity_update_tag
+    title: "mymod.amount", row: "mymod.amount.row", format: "mymod.amount.format",   // «%s м³»
+    min: 5, max: 500, step: 5,          // деление доски; отметка — через десять
+    slot: |_state, face, _aim| (face[1] == 0).then(|| (face, [0.5 + face[0] as f64 * 0.5, 0.5, 0.5 + face[2] as f64 * 0.5])),
+}
+.register("mymod:burner");
+```
+
+`slot` говорит, на какой грани окошко и где его середина. Пока игрок ничего не выбрал, ключа в данных нет — считайте
+значение равным `max`. Рисует окошко тот же `values::render`.
+
+## Корпус на вал — `api::encasing`
+
+`encasing::shaft("mymod:casing", "mymod:encased_shaft", None)` — клик предметом по валу Create ставит ваш блок с той же
+осью; ключ с Shift возвращает вал. С `Some("mymod:casing")` предмет тратится и возвращается при снятии. Имя блока должно
+кончаться на `_encased_shaft`.
+
 ## Нагрев — `api::heat`
 
 ```rust
@@ -87,6 +110,9 @@ heat::source("mymod:heater", |s| if s.is("lit") { Heat::Kindled } else { Heat::N
 
 Греет чашу и паровой котёл над собой: `Smouldering` — котлу пассивный нагрев, `Kindled` — рецепты `heated`, `Seething` —
 `superheated`.
+
+Пар: `heat::steam_consumer(id)` — блок на баке берёт пар наравне с двигателем, `heat::boiler_efficiency(host, level, бак)` —
+какая доля полной мощности ему достаётся (0…1), `heat::boiler_base` — общий для всех клеток котла угол.
 
 ## Передатчик информации — `api::display`
 

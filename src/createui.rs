@@ -101,6 +101,8 @@ pub const UI_ELEVATOR: u8 = 78;
 pub const UI_SUGGEST: u8 = 79;
 /// Медовый клей: область (x, y, z)..(a, b, c) в настоящих клетках стала `state`; пусто — убрать.
 pub const UI_HONEY: u8 = 81;
+/// Число блока аддона в (x, y, z) (`api::values::Amount`).
+pub const UI_AMOUNT: u8 = 82;
 pub const UI_TRAIN_STATION: u8 = 72;
 pub const UI_TRAIN_SCHEDULE: u8 = 73;
 pub const UI_TRAIN_INPUT: u8 = 74;
@@ -110,7 +112,7 @@ const _: () = {
         UI_MODE, UI_STRENGTH, UI_ZIPLINE, UI_BATCH, UI_DIODE, UI_SHORT, UI_FILTER,
         UI_THRESHOLD, UI_GAUGE, UI_CONTROLLER, UI_DISPLAY_LINK, UI_SEQUENCE,
         UI_GLUE_CANCEL, UI_SHAPER, UI_CLIPBOARD, UI_STRESS_OBSERVED, UI_TRACK_EXTEND, UI_TRAIN_STATION,
-        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY];
+        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT];
     let mut i = 0;
     while i < ids.len() {
         let mut j = i + 1;
@@ -204,6 +206,8 @@ impl Aim {
 
 #[derive(Clone, Copy, Debug)]
 struct ValueBox {
+    /// Число блока аддона (`api::values::Amount`); само значение — в `rpm`.
+    amount: Option<&'static crate::api::values::Amount>,
     body: u64,
     pos: IVec3,
     /// Нормаль грани с окошком.
@@ -233,6 +237,7 @@ struct ValueBox {
 
 #[derive(Clone, Copy, Debug)]
 struct Board {
+    amount: Option<&'static crate::api::values::Amount>,
     body: u64,
     pos: IVec3,
     /// Скорость, с которой открыли.
@@ -428,7 +433,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
                     u.outbox.push(m);
                     return (true, std::mem::take(&mut u.outbox));
                 }
-                let mut m = msg(if b.filter.is_some() { UI_FILTER } else if b.diode { UI_DIODE } else if b.batch { UI_BATCH } else if b.strength { UI_STRENGTH } else if b.opts.is_some() { UI_MODE } else { UI_RPM }, b.body, b.pos);
+                let mut m = msg(if b.amount.is_some() { UI_AMOUNT } else if b.filter.is_some() { UI_FILTER } else if b.diode { UI_DIODE } else if b.batch { UI_BATCH } else if b.strength { UI_STRENGTH } else if b.opts.is_some() { UI_MODE } else { UI_RPM }, b.body, b.pos);
                 m.value = b.value;
                 // Ctrl при отпускании — вся группа шасси (`BulkScrollValueBehaviour`).
                 m.a = (ctrl && m.kind == UI_MODE) as i32;
@@ -628,7 +633,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             if a.body != 0 || sneaking { return None; }
             let face = IVec3::from_array(a.face);
             let (center, rpm) = crate::ejector::batch_box(&a.state, a.pos, face, a.point)?;
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center,
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center,
                 rpm, mode: None, batch: true, strength: false, diode: false, handle: false, filter: None });
         }
         if crate::valuesettings::boxed(kinetics::block_of(&a.state)) {
@@ -637,7 +642,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let center = a.pos.as_dvec3() + at;
             if !near(center.distance(DVec3::from_array(a.point)), 0.25) { return None; }
             let has = crate::valuesettings::client_has_filter(&*host, entity.level(&*host)?, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center: center.to_array(), rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center: center.to_array(), rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         if kinetics::block_of(&a.state) == crate::roller::ID {
             if a.body != 0 || sneaking { return None; }
@@ -648,6 +653,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let settings = crate::roller::settings(&*host, entity.level(&*host)?, a.pos).unwrap_or_default();
             return Some(ValueBox {
+                amount: None,
                 title: "", gauge: None, axes: None, body: 0, pos: a.pos, face: IVec3::Y, center, rpm: 0,
                 mode: (!filter).then_some((&crate::roller::MODES, settings.mode)),
                 batch: false, strength: false, diode: false, handle: false, filter: filter.then_some((1, false, settings.filter.is_some())),
@@ -661,7 +667,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let (slot, center, axes) = crate::factory::value_box(&a.state, a.pos, a.point)?;
             let (rpm, has) = crate::factory_ui::value(&*host, a.pos, slot)?;
             let face = crate::factory::connected(&a.state);
-            return Some(ValueBox { title: "", gauge: Some(slot), axes: Some(axes), body: 0, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((GAUGE_MAX, has, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: Some(slot), axes: Some(axes), body: 0, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((GAUGE_MAX, has, has)) });
         }
         // Латунный туннель: фильтры на открытых сторонах (`BrassTunnelFilterSlot`) и режим
         // сверху (`BrassTunnelModeSlot`, только при распределении); с Shift — нет.
@@ -675,18 +681,18 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let (side, center) = crate::tunnel::filter_side(&a.state, a.pos, a.point, &v.sides)?;
             let has = v.filters.get([IVec3::Z, IVec3::NEG_X, IVec3::NEG_Z, IVec3::X].iter().position(|&d| d == side).unwrap_or(0)).is_some_and(|f| f.is_some());
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: side, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: side, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         if crate::shop::cloth(kinetics::block_of(&a.state)) {
             if a.body != 0 || sneaking { return None; }
             let (face, center, has, rpm) = crate::shop::price_box(&*host, a.pos, a.point)?;
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((PRICE_MAX, has, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((PRICE_MAX, has, has)) });
         }
         if matches!(kinetics::block_of(&a.state), crate::detector::OBS | crate::detector::SWITCH) {
             if a.body != 0 || sneaking { return None; }
             let (face, center) = crate::detector::filter_box(&a.state, a.pos, a.point)?;
             let has = crate::detector::has_filter(&*host, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Ручка вентиля: окошко угла перед ручкой (`ValveHandleValueBox`), пока она не крутится.
         if crate::valve::is_handle(kinetics::block_of(&a.state)) {
@@ -698,7 +704,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             if face.to_array() != a.face {
                 return None;
             }
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm: value, mode: None, batch: false, strength: false, diode: false, handle: true, filter: None });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm: value, mode: None, batch: false, strength: false, diode: false, handle: true, filter: None });
         }
         // Умная труба: окошко фильтра жидкости (`SmartPipeFilterSlot`); с Shift — нет.
         if kinetics::block_of(&a.state) == crate::fluids::SMART {
@@ -707,7 +713,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let (center, axes, face) = crate::pipes::smart_box(&a.state, a.pos, a.point)?;
             let has = crate::pipes::client_has_filter(&*host, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Складской люк: окошко фильтра на наклонной грани (`HatchFilterSlot`); с Shift — нет.
         if kinetics::block_of(&a.state) == crate::hatch::HATCH {
@@ -717,7 +723,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let (center, axes) = crate::hatch::filter_box(&a.state, a.pos, a.point)?;
             let face = crate::transport::facing_vec(&a.state).map(|f| -f).unwrap_or(IVec3::Z);
             let has = crate::hatch::client_has_filter(&*host, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Контроллер штуковины: окошко «Целевой компонент» на наклонной панели (`ControlsSlot`).
         if kinetics::block_of(&a.state) == crate::controls::ID {
@@ -726,7 +732,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let (center, axes, face) = crate::controls::filter_box(&a.state, a.pos, a.point)?;
             let has = crate::controls::client_has_filter(&*host, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Train observer cargo filter (TrackObserverBlockEntity.createFilter).
         if kinetics::block_of(&a.state) == crate::railway::operations::OBSERVER {
@@ -734,7 +740,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let center = crate::railway::operations::filter_box(&a.state,a.pos,a.point)?;
             let level = entity.level(host)?;
             let has = crate::railway::operations::has_filter(host,level,a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face: IVec3::Y, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face: IVec3::Y, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Творческий ящик: окошко фильтра сверху; с Shift — нет.
         if kinetics::block_of(&a.state) == crate::creative::CRATE {
@@ -743,7 +749,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let center = crate::creative::filter_box(&a.state, a.pos, a.point)?;
             let has = crate::creative::client_has_filter(&*host, a.pos);
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::Y, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::Y, center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
         // Умный жёлоб: окошко фильтра на боках (`SmartChuteFilterSlotPositioning`); с Shift — нет.
         if kinetics::block_of(&a.state) == crate::transport::SMART_CHUTE {
@@ -756,7 +762,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let (face, center, axes, (count, up_to, max, countable, has)) = crate::transport::funnel_box(&*host, entity.level(&*host)?, &a.state, a.pos, a.point)?;
             let rpm = if up_to { 0 } else { 100 } + count;
-            return Some(ValueBox { title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((max, countable, has)) });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: Some(axes), body: a.body, pos: a.pos, face, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((max, countable, has)) });
         }
         // Латунный диод: окошко интервала сверху (`BrassDiodeScrollSlot`); с Shift — нет
         // (`ValueSettingsInputHandler.canInteract`).
@@ -781,7 +787,10 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
                 return None;
             }
             let (face, center) = crate::engine::value_box(&a.state, a.pos, IVec3::from_array(a.face), a.point)?;
-            return Some(ValueBox { title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm: 0, mode: crate::bearing::mode_of(&a.state), batch: false, strength: false, diode: false, handle: false, filter: None });
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm: 0, mode: crate::bearing::mode_of(&a.state), batch: false, strength: false, diode: false, handle: false, filter: None });
+        }
+        if let Some(set) = crate::api::values::amount(kinetics::block_of(&a.state)) {
+            return if sneaking { None } else { amount_box_at(&*host, a, set) };
         }
         // Блок аддона может и не крутиться (`api::values`).
         if crate::api::values::set(kinetics::block_of(&a.state)).is_some() {
@@ -944,7 +953,7 @@ fn value_box_at(a: &Aim, n: &Node) -> Option<ValueBox> {
         DVec3::splat(0.5) + face.as_dvec3() * (4.5 / 16.0) - back.as_dvec3() / 16.0
     };
     let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
-    near(local.distance(center), 0.25).then(|| ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: n.rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: None })
+    near(local.distance(center), 0.25).then(|| ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: n.rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: None })
 }
 
 /// Окошко жёсткости подвески: на верхней грани, 3/16 от середины к валу, ловится в 1/6 блока
@@ -961,7 +970,20 @@ fn strength_box_at(a: &Aim) -> Option<ValueBox> {
         return None;
     }
     let value = crate::wheel::client_strength(a.body, a.pos)?;
-    Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: true, diode: false, handle: false, filter: None })
+    Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: true, diode: false, handle: false, filter: None })
+}
+
+/// Окошко числа блока аддона (`scale` 0.45, ловится ближе половины).
+fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::values::Amount) -> Option<ValueBox> {
+    let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
+    let (face, center) = (set.slot)(&crate::api::State::new(&a.state), a.face, local.to_array())?;
+    let center = DVec3::from_array(center);
+    if !near(local.distance(center), 0.225) {
+        return None;
+    }
+    let level = host.local_player()?.entity().level(host)?;
+    let value = crate::api::values::stored(&host.block_entity(level, a.real_pos()?.to_array())?.data(host)?, set);
+    Some(ValueBox { amount: Some(set), title: set.title, gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(face), center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: false, diode: false, handle: false, filter: None })
 }
 
 /// Окошко интервала латунного диода: (8, 2.6, 8)/16, ловится ближе `scale / 2` = 0.25
@@ -973,7 +995,7 @@ fn diode_box_at(a: &Aim) -> Option<ValueBox> {
         return None;
     }
     let value = crate::redstone::client_interval(a.pos)?;
-    Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::Y, center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: false, diode: true, handle: false, filter: None })
+    Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::Y, center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: false, diode: true, handle: false, filter: None })
 }
 
 /// Окошко фильтра умного жёлоба под прицелом.
@@ -981,7 +1003,7 @@ fn smart_box_at(a: &Aim) -> Option<ValueBox> {
     let (side, center) = crate::transport::smart_filter_side(&a.state, a.pos, a.point)?;
     let (count, up_to, max, countable, has) = crate::transport::smart_view(a.pos).unwrap_or((99, true, 99, false, false));
     let rpm = if up_to { 0 } else { 100 } + count;
-    Some(ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: side, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((max, countable, has)) })
+    Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: side, center, rpm, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((max, countable, has)) })
 }
 
 /// `FilteringBehaviour.formatValue`, `FactoryPanelBehaviour.formatValue`,
@@ -1063,7 +1085,7 @@ fn open_board(host: &mut dyn ClientHost, v: ValueBox) {
     let (strength, diode) = (v.strength, v.diode);
     let filter = v.filter.map(|(max, _, _)| max);
     let gauge = v.gauge;
-    with(|u| u.board = Some(Board { body: v.body, pos: v.pos, start, value: start, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: v.title, apply: false, opts, batch: v.batch, strength, diode, handle: v.handle, filter, gauge }));
+    with(|u| u.board = Some(Board { amount: v.amount, body: v.body, pos: v.pos, start, value: start, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: v.title, apply: false, opts, batch: v.batch, strength, diode, handle: v.handle, filter, gauge }));
 }
 
 thread_local! {
@@ -1114,7 +1136,7 @@ fn mode_box_at(a: &Aim, skip: &[usize], mode: (&'static crate::bearing::ModeSet,
     }
     let center = mode_slot(&a.state, face);
     let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
-    near(local.distance(center), 0.25).then(|| ValueBox { title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: 0, mode: Some(mode), batch: false, strength: false, diode: false, handle: false, filter: None })
+    near(local.distance(center), 0.25).then(|| ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face, center: (a.pos.as_dvec3() + center).to_array(), rpm: 0, mode: Some(mode), batch: false, strength: false, diode: false, handle: false, filter: None })
 }
 
 /// Подпись окошка (`ScrollValueBehaviour.label`).
@@ -1123,7 +1145,9 @@ fn title_key(state: &str, v: &ValueBox) -> &'static str {
     if let Some((set, _)) = v.mode {
         return if block == crate::contraption::RADIAL { "contraptions.chassis.radius" } else { set.title };
     }
-    if v.diode {
+    if let Some(set) = v.amount {
+        set.title
+    } else if v.diode {
         "logistics.redstone_interval"
     } else if v.handle {
         "kinetics.valve_handle.rotated_angle"
@@ -1149,6 +1173,7 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
     let content = match v.mode {
         Some((set, cur)) if set.icons.is_empty() => Content::Text((cur + 1).to_string()),
         Some((set, cur)) => Content::Icon(*set.icons.get(cur)?),
+        None if v.amount.is_some() => Content::Text(v.rpm.to_string()),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1162,7 +1187,7 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
             facing().map(|f| -f)
         } else if v.batch || block == crate::roller::ID {
             facing()
-        } else if v.mode.is_none() && !v.handle {
+        } else if v.mode.is_none() && !v.handle && v.amount.is_none() {
             // `MotorValueBox`: сверху лежачего мотора надпись смотрит вдоль него.
             facing()
         } else {
@@ -1428,6 +1453,9 @@ fn filter_coords(v: i32, max: i32) -> (i32, i32) {
 impl Board {
     /// Наибольший столбец и шаг отметок (`createBoard`).
     fn range(&self) -> (i32, i32) {
+        if let Some(a) = self.amount {
+            return (a.max / a.step, 10);
+        }
         match (self.opts, self.filter) {
             (Some(set), _) => (set.values.len() as i32 - 1, 1),
             (_, Some(GAUGE_MAX)) => (100, 10),
@@ -1442,6 +1470,9 @@ impl Board {
 
     /// Ряд и столбец значения (`getValueSettings`).
     fn cell_of(&self, v: i32) -> (i32, i32) {
+        if let Some(a) = self.amount {
+            return (0, v / a.step);
+        }
         if self.opts.is_some() || self.batch || self.strength {
             (0, v)
         } else if let Some(max) = self.filter {
@@ -1455,6 +1486,9 @@ impl Board {
 
     /// Значение ряда и столбца (`setValueSettings`).
     fn value_of(&self, (row, c): (i32, i32)) -> i32 {
+        if let Some(a) = self.amount {
+            return a.clamp(c * a.step);
+        }
         if self.opts.is_some() || self.batch {
             c
         } else if self.strength {
@@ -1476,6 +1510,9 @@ impl Board {
 
     /// Подпись выбранного (`ValueSettingsFormatter`).
     fn label(&self, host: &dyn ClientHost, (row, c): (i32, i32)) -> String {
+        if let Some(a) = self.amount {
+            return tr(host, a.format).replace("%s", &a.clamp(c * a.step).to_string());
+        }
         if let Some(set) = self.opts {
             return if set.icons.is_empty() { (c + 1).to_string() } else { set.values.get(c as usize).map(|v| tr(host, v.1)).unwrap_or_default() };
         }
@@ -1500,7 +1537,9 @@ impl Board {
 
     fn spec(&self, host: &dyn ClientHost) -> Spec {
         let (max, step) = self.range();
-        let rows: Vec<(String, bool)> = if let Some(set) = self.opts {
+        let rows: Vec<(String, bool)> = if let Some(a) = self.amount {
+            vec![(tr(host, a.row), false)]
+        } else if let Some(set) = self.opts {
             let row = match set.title {
                 _ if !set.icons.is_empty() => String::new(),
                 "contraptions.chassis.range" => tr(host, "contraptions.chassis.distance"),
@@ -1939,7 +1978,7 @@ mod tests {
     use super::*;
 
     fn board(f: impl FnOnce(&mut Board)) -> Board {
-        let mut b = Board { body: 0, pos: IVec3::ZERO, start: 0, value: 0, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: "", apply: false, opts: None, batch: false, strength: false, diode: false, handle: false, filter: None, gauge: None };
+        let mut b = Board { amount: None, body: 0, pos: IVec3::ZERO, start: 0, value: 0, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: "", apply: false, opts: None, batch: false, strength: false, diode: false, handle: false, filter: None, gauge: None };
         f(&mut b);
         b
     }
@@ -1956,6 +1995,9 @@ mod tests {
         check(board(|_| ()), &[-256, -1, 1, 256]);
         check(board(|b| b.handle = true), &[-180, 45, 180]);
         check(board(|b| b.batch = true), &[0, 64, 99]);
+        let amount: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", title: "", row: "", format: "", min: 5, max: 500, step: 5, slot: |_, _, _| None }));
+        check(board(|b| b.amount = Some(amount)), &[5, 10, 250, 500]);
+        assert_eq!(board(|b| b.amount = Some(amount)).value_of((0, 0)), 5);
         check(board(|b| b.strength = true), &[5, 180]);
         check(board(|b| b.diode = true), &[2, 160, 260]);
         check(board(|b| b.filter = Some(64)), &[1, 64, 101, 164]);

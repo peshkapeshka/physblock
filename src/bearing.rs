@@ -119,6 +119,8 @@ pub(crate) enum Mach {
     Gantry,
     /// Шкив лифта: кабина под ним ездит к вызванному этажу.
     Elevator,
+    /// Подшипник аддона (`api::bearings`).
+    Addon,
 }
 
 impl Mach {
@@ -289,6 +291,7 @@ fn machine_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<(IVec3, Ma
         PULLEY => return Some((IVec3::NEG_Y, Mach::Pulley)),
         ELEVATOR_PULLEY => return Some((IVec3::NEG_Y, Mach::Elevator)),
         GANTRY_SHAFT => Mach::Gantry,
+        b if crate::api::bearings::of(b).is_some() => Mach::Addon,
         _ => return None,
     };
     let (axis, dir) = kinetics::facing_axis(kinetics::prop(&s, "facing")?)?;
@@ -480,7 +483,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     let mut starts = Vec::new();
     for (p, n) in nodes {
         let (rotary, linear) = match n.kind {
-            Kind::Bearing { windmill: false } | Kind::Clock => (true, false),
+            Kind::Bearing { windmill: false } | Kind::Clock | Kind::Addon(_) => (true, false),
             Kind::Piston { .. } | Kind::Pulley | Kind::Gantry { .. } => (false, true),
             _ => continue,
         };
@@ -512,7 +515,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         let r = match mach {
             Mach::Clock => assemble_clock(host, st, dim, level, p),
             Mach::Piston { .. } | Mach::Pulley => assemble_linear(host, st, dim, level, p, linear_speed(mach, f, speed) > 0.0),
-            Mach::Bearing { .. } => assemble(host, st, dim, level, p),
+            Mach::Bearing { .. } | Mach::Addon => assemble(host, st, dim, level, p),
             Mach::Gantry | Mach::Elevator => continue,
         };
         exception::record(host, level, p, &r);
@@ -851,8 +854,38 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         }
 
         let angle = world.scene.hinge_angle(hk).unwrap_or(0.0);
+        let released = if mach == Mach::Addon {
+            let state = state_at(&*host, level, bp);
+            let Some(def) = crate::api::bearings::of(kinetics::block_of(&state)) else { continue };
+            let sign = f.x + f.y + f.z;
+            let cells = || sub_cells(&*host, level, world, child, start);
+            let mut t = crate::api::bearings::Turning {
+                dimension: dim,
+                pos: bp.to_array(),
+                state: crate::api::State::new(&state),
+                shaft: speeds.get(&bp).copied().unwrap_or(0.0),
+                angle: angle.to_degrees() * sign as f64,
+                stop: clicked,
+                turn: 0.0,
+                tilt: [0.0, 0.0, 0.0, 1.0],
+                release: false,
+                cells: &cells,
+            };
+            (def.tick)(&mut t);
+            let (turn, tilt, release) = (t.turn, DQuat::from_array(t.tilt), t.release);
+            world.scene.tilt_hinge(hk, tilt);
+            if !release {
+                let turn = if stalled || !turn.is_finite() { 0.0 } else { turn };
+                world.scene.set_hinge_speed(hk, turn.to_radians() * 20.0 * sign as f64);
+                continue;
+            }
+            true
+        } else {
+            false
+        };
         // `RotationMode`: при остановке ставить всегда; только у начального угла; никогда.
         let place = idle
+            && mach != Mach::Addon
             && match mode.as_str() {
                 "never_place" => false,
                 "place_returned" => wrap(angle).abs() < std::f64::consts::FRAC_PI_4,
@@ -861,7 +894,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         if place && !clicked {
             with(|b| b.stop.insert(key.clone()));
         }
-        if !(place || clicked) {
+        if !(place || clicked || released) {
             // Угловая скорость вокруг положительного конца оси подшипника, как у вала.
             let sign = f.x + f.y + f.z;
             let rpm = if windmill { rpm } else { crate::sequencer::limit_angle(dim, bp, rpm) };
@@ -891,7 +924,9 @@ fn add_joint(world: &mut LevelWorld, mach: Mach, key: u64, parent: Option<u64>, 
         // Ход: от «втянут» (голова/магнит в клетке механизма) до `ext` клеток вперёд.
         world.scene.add_slider(key, parent, child, here, start.as_dvec3() + 0.5, fv, lim)
     } else {
-        world.scene.add_hinge(key, parent, child, here + fv * 0.5, start.as_dvec3() + 0.5 - fv * 0.5, fv)
+        // Подшипник аддона может наклонять ось: точка наклона — внутри его клетки.
+        let k = if mach == Mach::Addon { crate::api::bearings::PIVOT } else { 0.5 };
+        world.scene.add_hinge(key, parent, child, here + fv * k, start.as_dvec3() + 0.5 - fv * (1.0 - k), fv)
     }
 }
 
@@ -996,6 +1031,22 @@ fn count_sails(host: &dyn Host, level: LevelRef, world: &LevelWorld, child: u64)
             )
         }).count()
     })
+}
+
+/// Блоки постройки подшипника аддона относительно её первой клетки `start`.
+fn sub_cells(host: &dyn Host, level: LevelRef, world: &LevelWorld, child: u64, start: IVec3) -> Vec<crate::api::bearings::Cell> {
+    let Some(sub) = world.subs.get(&child) else { return Vec::new() };
+    sub.visuals
+        .iter()
+        .map(|v| crate::api::bearings::Cell {
+            offset: (v.local - start).to_array(),
+            state: host.block_state_string(v.state).unwrap_or_default(),
+            sail: sub.plot.map_or_else(
+                || host.block_in_tag(v.state.block(), "create:windmill_sails") == Some(true),
+                |base| sail_material(host, level, v.state, base + v.local),
+            ),
+        })
+        .collect()
 }
 
 /// Тело механизма на теле: (тело, начало участка, поза).
@@ -1117,12 +1168,14 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     let mut seen = HashSet::from([pos]);
     let steady = stabil::on_bearing(f, start);
     let (cells, used) = collect(&*host, st, dim, level, &glue, &[start], &mut seen, &steady, None)?;
-    if windmill {
+    let addon = if mach == Mach::Addon { crate::api::bearings::of(&block_at(&*host, level, pos)) } else { None };
+    let need = addon.map_or(if windmill { cfg::MINIMUM_WINDMILL_SAILS.get() as usize } else { 0 }, |a| a.min_sails);
+    if need > 0 {
         let sails = cells.iter().copied().filter(|c| {
             level.block_state(&*host, c.to_array()).is_some_and(|state| sail_material(&*host, level, state, *c))
         }).count();
-        if sails < (cfg::MINIMUM_WINDMILL_SAILS.get() as usize) {
-            return Err(exception::error("not_enough_sails", &[sails.to_string(), (cfg::MINIMUM_WINDMILL_SAILS.get() as usize).to_string()]));
+        if sails < need {
+            return Err(exception::error("not_enough_sails", &[sails.to_string(), need.to_string()]));
         }
     }
     let glue_rest: Vec<GlueBox> = glue.iter().filter(|b| !used.contains(b)).copied().collect();

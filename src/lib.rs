@@ -117,6 +117,7 @@ mod fx;
 mod transport;
 pub mod mounted;
 mod openpipe;
+mod propellers;
 mod deployer;
 mod sawing;
 mod vault;
@@ -456,6 +457,9 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 
 /// Плотность (т/м³), трение и упругость по id блока. Числа близки к реальным материалам.
 fn material_for(id: &str) -> Material {
+    if let Some(m) = api::materials::of(id) {
+        return m;
+    }
     let path = id.split(':').nth(1).unwrap_or(id);
     let has = |s: &str| path.contains(s);
     let any = |list: &[&str]| list.iter().any(|s| path.contains(s));
@@ -1293,6 +1297,10 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         if !sails.is_empty() {
             world.scene.apply_lift(id, &sails, DT, |p| air_pressure(p.y, top));
         }
+        let drags = drag_cells(&*host, sub);
+        if !drags.is_empty() {
+            world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+        }
     }
 
     // 3a. Шаг физики.
@@ -1500,6 +1508,21 @@ pub(crate) fn air_pressure(y: f64, top: f64) -> f64 {
     let p = (-0.004 * (y - 63.0)).exp().min(1.5);
     let fade = ((top - y) / 40.0).clamp(0.0, 1.0);
     p * fade * fade * (3.0 - 2.0 * fade)
+}
+
+/// Блоки тела, которые тормозит воздух, и сила их торможения (`api::materials`).
+fn drag_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(IVec3, f64)> {
+    static DRAGS: Mutex<Option<HashMap<BlockState, f64>>> = Mutex::new(None);
+    if !api::materials::any() {
+        return Vec::new();
+    }
+    let mut g = DRAGS.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = g.get_or_insert_with(HashMap::new);
+    sub.visuals
+        .iter()
+        .map(|v| (v.local, *cache.entry(v.state).or_insert_with(|| api::materials::air_drag(&block_id(host, v.state)))))
+        .filter(|(_, drag)| *drag > 0.0)
+        .collect()
 }
 
 /// Паруса тела: клетка и нормаль крыла в сетке тела (Sable: нормаль — против `facing`
@@ -2207,23 +2230,34 @@ impl State {
         if world.subs.get(&id)?.train.is_some() {
             return train_mining::remove_empty(host, dim, world, id, local);
         }
+        self.break_cells(host, dim, id, &[local])
+    }
+
+    /// Убрать блоки `cells` тела разом: распалось ли оно, решается один раз, когда нет уже ни
+    /// одного из них. Возвращает последний убранный блок и его мировой центр.
+    fn break_cells(&mut self, host: &mut dyn ServerHost, dim: &str, id: u64, cells: &[IVec3]) -> Option<(BlockState, DVec3)> {
+        let world = self.worlds.get_mut(dim)?;
         let pose = world.scene.pose(id)?;
         let (lv, av) = (world.scene.linvel(id), world.scene.angvel(id));
         let old_com = pose.com_world();
         let mut specs = world.scene.body(id)?.specs.clone();
-        specs.remove(&local)?;
-        let center = pose.to_world(local.as_dvec3() + 0.5);
-
-        let mut sub = world.subs.remove(&id)?;
-        let idx = sub.visuals.iter().position(|v| v.local == local)?;
-        let gone = sub.visuals.remove(idx);
-        world.pending.remove(&gone.uid);
-        if let Some(d) = gone.display {
-            let _ = d.entity().discard(host);
+        let mut last = None;
+        for local in cells {
+            let Some(sub) = world.subs.get_mut(&id) else { break };
+            let Some(idx) = sub.visuals.iter().position(|v| v.local == *local).filter(|_| specs.contains_key(local)) else { continue };
+            specs.remove(local);
+            let gone = sub.visuals.remove(idx);
+            world.pending.remove(&gone.uid);
+            if let Some(d) = gone.display {
+                let _ = d.entity().discard(host);
+            }
+            last = Some((gone.state, pose.to_world(local.as_dvec3() + 0.5)));
         }
+        let last = last?;
+        let mut sub = world.subs.remove(&id)?;
         if specs.is_empty() {
             world.scene.remove_body(id);
-            return Some((gone.state, center));
+            return Some(last);
         }
 
         let set: HashSet<IVec3> = specs.keys().copied().collect();
@@ -2257,7 +2291,7 @@ impl State {
         sub.last_pose = None;
         sub.rev = next_rev();
         world.subs.insert(id, sub);
-        Some((gone.state, center))
+        Some(last)
     }
 }
 
@@ -3588,6 +3622,7 @@ impl Hooks for Mod {
         jei::tick(host);
         pkgentity::client_tick(host);
         mech::client_tick(host);
+        api::airflow::client_end();
         beltinv::client_tick(&*host);
         machines::client_tick();
         if let Some(t) = host.local_player().and_then(|p| p.entity().level(&*host)).and_then(|l| l.day_time(&*host)) {
@@ -3872,6 +3907,7 @@ impl Hooks for Mod {
     fn register_particle_providers(&self, _cx: &RegistrationContext, e: &mut mod_api::RegisterParticleProvidersEvent<'_>) {
         stocklink::register_particles(e);
         potato::register_particles(e);
+        api::airflow::register_particles(e);
         create_bells::register_particles(e);
         ponder::register_provider(e);
         railway::portal::register_particles(e);
@@ -5051,5 +5087,8 @@ mod tests {
         assert_eq!(material_for("minecraft:ice").friction, 0.0);
         assert_eq!(material_for("minecraft:soul_sand").friction, 1.65);
         assert_eq!(material_for("minecraft:slime_block").restitution, 0.5);
+        assert_eq!(material_for("test:balloon").mass, 1.0);
+        api::materials::set("test:balloon", api::materials::Material::weight(0.25).friction(1.65));
+        assert_eq!((material_for("test:balloon").mass, material_for("test:balloon").friction), (0.25, 1.65));
     }
 }

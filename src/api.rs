@@ -12,13 +12,18 @@
 //!
 //! Скорость считается, как в Create: об/мин вокруг **положительного** конца оси (восток, верх, юг).
 
+pub mod airflow;
 pub mod arm;
+pub mod bearings;
+pub mod bodies;
 pub mod contraptions;
 pub mod display;
 pub mod draw;
+pub mod encasing;
 pub mod goggles;
 pub mod heat;
 pub mod kinetics;
+pub mod materials;
 pub mod storage;
 pub mod values;
 pub mod wrench;

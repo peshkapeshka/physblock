@@ -306,7 +306,21 @@ pub(crate) fn apply_changes(host: &mut dyn ServerHost, st: &mut State) {
                 None => {}
             }
         }
+        // Убранное за тик — разом: иначе вырезаемая постройка успевает расколоться на куски.
+        let mut gone: std::collections::BTreeMap<u64, Vec<IVec3>> = Default::default();
+        let mut rest = Vec::new();
         for (id, local, edit) in edits {
+            match edit {
+                Edit::Remove if st.worlds.get(&dim).and_then(|w| w.subs.get(&id)).is_some_and(|s| s.train.is_none()) => {
+                    if let Some(&to) = plan.leave.get(&(local + base_of(st, &dim, id))) {
+                        retract_ghost(st, &dim, id, local, to);
+                    }
+                    gone.entry(id).or_default().push(local);
+                }
+                edit => rest.push((id, local, edit)),
+            }
+        }
+        for (id, local, edit) in rest {
             match edit {
                 Edit::Remove => {
                     if let Some(&to) = plan.leave.get(&(local + base_of(st, &dim, id))) {
@@ -319,6 +333,9 @@ pub(crate) fn apply_changes(host: &mut dyn ServerHost, st: &mut State) {
                     let _ = st.add_cell(host, &dim, id, local, state, boxes, slide);
                 }
             }
+        }
+        for (id, cells) in gone {
+            let _ = st.break_cells(host, &dim, id, &cells);
         }
     }
 }

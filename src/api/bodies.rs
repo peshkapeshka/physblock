@@ -1,0 +1,138 @@
+//! Физические тела: масса, скорость и силы.
+//!
+//! Блок тела стоит на скрытом участке, поэтому его клетка — обычная клетка мира; [`Bodies::at`]
+//! говорит, на каком теле она находится. Массы — в кпг, как в Create
+//! Aeronautics, импульсы — кпг·м/с: сила × время тика ([`TICK`]).
+
+use crate::LevelWorld;
+use crate::physics::SABLE_MASS;
+use mod_api::{LevelRef, ServerHost};
+use rapier3d_f64::glamx::{DVec3, IVec3};
+use std::sync::RwLock;
+
+/// Длина тика в секундах.
+pub const TICK: f64 = crate::DT;
+
+type Tick = Box<dyn Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync>;
+
+static TICKS: RwLock<Vec<&'static Tick>> = RwLock::new(Vec::new());
+
+/// Звать `f` каждый тик каждого измерения, до шага физики.
+pub fn on_tick(f: impl Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync + 'static) {
+    let f: Tick = Box::new(f);
+    TICKS.write().unwrap_or_else(|e| e.into_inner()).push(Box::leak(Box::new(f)));
+}
+
+/// Тела одного измерения.
+pub struct Bodies<'a> {
+    pub level: LevelRef,
+    pub dimension: &'a str,
+    world: &'a mut LevelWorld,
+}
+
+impl<'a> Bodies<'a> {
+    pub(crate) fn new(world: &'a mut LevelWorld, dimension: &'a str, level: LevelRef) -> Self {
+        Bodies { level, dimension, world }
+    }
+}
+
+impl Bodies<'_> {
+    /// Тело, на участке которого лежит клетка.
+    pub fn at(&self, pos: [i32; 3]) -> Option<u64> {
+        let cell = IVec3::from_array(pos);
+        if !crate::plot::in_area(cell.x, cell.z) {
+            return None;
+        }
+        self.world.subs.iter().find_map(|(id, sub)| {
+            let base = sub.plot.filter(|_| sub.plot_ready)?;
+            sub.visuals.iter().any(|v| base + v.local == cell).then_some(*id)
+        })
+    }
+
+    /// Тело, чей участок занимает эту клетку, даже если в ней воздух.
+    pub fn at_plot(&self, pos: [i32; 3]) -> Option<u64> {
+        let cell = IVec3::from_array(pos);
+        if !crate::plot::in_area(cell.x, cell.z) {
+            return None;
+        }
+        let near = |a: IVec3| (a - cell).abs().max_element();
+        self.world.subs.iter().filter_map(|(id, sub)| {
+            // Чужой участок не подходит, как бы близко он ни был.
+            let base = sub.plot.filter(|b| sub.plot_ready && crate::plot::slot_of(*b) == crate::plot::slot_of(cell))?;
+            Some((sub.visuals.iter().map(|v| near(base + v.local)).min()?, *id))
+        }).min().map(|(_, id)| id)
+    }
+
+    fn base(&self, body: u64) -> Option<DVec3> {
+        self.world.subs.get(&body)?.plot.map(|p| p.as_dvec3())
+    }
+
+    /// Точка участка → точка мира.
+    pub fn to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
+        let local = DVec3::from_array(point) - self.base(body)?;
+        Some(self.world.scene.pose(body)?.to_world(local).to_array())
+    }
+
+    /// Точка мира → точка участка.
+    pub fn to_plot(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
+        let local = self.world.scene.pose(body)?.to_local(DVec3::from_array(point));
+        Some((local + self.base(body)?).to_array())
+    }
+
+    /// Повернуть направление из сетки тела в мир.
+    pub fn direction(&self, body: u64, dir: [f64; 3]) -> Option<[f64; 3]> {
+        Some((self.world.scene.pose(body)?.rotation * DVec3::from_array(dir)).to_array())
+    }
+
+    /// Центр масс в мире.
+    pub fn center_of_mass(&self, body: u64) -> Option<[f64; 3]> {
+        Some(self.world.scene.pose(body)?.com_world().to_array())
+    }
+
+    /// Масса, кпг.
+    pub fn mass(&self, body: u64) -> f64 {
+        self.world.scene.mass(body) / SABLE_MASS
+    }
+
+    /// Скорость точки тела, м/с.
+    pub fn velocity(&self, body: u64, point: [f64; 3]) -> [f64; 3] {
+        self.world.scene.point_velocity(body, DVec3::from_array(point)).to_array()
+    }
+
+    /// Угловая скорость, рад/с.
+    pub fn angular_velocity(&self, body: u64) -> [f64; 3] {
+        self.world.scene.angvel(body).to_array()
+    }
+
+    /// Толкнуть тело в точке мира.
+    pub fn push(&mut self, body: u64, impulse: [f64; 3], point: [f64; 3]) {
+        self.world.scene.apply_impulse(body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point));
+    }
+
+    /// Закрутить тело (момент импульса в осях мира).
+    pub fn twist(&mut self, body: u64, impulse: [f64; 3]) {
+        self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
+    }
+
+    /// Ускорение свободного падения (вниз), м/с².
+    pub fn gravity(&self) -> f64 {
+        self.world.scene.gravity()
+    }
+
+    /// Давление воздуха на высоте `y`: 1 у моря, 0 у потолка мира.
+    pub fn air_pressure(&self, y: f64) -> f64 {
+        crate::air_pressure(y, self.world.top_y)
+    }
+}
+
+pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, level: LevelRef) {
+    let ticks = TICKS.read().unwrap_or_else(|e| e.into_inner()).clone();
+    for f in ticks {
+        f(host, &mut Bodies { level, dimension: dim, world });
+    }
+}
+
+/// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.
+pub fn shown(point: [f64; 3]) -> [f64; 3] {
+    crate::client::shown_point(point, [0.0; 3]).map_or(point, |(p, _)| p)
+}

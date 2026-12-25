@@ -41,12 +41,17 @@ struct Status {
     heat: i32,
     passive: bool,
     engines: i32,
+    /// Прочие потребители пара (`api::heat::steam_consumer`).
+    others: i32,
     whistles: i32,
     water: f32,
 }
 impl Status {
     fn active(self) -> bool {
-        self.engines > 0 || self.whistles > 0
+        self.users() > 0 || self.whistles > 0
+    }
+    fn users(self) -> i32 {
+        self.engines + self.others
     }
     fn can_whistle(self) -> bool {
         self.active() && (self.passive || self.heat > 0)
@@ -63,10 +68,10 @@ impl Status {
         self.passive && size > 0 && water > 0
     }
     fn efficiency(self) -> f32 {
-        if self.engines == 0 {
+        if self.users() == 0 {
             return 0.;
         }
-        if self.passive() { 0.125 / self.engines as f32 } else { (self.level() as f32 / self.engines as f32).min(1.) }
+        if self.passive() { 0.125 / self.users() as f32 } else { (self.level() as f32 / self.users() as f32).min(1.) }
     }
     fn pressure(self) -> f32 {
         if self.passive() { 0.125 } else { self.level() as f32 / self.limits()[0].max(1) as f32 }
@@ -116,7 +121,7 @@ impl Status {
     }
     fn tag(self) -> Tag {
         let mut t = Compound::new();
-        for (k, v) in [("Size", self.size), ("Width", self.width), ("ActiveHeat", self.heat), ("Engines", self.engines), ("Whistles", self.whistles)] {
+        for (k, v) in [("Size", self.size), ("Width", self.width), ("ActiveHeat", self.heat), ("Engines", self.engines), ("SimVents", self.others), ("Whistles", self.whistles)] {
             t.insert(k.into(), Tag::Int(v));
         }
         t.insert("PassiveHeat".into(), Tag::Byte(self.passive as i8));
@@ -138,6 +143,7 @@ impl Status {
             width: int("Width").clamp(1, 3),
             heat: int("ActiveHeat").clamp(0, 18),
             engines: int("Engines").max(0),
+            others: int("SimVents").max(0),
             whistles: int("Whistles").max(0),
             water,
             passive: matches!(c.get(&"PassiveHeat".into()), Some(Tag::Byte(1))),
@@ -244,6 +250,8 @@ fn evaluate(host: &mut dyn ServerHost, level: LevelRef, p: IVec3) -> Status {
             let state = state_at(host, level, neighbor);
             if block_of(&state) == engine::ID && engine::facing(&state) == d {
                 s.engines += 1;
+            } else if crate::api::heat::consumes(&state) {
+                s.others += 1;
             } else if block_of(&state) == whistle::ID && whistle::attached(&state) == -d {
                 s.whistles += 1;
             }
@@ -434,7 +442,7 @@ pub(crate) fn goggles(host: &dyn ClientHost, p: IVec3, tip: &mut crate::goggles:
         }));
         tip.push(1, line);
     }
-    if s.engines == 0 {
+    if s.users() == 0 {
         return true;
     }
     tip.blank();
@@ -445,6 +453,27 @@ pub(crate) fn goggles(host: &dyn ClientHost, p: IVec3, tip: &mut crate::goggles:
         // `waterSupplyPerLevel` = 10.
         let per_tick = tr(host, "boiler.per_tick").replace("%1$s", &format!("10{mb}"));
         tip.push(1, vec![(format!("{}{mb}", number(host, s.water as f64)), BLUE), (" / ".into(), GRAY), (per_tick, DARK_GRAY)]);
+        return true;
+    }
+    if s.others > 0 {
+        // `BoilerDataMixin` Aeronautics: мощность котла и кто сколько её берёт.
+        let stress = tr(host, "generic.unit.stress");
+        let total = if s.passive() { 0.125 } else { 1.0 } * 16384.0 * s.level().max(1) as f64;
+        let share = if s.passive() { s.efficiency() / 0.125 } else { s.efficiency() } as f64;
+        tip.push(0, vec![(tr(host, "tooltip.capacityProvided"), GRAY)]);
+        tip.push(1, vec![(format!("{}{stress}", number(host, total)), AQUA)]);
+        let used = |n: i32| total * share * n as f64 / s.level().max(1) as f64;
+        let own = |key: &str| host.translate(key).unwrap_or_else(|| key.to_owned());
+        if used(s.users()) > 0.0 {
+            tip.push(0, vec![(own("aeronautics.tooltip.capacity_used"), GRAY)]);
+        }
+        let engines = if s.engines == 1 { tr(host, "boiler.via_one_engine") } else { tr(host, "boiler.via_engines").replace("%1$s", &s.engines.to_string()) };
+        let vents = if s.others == 1 { own("aeronautics.boiler.via_one_vent") } else { own("aeronautics.boiler.via_vents").replace("%1$s", &s.others.to_string()) };
+        for (n, via) in [(s.engines, engines), (s.others, vents)] {
+            if used(n) > 0.0 {
+                tip.push(1, vec![(format!("{}{stress} ", number(host, used(n))), AQUA), (via, DARK_GRAY)]);
+            }
+        }
         return true;
     }
     let su = s.efficiency() as f64 * 16384.0 * s.level().max(s.engines) as f64;

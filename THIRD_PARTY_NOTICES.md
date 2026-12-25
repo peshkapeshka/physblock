@@ -1219,3 +1219,9 @@ no Create texture pixels, generated tiles, or other assets are bundled here.
   GoggleConfigScreen, OverlayConfigCommand.
 * `src/item_tips.rs` — ItemDescription, KineticStats, TooltipHelper.
 * `src/client.rs` — CameraDistanceModifier; `src/potato.rs`, `src/chute.rs` — AirFlowParticle.
+* Create Aeronautics: `src/steam.rs` — BoilerDataMixin (потребители пара кроме двигателей); `src/api/values.rs`,
+  `src/createui.rs` — HotAirBurnerValueBehaviour (число с шагом).
+* Create Aeronautics: `src/propellers.rs`, `src/kinetics.rs` — BasePropellerBlockEntity, PropellerActorBehaviour (разгон,
+  тяга, строки очков); `src/api/airflow.rs` — поток воздуха и его частицы оттуда же; `src/api/bearings.rs`,
+  `src/bearing.rs`, `src/physics.rs` — PropellerBearingBlockEntity, GyroscopicPropellerBearingBlockEntity (остановка,
+  наклон оси).

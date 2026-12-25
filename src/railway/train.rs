@@ -1670,7 +1670,8 @@ mod tests {
         t.cars[0].body = Some(id);
         let mut node = crate::kinetics::parse("aeronautics:wooden_propeller[facing=east,reversed=false]").unwrap();
         for sign in [1., -1.] {
-            node.reversed = sign < 0.;
+            // Обычный винт толкает против `facing`, развёрнутый — по нему.
+            node.reversed = sign > 0.;
             let f = crate::kinetics::thrust(&node, 64., 0.);
             scene.apply_impulse(id, DVec3::X * f * crate::DT, DVec3::Y);
             let dv = rail_delta(&scene, &t);
@@ -1681,8 +1682,8 @@ mod tests {
             scene.finish_rail_tick();
             assert_eq!(rail_delta(&scene, &t), 0.);
         }
-        scene.rail_velocity(id, DVec3::X * 6., DVec3::ZERO);
-        node.reversed = false;
+        scene.rail_velocity(id, DVec3::X * 6.4, DVec3::ZERO);
+        node.reversed = true;
         assert_eq!(crate::kinetics::thrust(&node, 64., scene.point_velocity(id, DVec3::ZERO).x), 0.);
     }
 

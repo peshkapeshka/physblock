@@ -118,6 +118,19 @@ fn pillar_axis(look: IVec3, face: IVec3, preferred: Option<IVec3>, sneak: bool) 
     }).0
 }
 
+/// Блок с `facing` и валом сзади, поставленный как подшипник Create.
+pub(crate) fn directional(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<BlockState> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let toward = |d: IVec3| {
+        let s = level.block_state((pos + d).to_array()).and_then(|s| level.state_string(s));
+        s.and_then(|s| kinetics::parse(&s)).is_some_and(|n| kinetics::port(&n, -d))
+    };
+    let facing = directed_placement(placement_look(c.yaw, c.pitch), preferred_facing(&toward), c.sneaking, false);
+    let (axis, sign) = kinetics::axis_sign(facing);
+    level.block_state_id(&plotsrv::with_prop(&level.state_string(e.state)?, "facing", facing_name(axis, sign)))
+}
+
 pub(crate) fn placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
     let name = level.state_string(e.state)?;
     let c = e.context;
@@ -950,7 +963,14 @@ impl ItemPart for Wrench {
         {
             return Some(r);
         }
-        wrench_use(host, player, level, pos, IVec3::from_array(e.face), sneaking, None)
+        // `BasePropellerBlock.onWrenched`: и сбоку, но выше середины, — всё равно лопасти.
+        let mut face = IVec3::from_array(e.face);
+        if let Some(kinetics::Node { kind: Kind::Propeller { .. }, axis, dir, .. }) = kinetics::parse(&state)
+            && (DVec3::from_array(e.hit.point) - pos.as_dvec3() - 0.5)[axis] * dir as f64 > 0.0
+        {
+            face = kinetics::unit(axis) * dir;
+        }
+        wrench_use(host, player, level, pos, face, sneaking, None)
     }
 }
 
@@ -1062,6 +1082,11 @@ pub(crate) fn wrench_use(
         // EncasedShaftBlock.onSneakWrenched: корпус снимается, остаётся вал.
         let axis = kinetics::prop(&state, "axis").unwrap_or("y");
         create::set_state_pub(host, &dim, p, &format!("create:shaft[axis={axis}]"));
+        if let Some(item) = crate::api::encasing::returned(&block).filter(|_| !player.is_creative(&*host).unwrap_or(false))
+            && let Some(stack) = mod_api::Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|k| mod_api::ItemStack::new(k, 1))
+        {
+            let _ = player.give_stack(host, stack);
+        }
         play(host, level, "create:wrench_remove", center, 1.0, jitter() * 0.5 + 0.5);
         return done(host);
     }
@@ -1094,6 +1119,13 @@ pub(crate) fn wrench_use(
     if let Some(side) = crate::transport::dir_of(face)
         && crate::api::wrench::used(host, level, player, p, side, &state)
     {
+        play(host, level, "create:wrench_rotate", center, 1.0, jitter() + 0.5);
+        return done(host);
+    }
+    if let Some(kinetics::Node { kind: Kind::Propeller { .. }, axis, dir, reversed, .. }) = kinetics::parse(&state)
+        && face == kinetics::unit(axis) * dir
+    {
+        create::set_state_pub(host, &dim, p, &plotsrv::with_prop(&state, "reversed", if reversed { "false" } else { "true" }));
         play(host, level, "create:wrench_rotate", center, 1.0, jitter() + 0.5);
         return done(host);
     }
@@ -2188,7 +2220,7 @@ fn nozzle_push(host: &mut dyn ServerHost, level: LevelRef, nz: &crate::logistics
     }
 }
 
-fn is_player(host: &dyn Host, e: EntityRef) -> bool {
+pub(crate) fn is_player(host: &dyn Host, e: EntityRef) -> bool {
     e.kind(host).is_some_and(|k| k.id(host) == "minecraft:player")
 }
 
@@ -2274,6 +2306,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
     let mut fans = Vec::new();
     let mut nozzles = Vec::new();
     let mut clocks = Vec::new();
+    let mut props = Vec::new();
     for (p, speed) in kinetics::client_world_spinning() {
         if p.as_dvec3().distance(feet) > 48.0 {
             continue;
@@ -2282,6 +2315,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
         let Some(n) = kinetics::parse(&s) else { continue };
         match n.kind {
             Kind::Belt(b) => belts.push((p, b, speed)),
+            Kind::Propeller { .. } => props.push((0, p, s, speed)),
             Kind::Fan => {
                 let flow = world_airflow(h, level, p, n.axis, n.dir, speed as f64);
                 if let Some(nz) = nozzle_flow(h, level, p, &n, &flow) {
@@ -2310,6 +2344,10 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
             {
                 body_carry = Some(Carry { movement: pose.rotation * c.movement, centering: pose.rotation * c.centering, ..c });
             }
+        }
+        if let Kind::Propeller { .. } = n.kind {
+            props.push((body, cell, state, speed));
+            continue;
         }
         if n.kind == Kind::Cuckoo
             && let Some(pose) = crate::client::body_pose(body)
@@ -2362,6 +2400,8 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
             }
         }
     }
+    crate::propellers::client_tick(host, props);
+    let h = &*host;
     crate::fx::cuckoo_sounds(h, kinetics::day_time(), &clocks);
     for (nz, _) in &nozzles {
         crate::fx::nozzle_particles(host, nz);
@@ -2398,6 +2438,10 @@ pub fn player_pre(pos: [f64; 3], vel: [f64; 3], half_width: f64, height: f64, sn
                     v = f.push(v, dist, sneaking);
                     changed = true;
                 }
+            }
+            if let Some(nv) = crate::api::airflow::player_push(c, v, sneaking) {
+                v = nv;
+                changed = true;
             }
             for (nz, seen) in &m.nozzles {
                 if *seen && nz.catches(p)

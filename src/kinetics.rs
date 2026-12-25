@@ -1163,18 +1163,20 @@ pub fn phase(kind: Kind, axis: usize, cell: IVec3) -> f32 {
     }
 }
 
-/// Тяга пропеллера (кН) вдоль `facing` при скорости `speed` вокруг положительной оси и
-/// скорости набегающего воздуха `airspeed` (м/с) вдоль `facing`.
+/// Скорость воздуха за винтом, м/с на 1 об/мин.
+pub(crate) const PROPELLER_AIRFLOW: f64 = 0.1;
+
+/// Тяга пропеллера вдоль `facing` (кпг·м/с², у физики масса ещё ×`SABLE_MASS`) при скорости
+/// `speed` вокруг положительной оси и скорости тела `airspeed` (м/с) вдоль `facing`.
+/// Числа Aeronautics: 1 на 1 об/мин, поток воздуха 0.1 м/с на 1 об/мин. Воздух винт гонит вдоль
+/// `facing` при положительной скорости, а сам толкает тело в обратную сторону.
 pub fn thrust(n: &Node, speed: f64, airspeed: f64) -> f64 {
-    let Kind::Propeller { andesite } = n.kind else { return 0.0 };
+    let Kind::Propeller { .. } = n.kind else { return 0.0 };
     let s = speed * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 };
-    let k = if andesite { 0.9 } else { 0.6 };
-    // Воздух, уже бегущий через винт, толкает слабее (как в Aeronautics): при скорости
-    // потока винта тяга пропадает.
-    let flow = 0.08 * s.abs();
-    let along = airspeed * s.signum();
-    let fall = if flow > 0.0 { (1.0 - along / flow).clamp(0.0, 1.0) } else { 0.0 };
-    k * s * fall
+    let flow = PROPELLER_AIRFLOW * s;
+    // Воздух, уже бегущий через винт, толкает слабее: на скорости потока тяга пропадает.
+    let fall = if flow.abs() > 0.001 { ((flow + airspeed) / flow).clamp(0.0, 1.0) } else { 1.0 };
+    -s * fall
 }
 
 // ───────────────────────── сервер ─────────────────────────
@@ -1409,6 +1411,20 @@ fn resolve(body: u64, cell: IVec3) -> (u64, IVec3) {
 /// Клиент: собрана ли постройка этого подшипника (`isRunning`).
 pub(crate) fn bearing_running(body: u64, cell: IVec3) -> bool {
     with(|k| k.bearings.contains_key(&(body, cell)))
+}
+
+/// Клиент: состояние блока мира (`body` 0) или тела.
+pub(crate) fn client_state(host: &dyn mod_api::ClientHost, body: u64, cell: IVec3) -> Option<String> {
+    if body != 0 {
+        return with(|k| k.blocks.get(&(body, cell)).cloned());
+    }
+    let level = host.local_player()?.entity().level(host)?;
+    host.block_state_string(level.block_state(host, cell.to_array())?)
+}
+
+/// Клиент: тело, которое вращает подшипник.
+pub(crate) fn bearing_child(body: u64, cell: IVec3) -> Option<u64> {
+    with(|k| k.bearings.get(&(body, cell)).map(|b| b.0))
 }
 
 /// Клиент: стоит ли блок `pos` на постройке механизма Create.
@@ -3190,15 +3206,15 @@ mod tests {
     }
 
     #[test]
-    fn propellers_push_along_their_facing() {
+    fn propellers_push_against_their_airflow() {
         let p = n("aeronautics:wooden_propeller[facing=up,reversed=false]");
-        assert!(thrust(&p, 100.0, 0.0) > 0.0);
-        assert!(thrust(&p, -100.0, 0.0) < 0.0);
-        let r = n("aeronautics:wooden_propeller[facing=up,reversed=true]");
-        assert!(thrust(&r, 100.0, 0.0) < 0.0);
+        assert_eq!((thrust(&p, 100.0, 0.0), thrust(&p, -100.0, 0.0)), (-100.0, 100.0));
+        for block in ["wooden", "andesite"] {
+            assert_eq!(thrust(&n(&format!("aeronautics:{block}_propeller[facing=up,reversed=true]")), 100.0, 0.0), 100.0);
+        }
         // Летит так же быстро, как гонит воздух, — тяги нет.
-        assert_eq!(thrust(&p, 100.0, 8.0), 0.0);
-        assert!(thrust(&p, 100.0, 4.0) < thrust(&p, 100.0, 0.0));
+        assert_eq!(thrust(&p, 100.0, -10.0), 0.0);
+        assert_eq!(thrust(&p, 100.0, -5.0), -50.0);
     }
 
     #[test]

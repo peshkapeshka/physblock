@@ -379,6 +379,8 @@ struct Hinge {
     /// Точки шарнира: в сетке родителя (у мира — мировая) и в сетке тела.
     p1: DVec3,
     p2: DVec3,
+    /// Наклон оси относительно родителя.
+    tilt: DQuat,
 }
 
 impl Default for Scene {
@@ -786,6 +788,15 @@ impl Scene {
             }
             if let Some(rb) = self.world.bodies.get_mut(b.handle) {
                 rb.apply_impulse_at_point(impulse, point, true);
+            }
+        }
+    }
+
+    /// Момент импульса в осях мира. Тело на рельсах крутит только путь.
+    pub fn apply_angular_impulse(&mut self, id: u64, impulse: DVec3) {
+        if let Some(b) = self.bodies.get(&id).filter(|b| b.track.as_ref().is_none_or(|t| t.solving)) {
+            if let Some(rb) = self.world.bodies.get_mut(b.handle) {
+                rb.apply_torque_impulse(impulse, true);
             }
         }
     }
@@ -1306,7 +1317,7 @@ impl Scene {
                 self.world.insert_impulse_joint(h1, cb, joint)
             }
         };
-        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), p1, p2 });
+        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), p1, p2, tilt: DQuat::IDENTITY });
         self.wake(child);
         true
     }
@@ -1354,7 +1365,23 @@ impl Scene {
             Some(p) => self.pose(p)?.rotation,
             None => DQuat::IDENTITY,
         };
-        Some(rel_angle(rp, self.pose(h.child)?.rotation, h.axis))
+        Some(rel_angle(rp * h.tilt, self.pose(h.child)?.rotation, h.axis))
+    }
+
+    /// Наклонить ось шарнира: `tilt` поворачивает её в сетке родителя.
+    pub fn tilt_hinge(&mut self, key: u64, tilt: DQuat) {
+        let Some(h) = self.hinges.get_mut(&key).filter(|h| !h.slider) else { return };
+        let tilt = tilt.normalize();
+        if !tilt.is_finite() || h.tilt.dot(tilt).abs() > 1.0 - 1e-12 {
+            return;
+        }
+        let change = tilt * h.tilt.inverse();
+        h.tilt = tilt;
+        let child = h.child;
+        if let Some(j) = self.world.impulse_joints.get_mut(h.joint, true) {
+            j.data.local_frame1.rotation = change * j.data.local_frame1.rotation;
+        }
+        self.wake(child);
     }
 
     /// Насколько ползун уехал от положения сборки (блоки вдоль оси).
@@ -1746,6 +1773,24 @@ impl Scene {
             }
         }
         best.into_values().collect()
+    }
+
+    /// Воздух тормозит блоки тела: на каждый — сила против скорости его точки, из неё же и момент.
+    pub fn apply_air_drag(&mut self, id: u64, cells: &[(IVec3, f64)], dt: f64, pressure: impl Fn(DVec3) -> f64) {
+        let Some(pose) = self.pose(id) else { return };
+        let (lin, ang, com) = (self.linvel(id), self.angvel(id), pose.com_world());
+        let (mut total, mut torque) = (DVec3::ZERO, DVec3::ZERO);
+        for (cell, drag) in cells {
+            let at = pose.to_world(cell.as_dvec3() + 0.5);
+            let arm = at - com;
+            let f = (lin + ang.cross(arm)) * -(drag * pressure(at) * dt * SABLE_MASS);
+            total += f;
+            torque += arm.cross(f);
+        }
+        if total.length_squared() + torque.length_squared() > 1e-16 {
+            self.apply_impulse(id, total, com);
+            self.apply_angular_impulse(id, torque);
+        }
     }
 
     /// Подъёмная сила и сопротивление парусов тела — как `BlockSubLevelLiftProvider` Sable
@@ -2171,6 +2216,21 @@ mod tests {
 
     /// Плоский парус, лежащий горизонтально (нормаль вверх), падает медленнее голого блока:
     /// в Sable паруса Create — крылья.
+    #[test]
+    fn air_drag_limits_the_fall_speed() {
+        let mut scene = Scene::new();
+        let block = BlockSpec::full(IVec3::ZERO, Material { mass: 0.25, ..Material::DEFAULT });
+        let id = scene.add_body(&[block], DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        for _ in 0..400 {
+            scene.apply_air_drag(id, &[(IVec3::ZERO, 0.33)], 0.05, |_| 1.0);
+            scene.step(0.05, crate::SUBSTEPS);
+        }
+        // Предел: g / (0.33 / 0.25 + общее торможение 0.09).
+        let v = -scene.linvel(id).y;
+        let want = SABLE_GRAVITY / (0.33 / 0.25 + UNIVERSAL_DRAG);
+        assert!((v - want).abs() < 0.6, "{v} вместо {want}");
+    }
+
     #[test]
     fn sail_slows_a_falling_body() {
         let fall = |sail: bool| {

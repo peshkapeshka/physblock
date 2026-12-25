@@ -42,3 +42,10 @@ pub fn spin(draw: &mut dyn BlockEntityDrawContext, axis: super::Axis, rpm: f32, 
     v[axis.index()] = 1.0;
     crate::create::spin(draw, v, [0.5; 3], rpm * 0.3, net::phase(net::Kind::Shaft, axis.index(), IVec3::from_array(pos)));
 }
+
+/// Модель, умноженная на цвет `0xAARRGGBB`; с прозрачностью ниже `FF` рисуется полупрозрачной.
+pub fn tinted(draw: &mut dyn BlockEntityDrawContext, name: &str, argb: u32) {
+    if let Some(m) = crate::create::model_ref(name) {
+        let _ = draw.terrain_model_colored(m, mod_api::TerrainModelOptions::default(), argb);
+    }
+}

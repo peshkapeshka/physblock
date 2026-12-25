@@ -518,6 +518,9 @@ fn collect(host: &dyn ClientHost, t: &Target, goggles: bool, sneaking: bool, wid
     if goggles && goggle_info(host, t, &mut tip, width).is_none() {
         tip = Tip::default();
     }
+    if goggles {
+        crate::propellers::tooltip(host, t.body, t.pos, &t.state, &mut tip);
+    }
     let mut hover = Tip::default();
     if hover_info(host, t, sneaking, &mut hover, width).is_some() {
         if !tip.lines.is_empty() {

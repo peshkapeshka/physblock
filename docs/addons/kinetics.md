@@ -29,6 +29,9 @@ KineticBlock::new("mymod:doubler").shape(|s| {
 
 `.cog(Cog::Small)` и `.cog(Cog::Large)` добавляют зубья вокруг оси: цепляются и друг за друга, и за шестерни Create.
 
+Блок с валом сзади ставят как подшипник Create — к соседнему валу, а без него лицом к игроку:
+`kinetics::directional_placement(level, e)` в `state_for_placement`.
+
 ## Нагрузка и источники
 
 * `.stress_impact(su)` — сколько блок занимает за 1 об/мин.

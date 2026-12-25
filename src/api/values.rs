@@ -1,6 +1,7 @@
 //! Окошко значения на гранях блока: режим со значком или число (`ScrollValueBehaviour`).
 //!
-//! Значение хранится в свойстве состояния блока; доска настроек, прокрутка и проверка на
+//! Режимы хранятся в свойстве состояния блока, числа с большим размахом ([`Amount`]) — в
+//! данных блок-сущности; доска настроек, прокрутка и проверка на
 //! сервере — те же, что у блоков Create.
 
 use super::Table;
@@ -59,4 +60,52 @@ pub(crate) fn set(block: &str) -> Option<&'static ModeSet> {
 /// `block_entity_submit`.
 pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, pos: [i32; 3]) {
     crate::createui::submit_box(draw, rapier3d_f64::glamx::IVec3::from_array(pos));
+}
+
+static AMOUNTS: Table<Amount> = Table::new();
+
+/// Где окошко на грани: `slot(состояние, грань, точка прицела в клетке)` — грань и середина
+/// окошка в клетке блока; None — на этой грани его нет.
+pub type Slot = fn(&super::State<'_>, [i32; 3], [f64; 3]) -> Option<([i32; 3], [f64; 3])>;
+
+/// Число от `min` до `max` в данных блок-сущности (`ScrollValueBehaviour` со своим шагом).
+pub struct Amount {
+    /// Ключ `Tag::Int` в данных блока; клиент должен получать его в `block_entity_update_tag`.
+    pub key: &'static str,
+    /// Ключи перевода: подпись, название ряда и вид числа («%s м³»).
+    pub title: &'static str,
+    pub row: &'static str,
+    pub format: &'static str,
+    pub min: i32,
+    pub max: i32,
+    /// Одно деление доски; отметки — через десять.
+    pub step: i32,
+    pub slot: Slot,
+}
+
+impl Amount {
+    pub fn register(self, block: &str) {
+        AMOUNTS.set(block, self);
+    }
+
+    pub(crate) fn clamp(&self, v: i32) -> i32 {
+        v.clamp(self.min, self.max)
+    }
+}
+
+pub(crate) fn amount(block: &str) -> Option<&'static Amount> {
+    AMOUNTS.get(block)
+}
+
+pub(crate) fn stored(data: &mod_api::Compound, a: &Amount) -> i32 {
+    match data.get(&a.key.into()) {
+        Some(mod_api::Tag::Int(v)) => a.clamp(*v),
+        _ => a.max,
+    }
+}
+
+impl std::fmt::Debug for Amount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Amount({} {}..={})", self.key, self.min, self.max)
+    }
 }

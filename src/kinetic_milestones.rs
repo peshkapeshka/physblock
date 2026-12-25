@@ -171,7 +171,7 @@ fn looking_at_gauge(h: &dyn ServerHost, l: LevelRef, p: PlayerRef, q: IVec3) -> 
     let living = LivingRef::new(ent);
     if !living
         .equipment(h, EquipmentSlot::Head)
-        .is_some_and(|stack| stack.item().id(h) == crate::createui::GOGGLES)
+        .is_some_and(|stack| crate::api::goggles::is_goggles(&stack.item().id(h)))
     {
         return false;
     }

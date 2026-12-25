@@ -62,6 +62,17 @@ impl Tooltip<'_> {
 
 type Provider = Box<dyn Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync>;
 
+static WORN: Table<()> = Table::new();
+
+/// Предмет `item`, надетый на голову, показывает то же, что инженерные очки. Звать в `register`.
+pub fn wearable(item: &str) {
+    WORN.set(item, ());
+}
+
+pub(crate) fn is_goggles(item: &str) -> bool {
+    item == crate::createui::GOGGLES || WORN.get(item).is_some()
+}
+
 static GOGGLES: Table<Provider> = Table::new();
 static HOVER: Table<Provider> = Table::new();
 

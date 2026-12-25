@@ -460,7 +460,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
     let hands: Vec<mod_api::ItemStack> = [Hand::Main, Hand::Off].iter().filter_map(|&h| living.hand_item(&*host, h)).collect();
     // Суперклей действует только из основной руки.
     let holding_super_glue = living.hand_item(&*host, Hand::Main).is_some_and(|s| s.item().id(&*host) == crate::super_glue::ID);
-    let goggles = living.equipment(&*host, mod_api::EquipmentSlot::Head).is_some_and(|s| s.item().id(&*host) == GOGGLES);
+    let goggles = living.equipment(&*host, mod_api::EquipmentSlot::Head).is_some_and(|s| crate::api::goggles::is_goggles(&s.item().id(&*host)));
     let held_kind = hands.first().and_then(|s| held_block(&*host, s)).and_then(|b| kinetics::kind_of(&b));
     let use_down = host.mapping("key.use").ok().flatten().is_some_and(|m| m.down);
     let screen_open = host.mod_screen().is_some();
@@ -1766,7 +1766,7 @@ pub(crate) const GOGGLES: &str = "create:goggles";
 /// `GogglesItem.isWearingGoggles`.
 pub(crate) fn wears_goggles(host: &dyn ClientHost) -> bool {
     let head = host.local_player().and_then(|p| mod_api::LivingRef::new(p.entity()).equipment(host, mod_api::EquipmentSlot::Head));
-    head.is_some_and(|s| s.item().id(host) == GOGGLES)
+    head.is_some_and(|s| crate::api::goggles::is_goggles(&s.item().id(host)))
 }
 
 /// Стрелка у прицела к месту, куда встанет блок подсказки (как у Create: видно, куда

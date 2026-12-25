@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "WWW",
+    "CAC",
+    " S "
+  ],
+  "key": {
+    "W": "minecraft:string",
+    "C": "create:cogwheel",
+    "A": "create:andesite_casing",
+    "S": "create:shaft"
+  },
+  "result": {
+    "id": "gearworks:sifter",
+    "count": 1
+  }
+}

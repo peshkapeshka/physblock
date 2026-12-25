@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "gearworks:block/sweeper"
+    },
+    "facing=east": {
+      "model": "gearworks:block/sweeper",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "gearworks:block/sweeper",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "gearworks:block/sweeper",
+      "y": 270
+    }
+  }
+}

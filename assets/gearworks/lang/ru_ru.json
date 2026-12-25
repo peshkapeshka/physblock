@@ -1,0 +1,12 @@
+{
+  "block.gearworks.clockwork_motor": "Заводной мотор",
+  "block.gearworks.sifter": "Просеиватель",
+  "block.gearworks.sweeper": "Щётка",
+  "gearworks.gear": "Передача",
+  "gearworks.goggles.gear": "Передача мотора:",
+  "gearworks.goggles.sifted": "Просеяно:",
+  "gearworks.display.sifted": "Просеяно предметов",
+  "gearworks.ponder.sifter.header": "Просеиватель",
+  "gearworks.ponder.sifter.text_1": "Просеиватель берёт вращение снизу",
+  "gearworks.ponder.sifter.text_2": "Гравий, положенный сверху, превращается в кремень"
+}

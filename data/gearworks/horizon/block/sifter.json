@@ -1,0 +1,33 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "requires_tool": false,
+    "sounds": "minecraft:oak_planks",
+    "occludes": false
+  },
+  "shapes": {
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.625,
+        1
+      ],
+      [
+        0.125,
+        0.625,
+        0.125,
+        0.875,
+        1,
+        0.875
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

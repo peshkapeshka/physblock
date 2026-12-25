@@ -1,0 +1,21 @@
+{
+  "scenes": {
+    "sifter": [
+      "sifter"
+    ]
+  },
+  "tags": [
+    {
+      "id": "create:kinetic_appliances",
+      "items": [
+        "sifter"
+      ]
+    },
+    {
+      "id": "create:kinetic_sources",
+      "items": [
+        "clockwork_motor"
+      ]
+    }
+  ]
+}

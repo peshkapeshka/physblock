@@ -1,0 +1,9 @@
+{
+  "title": "Gearworks",
+  "icon": "gearworks:clockwork_motor",
+  "items": [
+    "gearworks:clockwork_motor",
+    "gearworks:sifter",
+    "gearworks:sweeper"
+  ]
+}

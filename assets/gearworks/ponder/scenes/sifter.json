@@ -1,0 +1,29 @@
+{"id": "sifter", "plate": [0, 0, 5], "size": [5, 5, 5],
+  "blocks": [
+    {"cells": [[2, 1, 2, 2, 1, 2]], "state": "gearworks:clockwork_motor[facing=up,gear=2]"},
+    {"cells": [[2, 2, 2, 2, 2, 2]], "state": "create:shaft[axis=y]"},
+    {"cells": [[2, 3, 2, 2, 3, 2]], "state": "gearworks:sifter"}
+  ],
+  "steps": [
+    {"do": "show", "cells": [[0, 0, 0, 4, 0, 4]], "side": "up"},
+    {"do": "wait", "ticks": 10},
+    {"do": "show", "cells": [[2, 1, 2, 2, 2, 2]], "side": "down"},
+    {"do": "wait", "ticks": 10},
+    {"do": "show", "cells": [[2, 3, 2, 2, 3, 2]], "side": "down"},
+    {"do": "wait", "ticks": 10},
+    {"do": "speed", "cells": [[2, 1, 2, 2, 3, 2]], "rpm": 32},
+    {"do": "rotation", "at": [2, 2, 2]},
+    {"do": "text", "text": "text_1", "at": [2.5, 2.5, 2], "ticks": 60, "near": true},
+    {"do": "keyframe"},
+    {"do": "wait", "ticks": 70},
+    {"do": "entity", "type": "minecraft:item", "at": [2.5, 6, 2.5], "item": "minecraft:gravel", "as": 1},
+    {"do": "wait", "ticks": 14},
+    {"do": "remove", "link": 1},
+    {"do": "text", "text": "text_2", "at": [2.5, 4, 2.5], "ticks": 60, "near": true},
+    {"do": "keyframe"},
+    {"do": "wait", "ticks": 50},
+    {"do": "entity", "type": "minecraft:item", "at": [2.5, 4.2, 2.5], "motion": [-0.1, 0.2, 0], "item": "minecraft:flint"},
+    {"do": "wait", "ticks": 30},
+    {"do": "finish"}
+  ]
+}

@@ -1,0 +1,18 @@
+id = "gearworks"
+name = "Gearworks (пример аддона physblock)"
+version = "0.1.0"
+description = "Три блока на API physblock: мотор, просеиватель и щётка для построек."
+authors = []
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+# Одной этой строки хватает: лаунчер сам подключит крейт под именем `physblock`.
+[dependencies]
+physblock = "^0.1"
+
+# Та же сборка Horizon, что и у physblock.
+[native]
+game = "26.4.1"
+horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

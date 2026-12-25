@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "ISI",
+    "ICI",
+    "IAI"
+  ],
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "S": "create:shaft",
+    "C": "create:cogwheel",
+    "A": "create:andesite_casing"
+  },
+  "result": {
+    "id": "gearworks:clockwork_motor",
+    "count": 1
+  }
+}

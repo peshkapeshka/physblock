@@ -1,0 +1,30 @@
+{
+  "variants": {
+    "facing=up": {
+      "model": "gearworks:block/clockwork_motor"
+    },
+    "facing=down": {
+      "model": "gearworks:block/clockwork_motor",
+      "x": 180
+    },
+    "facing=north": {
+      "model": "gearworks:block/clockwork_motor",
+      "x": 90
+    },
+    "facing=south": {
+      "model": "gearworks:block/clockwork_motor",
+      "x": 90,
+      "y": 180
+    },
+    "facing=west": {
+      "model": "gearworks:block/clockwork_motor",
+      "x": 90,
+      "y": 270
+    },
+    "facing=east": {
+      "model": "gearworks:block/clockwork_motor",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

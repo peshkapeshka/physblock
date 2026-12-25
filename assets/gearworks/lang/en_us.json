@@ -1,0 +1,12 @@
+{
+  "block.gearworks.clockwork_motor": "Clockwork Motor",
+  "block.gearworks.sifter": "Sifter",
+  "block.gearworks.sweeper": "Sweeper",
+  "gearworks.gear": "Gear",
+  "gearworks.goggles.gear": "Motor gear:",
+  "gearworks.goggles.sifted": "Sifted:",
+  "gearworks.display.sifted": "Items sifted",
+  "gearworks.ponder.sifter.header": "Using the Sifter",
+  "gearworks.ponder.sifter.text_1": "Sifters take rotation from below",
+  "gearworks.ponder.sifter.text_2": "Gravel dropped on top turns into flint"
+}

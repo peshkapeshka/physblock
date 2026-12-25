@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "W",
+    "A"
+  ],
+  "key": {
+    "W": "minecraft:hay_block",
+    "A": "create:andesite_casing"
+  },
+  "result": {
+    "id": "gearworks:sweeper",
+    "count": 1
+  }
+}

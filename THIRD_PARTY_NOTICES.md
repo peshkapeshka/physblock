@@ -1226,3 +1226,4 @@ no Create texture pixels, generated tiles, or other assets are bundled here.
   `src/bearing.rs`, `src/physics.rs` — PropellerBearingBlockEntity, GyroscopicPropellerBearingBlockEntity (остановка,
   наклон оси).
 * Create Aeronautics: `src/potato.rs` (`launch`, множитель урона) — MountedPotatoCannonBlockEntity, PotatoProjectileEntityMixin.
+* Sable (MIT, RyanHCode, https://github.com/ryanhcode/sable): `src/levitation.rs` — FloatingBlockController, FloatingBlockData, FloatingBlockMaterial.

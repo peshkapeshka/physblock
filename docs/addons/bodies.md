@@ -42,4 +42,19 @@ materials::set("mymod:balloon", Material::weight(0.25));
 materials::set("mymod:rubber", Material::weight(1.0).friction(1.65).restitution(0.5));
 ```
 
+Парящий блок задаётся `Material::floating(Floating { .. })`: каждый держит до `lift_strength` кпг и вязко сопротивляется
+движению. С `prevent_self_lift` подъём только уравновешивает вес и сам тело не поднимает. Ниже `transition_speed` (м/с)
+действует сильное сопротивление (`slow_*`), выше остаётся слабое (`fast_*`).
+
+```rust
+materials::set("mymod:float_stone", Material::weight(1.0).floating(Floating {
+    prevent_self_lift: true,
+    lift_strength: 10.0,
+    transition_speed: 3.0,
+    slow_vertical_friction: 2.0,
+    slow_horizontal_friction: 1.5,
+    ..Floating::default()
+}));
+```
+
 Есть ещё `volume` (плавучесть), `fragile` (ломается от удара) и `air_drag` (сила торможения о воздух при скорости 1 м/с).

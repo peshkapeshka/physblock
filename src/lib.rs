@@ -179,6 +179,7 @@ pub mod machines;
 pub mod createui;
 pub mod create_outlines;
 pub mod exception;
+mod levitation;
 pub mod mech;
 mod package;
 mod packager;
@@ -1303,6 +1304,9 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         }
     }
 
+    let floating: HashMap<u64, Vec<(levitation::Floating, Vec<IVec3>)>> =
+        world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
+
     // 3a. Шаг физики.
     prof("tw: паруса", tp);
     tp = std::time::Instant::now();
@@ -1320,6 +1324,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
                 let surface = if covered { cell.y as f64 + 2.0 } else { cell.y as f64 + height };
                 (p.y <= surface).then_some((f, surface))
             });
+        }
+        for (id, cells) in &floating {
+            if !scene.is_sleeping(*id) {
+                scene.apply_levitation(*id, dt, cells, |p| air_pressure(p.y, top));
+            }
         }
         // Колёса Offroad: подвеска, тяга и трение — в каждом подшаге, как у Sable.
         let mut friction = |cell: IVec3| {
@@ -1523,6 +1532,25 @@ fn drag_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(IVec3, f64)> {
         .map(|v| (v.local, *cache.entry(v.state).or_insert_with(|| api::materials::air_drag(&block_id(host, v.state)))))
         .filter(|(_, drag)| *drag > 0.0)
         .collect()
+}
+
+/// Парящие блоки тела по материалам (`api::materials`).
+fn floating_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(levitation::Floating, Vec<IVec3>)> {
+    static KNOWN: Mutex<Option<HashMap<BlockState, Option<levitation::Floating>>>> = Mutex::new(None);
+    let mut out: Vec<(levitation::Floating, Vec<IVec3>)> = Vec::new();
+    if !api::materials::any() {
+        return out;
+    }
+    let mut g = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = g.get_or_insert_with(HashMap::new);
+    for v in &sub.visuals {
+        let Some(m) = *cache.entry(v.state).or_insert_with(|| api::materials::floating(&block_id(host, v.state))) else { continue };
+        match out.iter_mut().find(|(k, _)| *k == m) {
+            Some((_, cells)) => cells.push(v.local),
+            None => out.push((m, vec![v.local])),
+        }
+    }
+    out
 }
 
 /// Паруса тела: клетка и нормаль крыла в сетке тела (Sable: нормаль — против `facing`

@@ -9,7 +9,7 @@
 //! Модуль не знает о Horizon: всё, что нужно от игры, приходит готовыми данными, поэтому
 //! его можно гонять `cargo test`.
 
-use rapier3d_f64::glamx::{DQuat, DVec3, I64Vec3, IVec3};
+use rapier3d_f64::glamx::{DMat3, DQuat, DVec3, I64Vec3, IVec3};
 use rapier3d_f64::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -1253,6 +1253,38 @@ impl Scene {
             }
         }
         true
+    }
+
+    /// Парящие блоки тела (`cells` — материал и его клетки) за подшаг `dt`.
+    pub fn apply_levitation(&mut self, id: u64, dt: f64, cells: &[(crate::levitation::Floating, Vec<IVec3>)], pressure: impl Fn(DVec3) -> f64) {
+        use crate::levitation::{Body, Cluster, forces};
+        // Что держится на шарнирах этого тела, висит на его же блоках.
+        let hung: f64 = self.hinges.values().filter(|h| h.parent == Some(id)).map(|h| self.mass(h.child)).sum();
+        let gravity = self.world.gravity;
+        let (Some(pose), Some(b)) = (self.pose(id), self.bodies.get(&id)) else { return };
+        if b.carried || b.track.is_some() {
+            return;
+        }
+        let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
+        let com = rb.center_of_mass();
+        let clusters: Vec<Cluster> = cells
+            .iter()
+            .filter_map(|(m, cells)| {
+                let points: Vec<DVec3> = cells.iter().map(|c| pose.to_world(c.as_dvec3() + 0.5) - com).collect();
+                Cluster::new(*m, &points, |p| pressure(com + p))
+            })
+            .collect();
+        let inertia = rb.mass_properties().effective_world_inv_inertia;
+        let body = Body {
+            velocity: rb.linvel(),
+            angular: rb.angvel(),
+            mass: (rb.mass() + hung) / SABLE_MASS,
+            inverse_inertia: DMat3::from_cols(inertia * DVec3::X, inertia * DVec3::Y, inertia * DVec3::Z) * SABLE_MASS,
+            gravity,
+        };
+        let (force, torque) = forces(&clusters, &body);
+        rb.apply_impulse(force * dt * SABLE_MASS, false);
+        rb.apply_torque_impulse(torque * dt * SABLE_MASS, false);
     }
 
     // ───────────────────────── шарниры ─────────────────────────

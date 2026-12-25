@@ -8,12 +8,13 @@ use crate::physics;
 pub struct Material {
     body: physics::Material,
     air_drag: f64,
+    floating: Option<Floating>,
 }
 
 impl Material {
     /// Масса в kpg: обычный 1, тяжёлый 2, сверхтяжёлый 4, лёгкий 0.5, сверхлёгкий 0.25.
     pub fn weight(mass: f64) -> Self {
-        Self { body: physics::Material { mass, ..physics::Material::DEFAULT }, air_drag: 0.0 }
+        Self { body: physics::Material { mass, ..physics::Material::DEFAULT }, air_drag: 0.0, floating: None }
     }
 
     /// Множитель трения: обычный 1, лёд 0, липкие 1.65.
@@ -41,12 +42,20 @@ impl Material {
         self
     }
 
+    /// Парит: держит до `lift_strength` кпг и вязко сопротивляется движению.
+    pub fn floating(mut self, floating: Floating) -> Self {
+        self.floating = Some(floating);
+        self
+    }
+
     /// Ломается от сильного удара, как листва.
     pub fn fragile(mut self) -> Self {
         self.body.fragile = true;
         self
     }
 }
+
+pub use crate::levitation::Floating;
 
 static MATERIALS: Table<Material> = Table::new();
 
@@ -62,6 +71,10 @@ pub(crate) fn of(block: &str) -> Option<physics::Material> {
 /// Сопротивление воздуха блока; 0 — его нет.
 pub(crate) fn air_drag(block: &str) -> f64 {
     MATERIALS.get(block).map_or(0.0, |m| m.air_drag)
+}
+
+pub(crate) fn floating(block: &str) -> Option<Floating> {
+    MATERIALS.get(block).and_then(|m| m.floating)
 }
 
 pub(crate) fn any() -> bool {

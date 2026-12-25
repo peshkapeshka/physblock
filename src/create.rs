@@ -2169,6 +2169,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 crate::redstone::short_interact(host, level, &dim, pos, p);
                 crate::valve::short_interact(host, level, &dim, pos, p);
                 crate::valuesettings::short_interact(host, level, &dim, pos, p);
+                crate::valuesettings::addon_click(host, level, pos, p);
             }
             createui::UI_FILTER if crate::shop::cloth(kinetics::block_of(&crate::transport::state_at(host, level, pos))) => {
                 crate::shop::set_price(host, level, pos, p, Some(m.value));

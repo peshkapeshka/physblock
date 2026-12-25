@@ -168,6 +168,9 @@ pub fn gauge_axis(facing_axis: usize, along: bool) -> usize {
 /// Множитель половины раздельного вала в сторону `d`, если ведущая сторона — `src`
 /// (`GearshiftBlockEntity`, `ClutchBlockEntity.getRotationSpeedModifier`).
 pub fn split_factor(n: &Node, src: Option<IVec3>, d: IVec3) -> f64 {
+    if let Kind::Addon(a) = n.kind {
+        return if src.is_none_or(|s| s == d) || port_factor(n, d) == 0.0 { 1.0 } else { a.far() };
+    }
     let Kind::Split(k) = n.kind else { return 1.0 };
     let Some(src) = src else { return 1.0 };
     if d == src || !n.reversed {

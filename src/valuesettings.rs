@@ -97,6 +97,7 @@ fn addon(block: &str) -> Option<&'static [What]> {
         crate::api::clipboard::name(block).map(What::Addon),
         // Общее имя с `api::clipboard`: числа уже перенёс он.
         crate::api::values::amount(block).filter(|a| crate::api::clipboard::name(block) != Some(a.clipboard)).map(|a| What::Amount(a.clipboard)),
+        crate::api::values::amount(block).and_then(|a| a.time.as_ref()).filter(|t| t.inverts).map(|_| What::Inverted),
     ]
     .into_iter()
     .flatten()
@@ -207,6 +208,16 @@ fn put_filter(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3,
     true
 }
 
+/// Короткий клик по окошку времени аддона.
+pub(crate) fn addon_click(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, player: PlayerRef) {
+    let state = crate::transport::state_at(&*host, level, pos);
+    let time = crate::api::values::amount(kinetics::block_of(&state)).and_then(|a| a.time.as_ref());
+    let Some(click) = time.and_then(|t| t.click) else { return };
+    if player.may_build(&*host) == Some(true) && player.is_spectator(&*host) == Some(false) {
+        click(host, level, pos.to_array(), player);
+    }
+}
+
 /// `writeToClipboard` каждой настройки блока.
 pub(crate) fn copy(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3, state: &str, side: IVec3) -> Compound {
     let mut out = Compound::new();
@@ -239,7 +250,7 @@ pub(crate) fn copy(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3, stat
             What::Amount(_) => (|| {
                 let set = crate::api::values::amount(kinetics::block_of(state))?;
                 let v = crate::api::values::stored(&host.block_entity(level, pos.to_array())?.data(host)?, set, set.key_at(state, side.to_array()));
-                Some((i32::from(set.above.is_some() && v >= 0), v.abs()))
+                Some(if set.time.is_some() { set.cell(v) } else { (i32::from(set.above.is_some() && v >= 0), v.abs()) })
             })(),
             What::Addon(name) => {
                 let be = host.block_entity(level, pos.to_array());
@@ -284,7 +295,9 @@ pub(crate) fn paste(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRe
                 any |= crate::api::clipboard::paste(host, kinetics::block_of(&state), be, tag);
             }
             (What::Amount(_), Some((row, v))) => {
-                let signed = crate::api::values::amount(kinetics::block_of(&state)).is_some_and(|a| a.above.is_some() && row == 0);
+                let set = crate::api::values::amount(kinetics::block_of(&state));
+                let v = if let Some(set) = set.filter(|a| a.time.is_some()) { set.value((row, v)) } else { v };
+                let signed = set.is_some_and(|a| a.above.is_some() && row == 0);
                 create::apply_amount(host, &dim, level, player, pos, plot::seen_center(pos), side, if signed { -v } else { v });
                 any = true;
             }

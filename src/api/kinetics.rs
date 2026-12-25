@@ -23,17 +23,26 @@ pub struct Shape {
     /// Скорость вала на положительном конце оси и на отрицательном относительно скорости
     /// блока; 0 — вала нет.
     ends: [f32; 2],
+    /// Скорость половины, дальней от источника, относительно ближней.
+    far: f32,
 }
 
 impl Shape {
     /// Без валов: блок цепляется только зубьями.
     pub fn none(axis: Axis) -> Shape {
-        Shape { axis, ends: [0.0; 2] }
+        Shape { axis, ends: [0.0; 2], far: 1.0 }
     }
 
     /// Вал насквозь.
     pub fn through(axis: Axis) -> Shape {
-        Shape { axis, ends: [1.0; 2] }
+        Shape { axis, ends: [1.0; 2], far: 1.0 }
+    }
+
+    /// Вал насквозь из двух половин, как у муфты и реверса Create: та, что дальше от
+    /// источника, крутится в `far` раз быстрее ближней, с какой бы стороны он ни был.
+    /// 0 — половины разъединены.
+    pub fn split(axis: Axis, far: f32) -> Shape {
+        Shape { far: if far.is_finite() { far } else { 0.0 }, ..Shape::through(axis) }
     }
 
     /// Вал с одной стороны.
@@ -271,6 +280,25 @@ pub fn directional_axis_placement(level: &dyn mod_api::LevelHost, e: &mod_api::S
     crate::mech::directional_axis(level, e)
 }
 
+/// Ось валов, которые уже смотрят в клетку `pos`; None — их нет или оси разные
+/// (`RotatedPillarKineticBlock.getPreferredAxis`).
+pub fn preferred_axis(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> Option<Axis> {
+    let pos = IVec3::from_array(pos);
+    let mut found = None;
+    for (i, axis) in [Axis::X, Axis::Y, Axis::Z].into_iter().enumerate() {
+        for d in [net::unit(i), -net::unit(i)] {
+            let node = level.block_state((pos + d).to_array()).and_then(|b| level.state_string(b)).and_then(|s| net::parse(&s));
+            if node.is_some_and(|n| net::port(&n, -d)) {
+                if found.is_some_and(|f| f != axis) {
+                    return None;
+                }
+                found = Some(axis);
+            }
+        }
+    }
+    found
+}
+
 /// Вал насквозь поперёк лица: ось по `facing` и `axis_along_first`.
 pub fn cross_axis(state: &State<'_>) -> Axis {
     let facing = state.facing().unwrap_or(Direction::North);
@@ -402,6 +430,7 @@ static BLOCKS: Table<u16> = Table::new();
 pub struct Addon {
     def: u16,
     ends: [u32; 2],
+    far: u32,
     pub(crate) cog: Cog,
     rpm: u32,
     impact: u32,
@@ -414,6 +443,11 @@ impl Addon {
         let a = net::unit(axis);
         let i = if d == a { 0 } else if d == -a { 1 } else { return None };
         Some(f32::from_bits(self.ends[i]) as f64).filter(|r| *r != 0.0)
+    }
+
+    /// Скорость дальней от источника половины относительно ближней.
+    pub(crate) fn far(&self) -> f64 {
+        f32::from_bits(self.far) as f64
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -450,6 +484,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
     let kind = Kind::Addon(Addon {
         def: index,
         ends: shape.ends.map(f32::to_bits),
+        far: shape.far.to_bits(),
         cog: def.cog,
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
         impact: (def.impact as f32).to_bits(),
@@ -494,7 +529,7 @@ impl BlockEntityPart for Joined {
     fn block_entity_submit(&self, host: &dyn mod_api::ClientHost, e: &mut mod_api::BlockEntitySubmitEvent<'_>) {
         if let Some(s) = host.block_state_string(e.state) {
             crate::createui::submit_box(&mut *e.draw, IVec3::from_array(e.pos));
-            render(&mut *e.draw, &s, e.pos);
+            draw_parts(Some(host), &mut *e.draw, &s, e.pos);
         }
     }
 }
@@ -514,6 +549,19 @@ pub fn join(host: &dyn ServerHost, pos: [i32; 3]) {
 
 /// Нарисовать концы валов и детали блока (координаты — от угла его клетки).
 pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: [i32; 3]) {
+    draw_parts(None, draw, state, pos);
+}
+
+/// Скорость конца разделённого вала: как у соседа, а без него — по множителю.
+fn half_speed(host: Option<&dyn mod_api::ClientHost>, cell: IVec3, node: &Node, d: IVec3, otherwise: f32) -> f32 {
+    let next = host.and_then(|h| crate::create::client_state(h, cell + d)).and_then(|s| net::parse(&s));
+    match next.and_then(|n| net::link(cell, node, cell + d, &n)).filter(|r| *r != 0.0) {
+        Some(r) => net::world_speed(cell + d) / r as f32,
+        None => otherwise,
+    }
+}
+
+fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: [i32; 3]) {
     let Some(node) = parse(state) else { return };
     let Kind::Addon(a) = node.kind else { return };
     let Some(def) = a.def() else { return };
@@ -526,7 +574,9 @@ pub fn render(draw: &mut dyn mod_api::BlockEntityDrawContext, state: &str, pos: 
     if def.shaft_ends {
         for sign in [1, -1] {
             let Some(ratio) = a.end(node.axis, axis * sign) else { continue };
-            crate::create::turn(draw, turn, [0.5; 3], speed * ratio as f32 * 0.3, net::phase(Kind::Shaft, node.axis, cell));
+            let own = speed * ratio as f32;
+            let rpm = if a.far() == 1.0 { own } else { half_speed(host, cell, &node, axis * sign, own * a.far() as f32) };
+            crate::create::turn(draw, turn, [0.5; 3], rpm * 0.3, net::phase(Kind::Shaft, node.axis, cell));
             crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(node.axis, sign)), None);
         }
     }
@@ -605,6 +655,24 @@ mod tests {
         assert_eq!(line("east", -1, 1, false), Some(64.0));
         assert_eq!(line("west", 1, -1, false).map(f64::abs), Some(16.0));
         assert_eq!(line("east", -1, 1, true), None);
+    }
+
+    #[test]
+    fn split_shaft_follows_its_source_from_either_side() {
+        KineticBlock::new("apitest:split").shape(|s| Shape::split(Axis::X, s.number("far").unwrap_or(0) as f32 - 1.0)).define();
+        let line = |facing: &str, motor: i32, far: i32| {
+            let (motor_state, middle) = (format!("create:creative_motor[facing={facing},rpm=p32]"), format!("apitest:split[far={far}]"));
+            let n = nodes(&[(IVec3::X * motor, &motor_state), (IVec3::ZERO, &middle), (IVec3::X * -motor, "create:shaft[axis=x]")]);
+            let v = net::solve(&n);
+            (v[&IVec3::ZERO], v.get(&(IVec3::X * -motor)).copied())
+        };
+        for (facing, motor) in [("east", -1), ("west", 1)] {
+            let (own, same) = line(facing, motor, 2);
+            assert_eq!(own.abs(), 32.0);
+            assert_eq!(same, Some(own));
+            assert_eq!(line(facing, motor, 0), (own, Some(-own)));
+            assert_eq!(line(facing, motor, 1), (own, None));
+        }
     }
 
     #[test]

@@ -207,7 +207,7 @@ impl Aim {
 #[derive(Clone, Copy, Debug)]
 struct ValueBox {
     /// Число блока аддона (`api::values::Amount`); само значение — в `rpm`.
-    amount: Option<&'static crate::api::values::Amount>,
+    amount: Option<&'static crate::api::values::Number>,
     body: u64,
     pos: IVec3,
     /// Нормаль грани с окошком.
@@ -237,7 +237,7 @@ struct ValueBox {
 
 #[derive(Clone, Copy, Debug)]
 struct Board {
-    amount: Option<&'static crate::api::values::Amount>,
+    amount: Option<&'static crate::api::values::Number>,
     /// Грань окошка.
     face: IVec3,
     body: u64,
@@ -847,7 +847,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             LOOSE.set(false);
             v
         });
-        on_block = any.as_ref().and_then(|v| shown(&a.state, v, value_box.is_some()));
+        on_block = any.as_ref().and_then(|v| shown(&*host, &a.state, v, value_box.is_some()));
         count = any.as_ref().and_then(count_shown);
         // Дальше (рамка, доска, сообщения) окошко живёт в сетке тела.
         value_box = value_box.map(|v| v.of(a));
@@ -922,7 +922,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
     match hold_end {
         Some((v, true)) => open_board(host, v),
         Some((v, false)) if v.gauge.is_some() => gauge_short(&*host, &v),
-        Some((v, false)) if v.diode || v.handle || v.filter.is_some() => with(|u| u.outbox.push(short_msg(&v))),
+        Some((v, false)) if v.diode || v.handle || v.filter.is_some() || v.time().is_some_and(|t| t.click.is_some()) => with(|u| u.outbox.push(short_msg(&v))),
         _ => {}
     }
 }
@@ -986,11 +986,17 @@ fn strength_box_at(a: &Aim) -> Option<ValueBox> {
 }
 
 /// Окошко числа блока аддона (`scale` 0.45, ловится ближе половины).
-fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::values::Amount) -> Option<ValueBox> {
+fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::values::Number) -> Option<ValueBox> {
     let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
-    let (face, center) = (set.slot)(&crate::api::State::new(&a.state), a.face, local.to_array())?;
+    let (face, center, reach) = match &set.time {
+        Some(t) => ([0, 1, 0], t.center, 0.25),
+        None => {
+            let (face, center) = (set.slot)(&crate::api::State::new(&a.state), a.face, local.to_array())?;
+            (face, center, 0.225)
+        }
+    };
     let center = DVec3::from_array(center);
-    if !near(local.distance(center), 0.225) {
+    if !near(local.distance(center), reach) {
         return None;
     }
     let level = host.local_player()?.entity().level(host)?;
@@ -1176,8 +1182,19 @@ fn title_key(state: &str, v: &ValueBox) -> &'static str {
     }
 }
 
+impl ValueBox {
+    fn time(&self) -> Option<&'static crate::api::values::Time> {
+        self.amount?.time.as_ref()
+    }
+}
+
+/// Слово вместо нулевого промежутка.
+fn zero_word(host: &dyn ClientHost, t: &crate::api::values::Time, state: &str) -> String {
+    t.zero.map(|f| tr(host, f(&crate::api::State::new(state)))).unwrap_or_default()
+}
+
 /// Что рисовать в окошке `v` на блоке `state` (`ScrollValueRenderer.addBox`).
-fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
+fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
     if v.body != 0 || v.filter.is_some() {
         return None;
     }
@@ -1185,6 +1202,9 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
     let content = match v.mode {
         Some((set, cur)) if set.icons.is_empty() => Content::Text((cur + 1).to_string()),
         Some((set, cur)) => Content::Icon(*set.icons.get(cur)?),
+        None if let Some((set, t)) = v.amount.zip(v.time()) => {
+            Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
+        }
         None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
@@ -1195,7 +1215,7 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
     let default = crate::valueboard::default_up(v.face);
     // Повороты (`ValueBoxTransform.rotate`).
     let up = if v.face.y != 0 {
-        if v.diode || v.strength {
+        if v.diode || v.strength || v.time().is_some() {
             facing().map(|f| -f)
         } else if v.batch || block == crate::roller::ID {
             facing()
@@ -1211,7 +1231,7 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
         None
     };
     let up = up.filter(|u| u.dot(v.face) == 0).unwrap_or(default);
-    let color = (v.diode || block == crate::tunnel::BRASS).then_some(0x592424);
+    let color = (v.diode || v.time().is_some() || block == crate::tunnel::BRASS).then_some(0x592424);
     Some(Shown { pos: v.pos, face: v.face, center: DVec3::from_array(v.center) - v.pos.as_dvec3(), up, content, hit, color })
 }
 
@@ -1466,7 +1486,7 @@ impl Board {
     /// Наибольший столбец и шаг отметок (`createBoard`).
     fn range(&self) -> (i32, i32) {
         if let Some(a) = self.amount {
-            return (a.max / a.step, 10);
+            return if a.time.is_some() { (DIODE_MAX, 10) } else { (a.max / a.step, 10) };
         }
         match (self.opts, self.filter) {
             (Some(set), _) => (set.values.len() as i32 - 1, 1),
@@ -1522,6 +1542,12 @@ impl Board {
 
     /// Подпись выбранного (`ValueSettingsFormatter`).
     fn label(&self, host: &dyn ClientHost, (row, c): (i32, i32)) -> String {
+        if let Some((a, t)) = self.amount.and_then(|a| Some((a, a.time.as_ref()?))) {
+            return a.chosen(t, (row, c)).unwrap_or_else(|| {
+                let state = kinetics::client_state(host, self.body, self.pos).unwrap_or_default();
+                zero_word(host, t, &state)
+            });
+        }
         if let Some(a) = self.amount {
             return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
         }
@@ -1549,7 +1575,8 @@ impl Board {
 
     fn spec(&self, host: &dyn ClientHost) -> Spec {
         let (max, step) = self.range();
-        let rows: Vec<(String, bool)> = if let Some(a) = self.amount {
+        let time = self.diode || self.amount.is_some_and(|a| a.time.is_some());
+        let rows: Vec<(String, bool)> = if let Some(a) = self.amount.filter(|_| !time) {
             a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), false)).collect()
         } else if let Some(set) = self.opts {
             let row = match set.title {
@@ -1566,7 +1593,7 @@ impl Board {
                 _ => &["logistics.filter.up_to", "logistics.filter.exactly"],
             };
             keys.iter().map(|k| (tr(host, k), false)).collect()
-        } else if self.diode {
+        } else if time {
             ["ticks", "seconds", "minutes"].iter().map(|k| (tr(host, &format!("generic.unit.{k}")), false)).collect()
         } else if self.batch {
             // `ScrollValueBehaviour.createBoard`: непереведённое слово, как в Create.
@@ -2007,10 +2034,10 @@ mod tests {
         check(board(|_| ()), &[-256, -1, 1, 256]);
         check(board(|b| b.handle = true), &[-180, 45, 180]);
         check(board(|b| b.batch = true), &[0, 64, 99]);
-        let amount: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: 500, step: 5, default: 500, clipboard: "", slot: |_, _, _| None }));
+        let amount: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: 500, step: 5, default: 500, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(amount)), &[5, 10, 250, 500]);
         assert_eq!(board(|b| b.amount = Some(amount)).value_of((0, 0)), 5);
-        let signed: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: 50, step: 1, default: -10, clipboard: "", slot: |_, _, _| None }));
+        let signed: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: 50, step: 1, default: -10, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(signed)), &[-50, -10, -1, 1, 10, 50]);
         check(board(|b| b.strength = true), &[5, 180]);
         check(board(|b| b.diode = true), &[2, 160, 260]);

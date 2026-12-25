@@ -1,6 +1,6 @@
 id = "physblock"
 name = "physblock"
-version = "0.1.0"
+version = "0.1.1"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
 license = "MIT"

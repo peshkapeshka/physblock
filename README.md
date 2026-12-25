@@ -8,7 +8,7 @@
 
 ![Поезд](docs/images/train.png)
 
-> Неофициальный порт. Авторы Create, Create Aeronautics, Sable и Horizon к нему отношения не имеют:
+> Неофициальный порт. Авторы Create, Create Aeronautics и Horizon к нему отношения не имеют:
 > об ошибках порта пишите сюда, а не им.
 
 ## Что внутри
@@ -170,8 +170,7 @@ tools/addon.sh pack . physblock.hmod
 * **[Create](https://github.com/Creators-of-Create/Create)** (simibubi и авторы Create) и
   **[Ponder/Catnip](https://github.com/Creators-of-Create/Ponder)** — код MIT.
 * **[Create Simulated, Aeronautics](https://github.com/Creators-of-Aeronautics/Simulated-Project)** и Offroad — код MIT.
-* **[Sable](https://github.com/ryanhcode/sable)** — автор **RyanHCode**; физика тел и верёвок перенесена из его ранней версии
-  (MIT с требованием указать автора).
+* Часть физики — из [Sable](https://github.com/ryanhcode/sable) (RyanHCode).
 * **[Rapier](https://rapier.rs)** — физический решатель, Apache-2.0.
 
 Что именно и куда перенесено — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

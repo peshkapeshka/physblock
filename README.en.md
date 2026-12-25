@@ -8,7 +8,7 @@ leave the world and become a rigid body with mass, friction and buoyancy.
 
 ![Train](docs/images/train.png)
 
-> An unofficial port. The authors of Create, Create Aeronautics, Sable and Horizon are not involved:
+> An unofficial port. The authors of Create, Create Aeronautics and Horizon are not involved:
 > report problems with the port here, not to them.
 
 ## What's inside
@@ -51,8 +51,8 @@ An addon is a native Horizon mod that depends on physblock. Start from the examp
 
 ## Credits and licences
 
-physblock's code is [MIT](LICENSE). It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad (MIT)
-and from **[Sable](https://github.com/ryanhcode/sable)** by **RyanHCode** (MIT with an attribution requirement); physics run on
+physblock's code is [MIT](LICENSE). It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad (MIT).
+Some of the physics come from [Sable](https://github.com/ryanhcode/sable) (RyanHCode); they run on
 [Rapier](https://rapier.rs) (Apache-2.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 **The assets of Create and its addons belong to their authors (All Rights Reserved)** and are not included.

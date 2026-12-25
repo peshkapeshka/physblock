@@ -72,14 +72,22 @@ pub type Slot = fn(&super::State<'_>, [i32; 3], [f64; 3]) -> Option<([i32; 3], [
 pub struct Amount {
     /// Ключ `Tag::Int` в данных блока; клиент должен получать его в `block_entity_update_tag`.
     pub key: &'static str,
+    /// Свой ключ у разных граней, если чисел у блока несколько; грань — та, что ответил `slot`.
+    pub side_key: Option<fn(&super::State<'_>, [i32; 3]) -> &'static str>,
     /// Ключи перевода: подпись, название ряда и вид числа («%s м³»).
     pub title: &'static str,
     pub row: &'static str,
+    /// Ещё ряд сверху: выбранное в нём хранится с минусом.
+    pub above: Option<&'static str>,
     pub format: &'static str,
     pub min: i32,
     pub max: i32,
     /// Одно деление доски; отметки — через десять.
     pub step: i32,
+    /// Значение, пока игрок ничего не выбрал.
+    pub default: i32,
+    /// Имя настройки в буфере обмена (`getClipboardKey`), обычно `"Settings"`.
+    pub clipboard: &'static str,
     pub slot: Slot,
 }
 
@@ -89,7 +97,21 @@ impl Amount {
     }
 
     pub(crate) fn clamp(&self, v: i32) -> i32 {
-        v.clamp(self.min, self.max)
+        if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.max) } else { v.clamp(self.min, self.max) }
+    }
+
+    pub(crate) fn key_at(&self, state: &str, face: [i32; 3]) -> &'static str {
+        self.side_key.map_or(self.key, |f| f(&super::State::new(state), face))
+    }
+
+    /// Ряд и столбец доски для значения и обратно.
+    pub(crate) fn cell(&self, v: i32) -> (i32, i32) {
+        (i32::from(self.above.is_some() && v >= 0), v.abs() / self.step)
+    }
+
+    pub(crate) fn value(&self, (row, column): (i32, i32)) -> i32 {
+        let v = (column * self.step).clamp(self.min, self.max);
+        if self.above.is_some() && row == 0 { -v } else { v }
     }
 }
 
@@ -97,10 +119,10 @@ pub(crate) fn amount(block: &str) -> Option<&'static Amount> {
     AMOUNTS.get(block)
 }
 
-pub(crate) fn stored(data: &mod_api::Compound, a: &Amount) -> i32 {
-    match data.get(&a.key.into()) {
+pub(crate) fn stored(data: &mod_api::Compound, a: &Amount, key: &str) -> i32 {
+    match data.get(&key.into()) {
         Some(mod_api::Tag::Int(v)) => a.clamp(*v),
-        _ => a.max,
+        _ => a.default,
     }
 }
 

@@ -25,6 +25,10 @@ pub(crate) enum What {
     Value,
     /// `LinkBehaviour`.
     Link,
+    /// Число блока аддона (`api::values::Amount`).
+    Amount(&'static str),
+    /// Данные блока аддона (`api::clipboard`).
+    Addon(&'static str),
 }
 
 impl What {
@@ -39,6 +43,8 @@ impl What {
             What::Mode(k) => k,
             What::Value => "Settings",
             What::Link => "Frequencies",
+            What::Amount(name) => name,
+            What::Addon(name) => name,
         }
     }
 }
@@ -76,8 +82,27 @@ pub(crate) fn of(state: &str) -> Option<&'static [What]> {
         _ if crate::contraption::is_chassis(block) => &[Chassis],
         _ if crate::redstone::is_brass(block) => &[Timings, Inverted],
         _ if crate::transport::is_brass(block) || crate::shop::cloth(block) => &[Filter],
-        _ => return None,
+        _ => return addon(block),
     })
+}
+
+/// Настройки блока аддона; список на имя собирается один раз.
+fn addon(block: &str) -> Option<&'static [What]> {
+    static SETS: std::sync::Mutex<Vec<&'static [What]>> = std::sync::Mutex::new(Vec::new());
+    if crate::api::values::set(block).is_some() {
+        return Some(&[What::Mode("Settings")]);
+    }
+    let what = match crate::api::clipboard::name(block) {
+        Some(name) => What::Addon(name),
+        None => What::Amount(crate::api::values::amount(block)?.clipboard),
+    };
+    let mut sets = SETS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(set) = sets.iter().find(|s| s[0] == what) {
+        return Some(set);
+    }
+    let set: &'static [What] = Box::leak(Box::new([what]));
+    sets.push(set);
+    Some(set)
 }
 
 /// `readFromClipboard(..., simulate = true)`: подойдёт ли скопированное.
@@ -88,6 +113,7 @@ pub(crate) fn fits(what: What, tag: Option<&Tag>) -> bool {
         What::Filter => has("Filter"),
         What::Inverted => has("Inverted"),
         What::Link => has("First") && has("Last"),
+        What::Addon(_) => true,
         _ => has("Value") && has("Row"),
     }
 }
@@ -198,6 +224,18 @@ pub(crate) fn copy(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3, stat
                 crate::wheel::MOUNT => crate::wheel::strength_of(dim, pos).map(|v| (0, v)),
                 _ => crate::valve::angle_of(dim, pos).map(signed_row),
             },
+            What::Amount(_) => (|| {
+                let set = crate::api::values::amount(kinetics::block_of(state))?;
+                let v = crate::api::values::stored(&host.block_entity(level, pos.to_array())?.data(host)?, set, set.key_at(state, side.to_array()));
+                Some((i32::from(set.above.is_some() && v >= 0), v.abs()))
+            })(),
+            What::Addon(name) => {
+                let be = host.block_entity(level, pos.to_array());
+                if let Some(t) = be.and_then(|be| crate::api::clipboard::copy(host, kinetics::block_of(state), be)) {
+                    out.insert(name.into(), t);
+                }
+                continue;
+            }
             What::Link => {
                 if let Some(t) = crate::redlink::clipboard_copy(host, level, pos.to_array()) {
                     out.insert(w.key().into(), t);
@@ -229,6 +267,15 @@ pub(crate) fn paste(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRe
             create::apply_value(host, &dim, level, player, pos, plot::seen_center(pos), kind, value);
         };
         match (w, pair) {
+            (What::Addon(_), _) => {
+                let Some(be) = host.block_entity(level, pos.to_array()) else { continue };
+                any |= crate::api::clipboard::paste(host, kinetics::block_of(&state), be, tag);
+            }
+            (What::Amount(_), Some((row, v))) => {
+                let signed = crate::api::values::amount(kinetics::block_of(&state)).is_some_and(|a| a.above.is_some() && row == 0);
+                create::apply_amount(host, &dim, level, player, pos, plot::seen_center(pos), side, if signed { -v } else { v });
+                any = true;
+            }
             (What::Link, _) => any |= crate::redlink::clipboard_paste(host, level, pos.to_array(), tag),
             (What::Inverted, _) => {
                 let Some(v) = int(tag, "Inverted") else { continue };

@@ -132,6 +132,11 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
     }
 }
 
+/// Давление воздуха на высоте `y` в мире с потолком `top` (`min_y + height`), и для клиента.
+pub fn air_pressure(y: f64, top: f64) -> f64 {
+    crate::air_pressure(y, top)
+}
+
 /// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.
 pub fn shown(point: [f64; 3]) -> [f64; 3] {
     crate::client::shown_point(point, [0.0; 3]).map_or(point, |(p, _)| p)

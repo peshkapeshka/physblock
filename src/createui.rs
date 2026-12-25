@@ -238,6 +238,8 @@ struct ValueBox {
 #[derive(Clone, Copy, Debug)]
 struct Board {
     amount: Option<&'static crate::api::values::Amount>,
+    /// Грань окошка.
+    face: IVec3,
     body: u64,
     pos: IVec3,
     /// Скорость, с которой открыли.
@@ -437,6 +439,10 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
                 m.value = b.value;
                 // Ctrl при отпускании — вся группа шасси (`BulkScrollValueBehaviour`).
                 m.a = (ctrl && m.kind == UI_MODE) as i32;
+                if m.kind == UI_AMOUNT {
+                    // У граней бывают свои числа.
+                    [m.a, m.b, m.c] = b.face.to_array();
+                }
                 u.outbox.push(m);
                 true
             }
@@ -982,7 +988,7 @@ fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::value
         return None;
     }
     let level = host.local_player()?.entity().level(host)?;
-    let value = crate::api::values::stored(&host.block_entity(level, a.real_pos()?.to_array())?.data(host)?, set);
+    let value = crate::api::values::stored(&host.block_entity(level, a.real_pos()?.to_array())?.data(host)?, set, set.key_at(&a.state, face));
     Some(ValueBox { amount: Some(set), title: set.title, gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(face), center: (a.pos.as_dvec3() + center).to_array(), rpm: value, mode: None, batch: false, strength: false, diode: false, handle: false, filter: None })
 }
 
@@ -1085,7 +1091,7 @@ fn open_board(host: &mut dyn ClientHost, v: ValueBox) {
     let (strength, diode) = (v.strength, v.diode);
     let filter = v.filter.map(|(max, _, _)| max);
     let gauge = v.gauge;
-    with(|u| u.board = Some(Board { amount: v.amount, body: v.body, pos: v.pos, start, value: start, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: v.title, apply: false, opts, batch: v.batch, strength, diode, handle: v.handle, filter, gauge }));
+    with(|u| u.board = Some(Board { amount: v.amount, face: v.face, body: v.body, pos: v.pos, start, value: start, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: v.title, apply: false, opts, batch: v.batch, strength, diode, handle: v.handle, filter, gauge }));
 }
 
 thread_local! {
@@ -1173,7 +1179,7 @@ fn shown(state: &str, v: &ValueBox, hit: bool) -> Option<Shown> {
     let content = match v.mode {
         Some((set, cur)) if set.icons.is_empty() => Content::Text((cur + 1).to_string()),
         Some((set, cur)) => Content::Icon(*set.icons.get(cur)?),
-        None if v.amount.is_some() => Content::Text(v.rpm.to_string()),
+        None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1471,7 +1477,7 @@ impl Board {
     /// Ряд и столбец значения (`getValueSettings`).
     fn cell_of(&self, v: i32) -> (i32, i32) {
         if let Some(a) = self.amount {
-            return (0, v / a.step);
+            return a.cell(v);
         }
         if self.opts.is_some() || self.batch || self.strength {
             (0, v)
@@ -1487,7 +1493,7 @@ impl Board {
     /// Значение ряда и столбца (`setValueSettings`).
     fn value_of(&self, (row, c): (i32, i32)) -> i32 {
         if let Some(a) = self.amount {
-            return a.clamp(c * a.step);
+            return a.value((row, c));
         }
         if self.opts.is_some() || self.batch {
             c
@@ -1511,7 +1517,7 @@ impl Board {
     /// Подпись выбранного (`ValueSettingsFormatter`).
     fn label(&self, host: &dyn ClientHost, (row, c): (i32, i32)) -> String {
         if let Some(a) = self.amount {
-            return tr(host, a.format).replace("%s", &a.clamp(c * a.step).to_string());
+            return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
         }
         if let Some(set) = self.opts {
             return if set.icons.is_empty() { (c + 1).to_string() } else { set.values.get(c as usize).map(|v| tr(host, v.1)).unwrap_or_default() };
@@ -1538,7 +1544,7 @@ impl Board {
     fn spec(&self, host: &dyn ClientHost) -> Spec {
         let (max, step) = self.range();
         let rows: Vec<(String, bool)> = if let Some(a) = self.amount {
-            vec![(tr(host, a.row), false)]
+            a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), false)).collect()
         } else if let Some(set) = self.opts {
             let row = match set.title {
                 _ if !set.icons.is_empty() => String::new(),
@@ -1978,7 +1984,7 @@ mod tests {
     use super::*;
 
     fn board(f: impl FnOnce(&mut Board)) -> Board {
-        let mut b = Board { amount: None, body: 0, pos: IVec3::ZERO, start: 0, value: 0, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: "", apply: false, opts: None, batch: false, strength: false, diode: false, handle: false, filter: None, gauge: None };
+        let mut b = Board { amount: None, face: IVec3::ZERO, body: 0, pos: IVec3::ZERO, start: 0, value: 0, layout: None, shift: [0.0; 2], cell: (0, 0), opened: None, sound: None, title: "", apply: false, opts: None, batch: false, strength: false, diode: false, handle: false, filter: None, gauge: None };
         f(&mut b);
         b
     }
@@ -1995,9 +2001,11 @@ mod tests {
         check(board(|_| ()), &[-256, -1, 1, 256]);
         check(board(|b| b.handle = true), &[-180, 45, 180]);
         check(board(|b| b.batch = true), &[0, 64, 99]);
-        let amount: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", title: "", row: "", format: "", min: 5, max: 500, step: 5, slot: |_, _, _| None }));
+        let amount: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: 500, step: 5, default: 500, clipboard: "", slot: |_, _, _| None }));
         check(board(|b| b.amount = Some(amount)), &[5, 10, 250, 500]);
         assert_eq!(board(|b| b.amount = Some(amount)).value_of((0, 0)), 5);
+        let signed: &'static crate::api::values::Amount = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: 50, step: 1, default: -10, clipboard: "", slot: |_, _, _| None }));
+        check(board(|b| b.amount = Some(signed)), &[-50, -10, -1, 1, 10, 50]);
         check(board(|b| b.strength = true), &[5, 180]);
         check(board(|b| b.diode = true), &[2, 160, 260]);
         check(board(|b| b.filter = Some(64)), &[1, 64, 101, 164]);

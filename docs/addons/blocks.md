@@ -91,15 +91,19 @@ values::Modes::icons("mode", "mymod.mode")
 ```rust
 values::Amount {
     key: "Amount",                      // Tag::Int; клиенту — через block_entity_update_tag
+    side_key: None,                     // Some(|state, face| "Other") — у граней свои числа
     title: "mymod.amount", row: "mymod.amount.row", format: "mymod.amount.format",   // «%s м³»
+    above: None,                        // Some(ключ) — ещё ряд сверху, его значения с минусом
     min: 5, max: 500, step: 5,          // деление доски; отметка — через десять
+    default: 500,                       // пока игрок ничего не выбрал
+    clipboard: "Settings",              // имя настройки в буфере обмена
     slot: |_state, face, _aim| (face[1] == 0).then(|| (face, [0.5 + face[0] as f64 * 0.5, 0.5, 0.5 + face[2] as f64 * 0.5])),
 }
 .register("mymod:burner");
 ```
 
 `slot` говорит, на какой грани окошко и где его середина. Пока игрок ничего не выбрал, ключа в данных нет — считайте
-значение равным `max`. Рисует окошко тот же `values::render`.
+значение равным `default`. Рисует окошко тот же `values::render`.
 
 ## Корпус на вал — `api::encasing`
 
@@ -142,7 +146,22 @@ display::source("mymod:sifter", "mymod.display.sifted", |host, level, pos| {
 });
 ```
 
-Второй аргумент — ключ названия источника в окне передатчика. Строка обновляется раз в 100 тиков.
+Второй аргумент — ключ названия источника в окне передатчика. Строка обновляется раз в 100 тиков. `display::number`
+делает то же для чисел: на табло они стоят на цифровых пластинках. Если показаний несколько, их выбирают в окне:
+
+```rust
+display::choice("mymod:gauge", "mymod.display.gauge", "GaugeSelection", &["mymod.display.heat", "mymod.display.mass"],
+    |host, level, pos, chosen| read(host, level, pos, chosen));
+```
+
+## Буфер обмена — `api::clipboard`
+
+```rust
+clipboard::settings("mymod:gauge", "Gauge", &["high", "low"]);
+```
+
+ПКМ буфером копирует эти ключи из данных блок-сущности, ЛКМ вставляет их в блок с тем же именем настройки. Числа и режимы
+`api::values` копируются без этого.
 
 ## Клик предметом
 

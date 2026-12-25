@@ -18,6 +18,7 @@ pub mod armor;
 pub mod bearings;
 pub mod bodies;
 pub mod clicks;
+pub mod clipboard;
 pub mod contraptions;
 pub mod display;
 pub mod draw;

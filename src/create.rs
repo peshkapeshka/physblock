@@ -1983,6 +1983,27 @@ fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: 
     plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
 }
 
+/// Число блока аддона с окошка на грани `face` (`api::values::Amount`).
+pub(crate) fn apply_amount(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef, pos: IVec3, center: DVec3, face: IVec3, value: i32) {
+    let Some(s) = level.block_state(&*host, pos.to_array()).and_then(|b| host.block_state_string(b)) else { return };
+    let Some(set) = crate::api::values::amount(kinetics::block_of(&s)) else { return };
+    if p.may_build(&*host) != Some(true) || p.is_spectator(&*host) != Some(false) {
+        return;
+    }
+    let Some(be) = host.block_entity(level, pos.to_array()) else { return };
+    let Some(data) = be.data(&*host) else { return };
+    let key = set.key_at(&s, face.to_array());
+    let new = set.clamp(value);
+    if new == crate::api::values::stored(&data, set, key) && data.get(&key.into()).is_some() {
+        return;
+    }
+    let mut change = mod_api::Compound::new();
+    change.insert(key.into(), mod_api::Tag::Int(new));
+    if be.merge_data(host, change).unwrap_or(false) {
+        feedback(host, dim, center);
+    }
+}
+
 /// Значение окошка `kind` блока `pos` (`ValueSettingsBehaviour.setValueSettings`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn apply_value(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef, pos: IVec3, center: DVec3, kind: u8, value: i32) {
@@ -2023,24 +2044,6 @@ pub(crate) fn apply_value(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
                 if crate::ejector::set_batch(host, dim, pos, value) {
                     feedback(host, dim, center);
                 }
-            }
-        }
-        createui::UI_AMOUNT => {
-            let Some(s) = level.block_state(&*host, pos.to_array()).and_then(|b| host.block_state_string(b)) else { return };
-            let Some(set) = crate::api::values::amount(kinetics::block_of(&s)) else { return };
-            if p.may_build(&*host) != Some(true) || p.is_spectator(&*host) != Some(false) {
-                return;
-            }
-            let Some(be) = host.block_entity(level, pos.to_array()) else { return };
-            let Some(data) = be.data(&*host) else { return };
-            let new = set.clamp(value);
-            if new == crate::api::values::stored(&data, set) && data.get(&set.key.into()).is_some() {
-                return;
-            }
-            let mut change = mod_api::Compound::new();
-            change.insert(set.key.into(), mod_api::Tag::Int(new));
-            if be.merge_data(host, change).unwrap_or(false) {
-                feedback(host, dim, center);
             }
         }
         createui::UI_DIODE => crate::redstone::set_interval(host, level, dim, pos, value / 100, value % 100),
@@ -2139,8 +2142,9 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
         match m.kind {
             createui::UI_PLACE => ui_place(host, &dim, level, p, &m, pos, center),
             crate::railway::station::EDIT => crate::railway::station::edit(host,level,p,pos,&m),
+            createui::UI_AMOUNT => apply_amount(host, &dim, level, p, pos, center, IVec3::new(m.a, m.b, m.c), m.value),
             createui::UI_TRACK_EXTEND => crate::railway::set_extended(host,p,m.value==1),
-            createui::UI_RPM | createui::UI_BATCH | createui::UI_DIODE | createui::UI_STRENGTH | createui::UI_AMOUNT | createui::UI_MODE => {
+            createui::UI_RPM | createui::UI_BATCH | createui::UI_DIODE | createui::UI_STRENGTH | createui::UI_MODE => {
                 if m.kind == createui::UI_MODE && m.a == 1 && crate::contraption::is_chassis(kinetics::block_of(&crate::transport::state_at(&*host, level, pos))) {
                     if crate::chassisrange::apply_group(host, &dim, level, pos, m.value) {
                         feedback(host, &dim, center);

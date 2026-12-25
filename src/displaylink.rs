@@ -355,6 +355,9 @@ impl Src {
 
     /// `NumericSingleLineDisplaySource`.
     fn numeric(self) -> bool {
+        if let Src::Addon(block) = self {
+            return crate::api::display::of(block).is_some_and(|s| s.numeric);
+        }
         matches!(
             self,
             Src::Redstone | Src::KineticSpeed | Src::KineticStress | Src::FillLevel | Src::CountItems | Src::Accumulate | Src::Throughput | Src::EnchantPower
@@ -450,6 +453,10 @@ impl Src {
                 WSpec::Number{x:0.,w:32.,key:"NameColumn",title:"display_source.station_summary.train_name_column",max:station_summary::NAME_MAX,step:12,suffix:"%"},
                 WSpec::Number{x:36.,w:22.,key:"PlatformColumn",title:"display_source.station_summary.platform_column",max:station_summary::PLATFORM_MAX,step:4,suffix:""},
             ],
+            (Src::Addon(block), false) => {
+                let choice = crate::api::display::of(block).and_then(|s| s.choice);
+                choice.map(|(key, opts)| select(0.0, 95.0, opts, None, key)).into_iter().collect()
+            }
             (Src::Boiler, _) => Vec::new(),
             _ => Vec::new(),
         }
@@ -735,7 +742,11 @@ fn source_name(host: &dyn ClientHost, s: Src) -> String {
 
 fn provide_line(ctx: &mut Ctx<'_>, src: Src, cols: i32) -> Option<String> {
     match src {
-        Src::Addon(block) => (crate::api::display::of(block)?.text)(ctx.host, ctx.level, ctx.source.to_array()),
+        Src::Addon(block) => {
+            let source = crate::api::display::of(block)?;
+            let chosen = source.choice.map_or(0, |(key, _)| int(ctx.cfg, key).max(0) as usize);
+            (source.text)(ctx.host, ctx.level, ctx.source.to_array(), chosen)
+        }
         Src::Redstone | Src::KineticStress | Src::FillLevel => {
             let raw = progress(ctx, src)?;
             if !src.progress_bar(ctx.cfg) {
@@ -2251,7 +2262,8 @@ fn sub_options(host: &dyn ClientHost, s: &mut Screen, cfg: &Compound) {
                 WSpec::Number {x,w,key,title,max,step,suffix} => s.widgets[line].push(
                     Widget::Number{key:key.into(),x,w,title:ctr(host,title),max,step,suffix,state:int(cfg,key).clamp(0,max-1)}),
                 WSpec::Select { x, w, opts, title, key } => {
-                    let options: Vec<String> = opts.iter().map(|k| ctr(host, k)).collect();
+                    // У аддона ключи полные.
+                    let options: Vec<String> = opts.iter().map(|k| if matches!(src, Src::Addon(_)) { tr(host, k) } else { ctr(host, k) }).collect();
                     let max = options.len() as i32;
                     s.widgets[line].push(Widget::Select { key: key.into(), x, w, options, title: title.map(|t| ctr(host, t)), state: int(cfg, key).clamp(0, (max - 1).max(0)) });
                 }

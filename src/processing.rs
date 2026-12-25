@@ -1366,6 +1366,7 @@ impl ResourceHandler<ItemResource> for BasinItems {
 pub(crate) fn bucket_fluid(host: &dyn Host, item: &str) -> Option<&'static str> {
     if item=="minecraft:milk_bucket" { return Some(crate::material_fluids::milk(host)); }
     ["minecraft:water", "minecraft:lava", crate::material_fluids::HONEY,crate::material_fluids::CHOCOLATE].into_iter().find(|f| host.fluid_bucket(f).is_some_and(|k| k.id(host) == item))
+        .or_else(|| crate::api::fluids::in_bucket(host, item))
 }
 
 /// Matches original BasinBlock.useItemOn and FluidHelper hand transfers.

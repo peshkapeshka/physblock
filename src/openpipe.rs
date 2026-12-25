@@ -22,8 +22,8 @@ pub(crate) fn accepts(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, flui
     if !material_fluids::is_placeable(fluid.id()) {
         return true;
     }
-    if let Some(fs) = level.fluid_state(&*host, p.to_array()).filter(|f| !f.is_empty()) {
-        let world = fs.fluid.id(&*host);
+    if let Some(fs) = material_fluids::at(&*host, level, p.to_array()) {
+        let world = fs.id;
         if !same(&*host, &world, fluid.id()) {
             if let Some(state) = spill(fluid.id(), &world, fs.source).and_then(|s| host.block_state_id(s)) {
                 let _ = level.set_block(host, p.to_array(), state, all());
@@ -39,11 +39,7 @@ pub(crate) fn accepts(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, flui
 
 /// Во что превращается клетка с жидкостью `world`, на которую льют `pipe`.
 fn spill(pipe: &str, world: &str, source: bool) -> Option<&'static str> {
-    let stone = |id: &str| match id {
-        HONEY | "create:flowing_honey" => Some("create:limestone"),
-        CHOCOLATE | "create:flowing_chocolate" => Some("create:scoria"),
-        _ => None,
-    };
+    let stone = material_fluids::lava_pair;
     let lava = matches!(world, "minecraft:lava" | "minecraft:flowing_lava");
     let water = matches!(world, "minecraft:water" | "minecraft:flowing_water");
     match pipe {

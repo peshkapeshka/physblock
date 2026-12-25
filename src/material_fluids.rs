@@ -23,7 +23,7 @@ pub(crate) fn bucket(host:&dyn Host, fluid:&str)->Option<mod_api::ItemKey> {
     host.fluid_bucket(fluid)
 }
 pub(crate) fn is_placeable(fluid:&str)->bool {
-    matches!(fluid,"minecraft:water"|"minecraft:lava"|HONEY|CHOCOLATE)
+    matches!(fluid,"minecraft:water"|"minecraft:lava"|HONEY|CHOCOLATE) || crate::api::fluids::placeable(fluid)
 }
 pub(crate) fn models(e:&mut mod_api::RegisterFluidModelsEvent<'_>) {
     for (fluid,name) in [(HONEY,"honey"),(CHOCOLATE,"chocolate")] {
@@ -40,7 +40,7 @@ pub(crate) fn sprite(id:&str)->Option<&'static str> {
         CHOCOLATE => Some("create:fluid/chocolate_still"),
         TEA => Some("create:fluid/tea_still"),
         "minecraft:milk"|MILK_FALLBACK => Some("create:fluid/milk_still"),
-        _ => None,
+        _ => crate::api::fluids::sprite(id),
     }
 }
 
@@ -82,28 +82,50 @@ pub(crate) fn draw_sprite(d:&mut dyn mod_api::BlockEntityDrawContext,tex:&str,co
     }}}
 }
 
+/// Жидкость в клетке.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Found { pub id: String, pub amount: u8, pub source: bool }
+
+/// Текущая ванильная жидкость по состоянию блока: `level` 1..7 — убывающая, от 8 — падающая.
+fn flowing(state:&str)->Option<Found> {
+    let id=kinetics::block_of(state);
+    let name=id.strip_prefix("minecraft:").filter(|n|matches!(*n,"water"|"lava"))?;
+    let level:u8=kinetics::prop(state,"level")?.parse().ok()?;
+    let source=level==0;
+    Some(Found { id: if source {id.to_owned()} else {format!("minecraft:flowing_{name}")}, amount: if level>=8 {8} else {8-level}, source })
+}
+
+/// `fluid_state`, который видит и текущие воду с лавой: для них Horizon не отдаёт ключ жидкости
+/// и отвечает None. Пустая клетка — тоже None.
+pub(crate) fn at(host:&dyn Host,level:LevelRef,p:[i32;3])->Option<Found> {
+    match level.fluid_state(host,p) {
+        Some(f) => (!f.is_empty()).then(||Found { id: f.fluid.id(host), amount: f.amount, source: f.source }),
+        None => flowing(&crate::transport::state_at(host,level,IVec3::from_array(p))),
+    }
+}
+
 pub(crate) fn fog(host:&dyn ClientHost,e:&mut mod_api::RenderFogEvent<'_>) {
     let Some(level)=host.local_player().and_then(|p|p.level(host)) else { return };
     let cell = e.camera.map(|x|x.floor() as i32);
     let Some(f)=level.fluid_state(host,cell) else { return };
     let id=f.fluid.id(host);
-    let (color,scale)=match id.as_str() {
-        HONEY|"create:flowing_honey" => ([234.0,174.0,47.0],1./(8.*cfg::HONEY.get())),
-        CHOCOLATE|"create:flowing_chocolate" => ([98.0,32.0,32.0],1./(32.*cfg::CHOCOLATE.get())),
-        _=>return,
+    let (color,far)=match id.as_str() {
+        HONEY|"create:flowing_honey" => ([234.0,174.0,47.0],96./(8.*cfg::HONEY.get())),
+        CHOCOLATE|"create:flowing_chocolate" => ([98.0,32.0,32.0],96./(32.*cfg::CHOCOLATE.get())),
+        other=>match crate::api::fluids::fog(other) { Some((c,far))=>(c.map(|x|x*255.),far), None=>return },
     };
     let Some(height)=level.fluid_height_for_camera(host,cell) else { return };
     if e.camera[1] >= f64::from(cell[1]) + f64::from(height) { return }
     for (out,c) in e.fog.color.iter_mut().take(3).zip(color) { *out=c/255.; }
     e.fog.environmental_start=-8.;
-    e.fog.environmental_end=96.*scale;
+    e.fog.environmental_end=far;
 }
 
-fn lava_pair(id:&str)->Option<&'static str> {
+pub(crate) fn lava_pair(id:&str)->Option<&'static str> {
     match id {
         HONEY|"create:flowing_honey"=>Some("create:limestone"),
         CHOCOLATE|"create:flowing_chocolate"=>Some("create:scoria"),
-        _=>None,
+        _=>crate::api::fluids::rock(id),
     }
 }
 const NEAR:[IVec3;5]=[IVec3::Y,IVec3::X,IVec3::NEG_X,IVec3::Z,IVec3::NEG_Z];
@@ -116,7 +138,7 @@ static REACTIONS:LazyLock<Mutex<Pending>>=LazyLock::new(Default::default);
 pub(crate) fn changed(dim:&str,p:IVec3,old:&str,new:&str) {
     if old==new { return }
     let id=kinetics::block_of(new);
-    if !matches!(id,"minecraft:lava"|HONEY|CHOCOLATE) { return }
+    if id=="minecraft:water" || !is_placeable(id) { return }
     let mut all=REACTIONS.lock().unwrap_or_else(|e|e.into_inner());
     let xs=all.entry(dim.into()).or_default();
     if xs.len()>65_536 { return }
@@ -130,12 +152,11 @@ pub(crate) fn unload(dim:Option<&str>) {
 pub(crate) fn react(h:&mut dyn ServerHost,l:LevelRef,dim:&str) {
     let positions=REACTIONS.lock().unwrap_or_else(|e|e.into_inner()).remove(dim).unwrap_or_default();
     for at in positions {
-        let Some(lava)=l.fluid_state(h,at) else { continue };
-        if !matches!(lava.fluid.id(h).as_str(),"minecraft:lava"|"minecraft:flowing_lava") {continue}
+        let Some(lava)=self::at(&*h,l,at) else { continue };
+        if !matches!(lava.id.as_str(),"minecraft:lava"|"minecraft:flowing_lava") {continue}
         let p=IVec3::from_array(at);
         let Some(rock)=NEAR.iter().find_map(|&off|{
-            let f=l.fluid_state(h,(p+off).to_array())?;
-            lava_pair(&f.fluid.id(h))
+            lava_pair(&self::at(&*h,l,(p+off).to_array())?.id)
         }) else { continue };
         let out=if lava.source {"minecraft:obsidian"}else{rock};
         let Some(block)=h.block_state_id(out) else { continue };
@@ -149,6 +170,14 @@ pub(crate) fn react(h:&mut dyn ServerHost,l:LevelRef,dim:&str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn flowing_vanilla_fluids_are_read_from_the_block() {
+        let f=|s|flowing(s).map(|f|(f.id,f.amount,f.source));
+        assert_eq!(f("minecraft:lava[level=2]"),Some(("minecraft:flowing_lava".to_owned(),6,false)));
+        assert_eq!(f("minecraft:water[level=8]"),Some(("minecraft:flowing_water".to_owned(),8,false)));
+        assert_eq!(f("minecraft:lava[level=0]"),Some(("minecraft:lava".to_owned(),8,true)));
+        assert_eq!((f("minecraft:stone"),f("minecraft:composter[level=2]")),(None,None));
+    }
     #[test]
     fn virtual_fluids_cannot_be_placed() {
         assert!(is_placeable(HONEY));

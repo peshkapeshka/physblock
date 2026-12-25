@@ -22,6 +22,7 @@ pub mod contraptions;
 pub mod display;
 pub mod draw;
 pub mod encasing;
+pub mod fluids;
 pub mod goggles;
 pub mod heat;
 pub mod kinetics;
@@ -187,6 +188,10 @@ impl<T: Send + Sync> Table<T> {
 
     pub(crate) fn get(&self, block: &str) -> Option<&'static T> {
         self.0.read().unwrap_or_else(|e| e.into_inner()).get(block).copied()
+    }
+
+    pub(crate) fn ids(&self) -> Vec<&'static str> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).keys().copied().collect()
     }
 
     pub(crate) fn is_empty(&self) -> bool {

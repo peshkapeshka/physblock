@@ -48,7 +48,7 @@ pub(crate) fn keep(host: &mut dyn ServerHost, level: LevelRef, at: IVec3, state:
     }
     {
         let h: &dyn Host = &*host;
-        let fluid = |d: IVec3| level.fluid_state(h, (at + d).to_array()).filter(|f| !f.is_empty()).map(|f| f.fluid.id(h)).unwrap_or_default();
+        let fluid = |d: IVec3| crate::material_fluids::at(h, level, (at + d).to_array()).map(|f| f.id).unwrap_or_default();
         let block = |d: IVec3| kinetics::block_of(&transport::state_at(h, level, at + d)).to_owned();
         let Some(out) = output(&fluid, &block) else { return false };
         // У базальта сравнивается и ось: лава даёт стоячий.

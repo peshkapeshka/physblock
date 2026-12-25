@@ -956,7 +956,8 @@ pub(crate) fn open_space(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
     matches!(
         b,
         "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava" | crate::material_fluids::HONEY | crate::material_fluids::CHOCOLATE | "minecraft:short_grass" | "minecraft:tall_grass" | "minecraft:fern" | "minecraft:large_fern" | "minecraft:dead_bush" | "minecraft:seagrass" | "minecraft:tall_seagrass" | "minecraft:snow"
-    ) || kinetics::prop(&s, "waterlogged").is_some()
+    ) || crate::api::fluids::placeable(b)
+        || kinetics::prop(&s, "waterlogged").is_some()
         || level.block_state(host, p.to_array()).and_then(|b| host.block_states().replaceable(b)) == Some(true)
 }
 

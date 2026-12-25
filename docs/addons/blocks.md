@@ -119,6 +119,20 @@ heat::source("mymod:heater", |s| if s.is("lit") { Heat::Kindled } else { Heat::N
 Пар: `heat::steam_consumer(id)` — блок на баке берёт пар наравне с двигателем, `heat::boiler_efficiency(host, level, бак)` —
 какая доля полной мощности ему достаётся (0…1), `heat::boiler_base` — общий для всех клеток котла угол.
 
+## Жидкости в мире — `api::fluids`
+
+Жидкость с `world` в `data/<мод>/horizon/fluid/` нужно назвать physblock, тогда она льётся из труб, видна в баках,
+туманит взгляд, превращает лаву в камень и крутит водяное колесо:
+
+```rust
+fluids::world("mymod:oil", Fluid::new("mymod:fluid/oil_still")
+    .fog(0x201008, || 3.0)
+    .rock("minecraft:tuff"));
+```
+
+`.backwards()` — колесо крутится в обратную сторону. Имя текущей жидкости `mymod:flowing_oil` подставляется само.
+Плавать в ней Horizon не умеет: движение существ аддон считает сам.
+
 ## Передатчик информации — `api::display`
 
 ```rust

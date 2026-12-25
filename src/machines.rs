@@ -341,7 +341,9 @@ fn world_flow(host: &dyn ServerHost, level: LevelRef, p: IVec3) -> DVec3 {
             return DVec3::new(0.0, if kinetics::prop(&s, "drag") == Some("true") { -1.0 } else { 1.0 }, 0.0);
         }
     }
-    level.fluid_flow(host, p.to_array()).map_or(DVec3::ZERO, |v| DVec3::new(v.x, v.y, v.z))
+    let flow = level.fluid_flow(host, p.to_array()).map_or(DVec3::ZERO, |v| DVec3::new(v.x, v.y, v.z));
+    let back = level.fluid_state(host, p.to_array()).is_some_and(|f| crate::api::fluids::backwards(&f.fluid.id(host)));
+    if back { -flow } else { flow }
 }
 
 /// Каркас большого колеса: клетка и нужное состояние (`LargeWaterWheelBlock.tick`).

@@ -1792,11 +1792,8 @@ fn explode_bodies(host: &mut dyn ServerHost, st: &mut State, dim: &str, center: 
 /// Жидкость в блоке мира `cell` и её высота в нём (0..1): вода или лава с течением.
 fn fluid_at(host: &dyn Host, level: LevelRef, cell: IVec3) -> Option<(physics::Fluid, f64)> {
     let pos = cell.to_array();
-    let state = level.fluid_state(host, pos)?;
-    if state.amount == 0 {
-        return None;
-    }
-    let mut f = if state.fluid.id(host).contains("lava") { physics::Fluid::LAVA } else { physics::Fluid::WATER };
+    let state = material_fluids::at(host, level, pos)?;
+    let mut f = if state.id.contains("lava") { physics::Fluid::LAVA } else { physics::Fluid::WATER };
     let height = level.fluid_height(host, pos).unwrap_or(1.0) as f64;
     if height <= 0.0 {
         return None;

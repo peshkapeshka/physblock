@@ -1,6 +1,6 @@
 id = "physblock"
 name = "physblock"
-version = "0.1.1"
+version = "0.1.2"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
 license = "MIT"
@@ -55,11 +55,13 @@ helper = "src/mixins/carry.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 
 # Клиент: перенос не рисуется рывком — прошлая позиция сдвигается вместе с телом.
+# Только после `self.previous_position = player.position` этого тика: до 26.4 она стояла перед
+# `sync_player_body`, теперь — после, и сдвиг, сделанный там, затирался (вагон дёргался под игроком).
 [[native.mixin]]
 id = "carry_smooth"
 target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
 kind = "BEFORE_CALL"
-selector = "self.sync_player_body"
+selector = "self.seat_own_stands"
 require = 1
 ordinal = 0
 helper = "src/mixins/carry_smooth.rs"

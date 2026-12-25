@@ -1,0 +1,15 @@
+id = "jei_horizon"
+name = "JEI para Horizon (Just Enough Items)"
+version = "0.4.8+physblock.4"
+description = "Port de Just Enough Items (JEI) a Horizon: lista de ítems junto al inventario con buscador, recetas (R) y usos (U), marcadores (A), transferencia de recetas, arrastrar ingredientes y modo trampa. Original JEI by mezz (MIT); Horizon port by ckris Gamer / Hark."
+authors = ["mezz", "ckris Gamer", "Hark"]
+license = "MIT"
+homepage = "https://github.com/redere1234/jei-horizon"
+issues = "https://github.com/redere1234/jei-horizon/issues"
+api = "0.2"
+side = "both"
+capabilities = ["registries"]
+
+[wasm]
+sha512 = "729ad89a2a83303c4ca34296b6fe8c564d385071e3f389eb5e93c3c89469e055dd98c64c05f59e9ba9322310ee7e7232c4201e9a85c7ca9d202cba25bdf3989a"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

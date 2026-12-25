@@ -1,0 +1,20 @@
+# JEI para Horizon 0.4.8 (mezz; ckris Gamer / Hark, MIT) — изменения physblock
+
+Локальная правка для physblock, та же лицензия MIT (LICENSE).
+
+* `src/index.rs`, `src/lib.rs`: таблицы рецептов читаются по одной за тик, сборка списка
+  предметов разбита на части — мод больше не упирается в лимит 100 мс на вызов.
+* `src/create.rs`, `src/create/*`: категории, раскладка страниц, анимированные машины, подсказки
+  и создаваемые на лету рецепты перенесены из `com.simibubi.create.compat.jei` Create 6.0.10-280
+  (MIT, © simibubi и авторы Create): `CreateJEI`, `category/*`, `category/animations/*`,
+  `category/sequencedAssembly/*`, `ToolboxColoringRecipeMaker`, `LogStrippingFakeRecipes`, а также
+  `PotionFluidHandler`, `ItemHelper.condenseIngredients`, `SandPaperItemRenderer` (режим JEI).
+* `src/link.rs`, `src/transfer.rs`, `src/lib.rs`, `src/index.rs`: список и рецепты поверх окон Create из physblock,
+  перетаскивание в призрачные слоты, перенос рецептов в чертёж крафта и к кладовщику, жидкости в списке
+  (`GhostIngredientHandler`, `SlotMover`, `StockKeeperTransferHandler`, `BlueprintTransferHandler`,
+  `PotionFluidSubtypeInterpreter`, Create 6.0.10-280, MIT).
+* `src/recipes.rs`: вид и масштаб слота, вторая иконка вкладки, своё имя станка.
+
+Ассетов Create в пакете нет: `create:gui/jei/widgets`, `create:gui/icons` и модели берутся из
+ресурсов, подключённых physblock. Исходный пакет сохранён в
+`physblock/.horizon/port-checkpoints/installed-backups/`.

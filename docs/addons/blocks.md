@@ -60,6 +60,9 @@ goggles::info("mymod:sifter", |host, target, tip| {
 ```
 
 Свои очки аддона: `goggles::wearable("mymod:monocle")` — надетый на голову предмет работает как инженерные очки.
+Шлем с текстурой не из папки `entity/equipment`: `armor::helmet("mymod:monocle", "mymod:models/armor/monocle_layer_1")`.
+Текстуру внесите в `assets/minecraft/atlases/blocks.json`, а предмету дайте `asset_id` в `minecraft:equippable`, иначе
+над головой будет висеть его значок.
 
 `info` видно в очках, следом идут нагрузка и мощность. `hover` видно и без очков — для предупреждений. `target.data` — то,
 что сервер прислал в `block_entity_update_tag`. Пустая подсказка не показывается.

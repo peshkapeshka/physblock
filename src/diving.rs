@@ -529,6 +529,8 @@ struct Suit {
     feet: Option<bool>,
     cardboard: u8,
     disguised: bool,
+    /// Шлем аддона (`api::armor`), 0 — нет.
+    extra: u8,
 }
 
 static SUITS: LazyLock<Mutex<HashMap<u32, Suit>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -589,6 +591,7 @@ fn suit_of(host: &dyn Host, living: LivingRef) -> Suit {
         feet: is_boots(&ids[3]).then(||metal(&ids[3])).flatten(),
         cardboard,
         disguised: crate::cardboard::hiding(host, living.entity(), cardboard),
+        extra: crate::api::armor::number(&ids[0]),
     }
 }
 
@@ -599,7 +602,7 @@ fn suit_code(s: Suit) -> i32 {
         Some(false) => 1,
         Some(true) => 2,
     };
-    c(s.head) + 3 * c(s.chest) + 9 * c(s.feet) + 27 * (s.cardboard as i32 + 16 * i32::from(s.disguised))
+    c(s.head) + 3 * c(s.chest) + 9 * c(s.feet) + 27 * (s.cardboard as i32 + 16 * i32::from(s.disguised) + 32 * i32::from(s.extra))
 }
 
 fn decode_suit(v: i32) -> Suit {
@@ -608,7 +611,7 @@ fn decode_suit(v: i32) -> Suit {
         2 => Some(true),
         _ => None,
     };
-    Suit { head: d(v), chest: d(v / 3), feet: d(v / 9), cardboard: ((v/27)%16) as u8, disguised: v/27 >= 16 }
+    Suit { head: d(v), chest: d(v / 3), feet: d(v / 9), cardboard: ((v/27)%16) as u8, disguised: (v / 27 / 16) % 2 == 1, extra: (v / 27 / 32) as u8 }
 }
 
 fn sync_suit(host: &mut dyn ServerHost, living: LivingRef) -> bool {
@@ -724,6 +727,9 @@ impl mod_api::EntityRenderLayer for SuitLayer {
         }
         if let Some(n) = suit.head {
             draw_armor(draw, &models.helmet, parts, &tex(n, 1));
+        }
+        if let Some(t) = crate::api::armor::texture(suit.extra) {
+            draw_armor(draw, &models.helmet, parts, &t);
         }
         for (bit, model, layer) in [(1, &models.helmet, 1), (2, &models.chestplate, 1),
             (4, &models.leggings, 2), (8, &models.boots, 1)] {

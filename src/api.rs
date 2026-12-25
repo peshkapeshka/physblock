@@ -14,6 +14,7 @@
 
 pub mod airflow;
 pub mod arm;
+pub mod armor;
 pub mod bearings;
 pub mod bodies;
 pub mod clicks;

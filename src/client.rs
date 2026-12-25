@@ -363,7 +363,9 @@ struct ClientState {
     /// Позиция и «на земле» игрока перед ванильным шагом (для `after_move`).
     before: Option<([f64; 3], bool)>,
     /// Блоки тел для отрисовки: тело → клетка → вид.
-    looks: HashMap<u64, HashMap<IVec3, Look>>,
+    looks: HashMap<u64, Cells>,
+    /// Списки клеток для отрисовки: пересобираются, только когда вид тела изменился.
+    draws: HashMap<u64, DrawCache>,
     /// Тики клиента (для хода поршня).
     tick: u64,
     /// Номер состояния блока в игре по его строке (миксин отрисовки разбирает строку один раз).
@@ -432,6 +434,53 @@ impl Look {
         let k = 1.0 - ((tick.saturating_sub(start)) as f64 + partial) / SLIDE_TICKS;
         if k > 0.0 { from * k } else { DVec3::ZERO }
     }
+}
+
+/// Виды клеток тела. Любое изменение даёт новый номер `version`: по нему отрисовка узнаёт, что
+/// готовую сетку тела пора собрать заново.
+#[derive(Clone, Debug, Default)]
+struct Cells {
+    map: HashMap<IVec3, Look>,
+    version: u64,
+}
+
+static LOOKS_VERSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_version() -> u64 {
+    LOOKS_VERSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
+impl std::ops::Deref for Cells {
+    type Target = HashMap<IVec3, Look>;
+    fn deref(&self) -> &Self::Target {
+        &self.map
+    }
+}
+
+impl std::ops::DerefMut for Cells {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.version = next_version();
+        &mut self.map
+    }
+}
+
+impl<'a> IntoIterator for &'a Cells {
+    type Item = (&'a IVec3, &'a Look);
+    type IntoIter = std::collections::hash_map::Iter<'a, IVec3, Look>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.map.iter()
+    }
+}
+
+struct DrawCache {
+    /// `Cells::version`, по которой собран список.
+    of: u64,
+    version: u64,
+    cells: Arc<Vec<DrawCell>>,
+    lo: IVec3,
+    hi: IVec3,
+    /// Клетки, поставленные поршнем: пока едут, рисуются отдельно от сетки.
+    slides: Vec<usize>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -916,13 +965,17 @@ pub fn on_looks(msg: LooksMsg) {
     });
 }
 
-/// Блок тела для отрисовки в этом кадре.
+/// Блок тела для отрисовки.
 #[derive(Clone, Debug)]
 pub struct DrawCell {
     pub cell: [i32; 3],
     pub state: Arc<str>,
-    /// Угол клетки в мире (со сдвигом поршня).
-    pub corner: [f64; 3],
+    /// Едет поршнем: рисуется отдельно, со сдвигом из `DrawBody::shifts`.
+    pub sliding: bool,
+    /// Свой вид на теле, даже если настоящая блок-сущность есть (см. `own_look`).
+    pub own: bool,
+    /// Модель меняется от кадра к кадру, если её не рисует блок-сущность участка.
+    pub moving: bool,
 }
 
 /// Тело для отрисовки в этом кадре: поза кадра (та же, что у прицела, столкновений и
@@ -930,11 +983,26 @@ pub struct DrawCell {
 #[derive(Clone, Debug)]
 pub struct DrawBody {
     pub body: u64,
-    pub rotation: [f32; 4],
-    pub center: [f64; 3],
+    pub rotation: [f64; 4],
+    /// Где в мире начало сетки тела.
+    pub origin: [f64; 3],
     pub lo: [f64; 3],
     pub hi: [f64; 3],
-    pub cells: Vec<DrawCell>,
+    /// Меняется вместе с `cells`.
+    pub version: u64,
+    pub cells: Arc<Vec<DrawCell>>,
+    /// Сдвиги едущих клеток: (номер в `cells`, сдвиг в сетке тела).
+    pub shifts: Vec<(usize, [f64; 3])>,
+}
+
+impl DrawBody {
+    /// Угол клетки `cells[index]` в мире.
+    pub fn corner(&self, index: usize) -> [f64; 3] {
+        let c = &self.cells[index];
+        let shift = if c.sliding { self.shifts.iter().find(|s| s.0 == index).map_or([0.0; 3], |s| s.1) } else { [0.0; 3] };
+        let q = rapier3d_f64::glamx::DQuat::from_array(self.rotation);
+        (DVec3::from_array(self.origin) + q * (IVec3::from_array(c.cell).as_dvec3() + DVec3::from_array(shift))).to_array()
+    }
 }
 
 /// Тела, которые надо нарисовать в кадре с долей тика `partial`.
@@ -942,26 +1010,29 @@ pub fn draw_list(partial: f64) -> Vec<DrawBody> {
     with(|st| {
         let tick = st.tick;
         let mut out = Vec::new();
-        for (id, cells) in &st.looks {
+        let (looks, draws) = (&st.looks, &mut st.draws);
+        draws.retain(|id, _| looks.contains_key(id));
+        for (id, cells) in looks {
             let Some(b) = st.bodies.get(id) else { continue };
             let Some(pose) = frame_pose_of(b, partial) else { continue };
             if cells.is_empty() {
                 continue;
             }
+            // Поршень доехал — клетка возвращается в общую сетку.
+            let arrived = |d: &DrawCache| d.slides.iter().any(|&i| cells.get(&IVec3::from_array(d.cells[i].cell)).is_none_or(|l| l.shift(tick, partial) == DVec3::ZERO));
+            if draws.get(id).is_none_or(|d| d.of != cells.version || arrived(d)) {
+                draws.insert(*id, draw_cache(cells, tick, partial));
+            }
+            let d = &draws[id];
+            let shifts = d.slides.iter().map(|&i| (i, cells[&IVec3::from_array(d.cells[i].cell)].shift(tick, partial).to_array())).collect();
+            // Границы — по углам клеток в сетке тела, повёрнутым позой.
             let mut lo = DVec3::splat(f64::MAX);
             let mut hi = DVec3::splat(f64::MIN);
-            let mut list = Vec::with_capacity(cells.len());
-            for (cell, look) in cells {
-                let corner = pose.to_world(cell.as_dvec3() + look.shift(tick, partial));
-                list.push(DrawCell { cell: cell.to_array(), state: look.state.clone(), corner: corner.to_array() });
-            }
-            // Границы — по углам клеток в сетке тела, повёрнутым позой.
-            let (cl, ch) = cells.keys().fold((IVec3::MAX, IVec3::MIN), |(a, b), c| (a.min(*c), b.max(*c)));
             for i in 0..8 {
                 let p = DVec3::new(
-                    if i & 1 == 0 { cl.x as f64 } else { ch.x as f64 + 1.0 },
-                    if i & 2 == 0 { cl.y as f64 } else { ch.y as f64 + 1.0 },
-                    if i & 4 == 0 { cl.z as f64 } else { ch.z as f64 + 1.0 },
+                    if i & 1 == 0 { d.lo.x as f64 } else { d.hi.x as f64 + 1.0 },
+                    if i & 2 == 0 { d.lo.y as f64 } else { d.hi.y as f64 + 1.0 },
+                    if i & 4 == 0 { d.lo.z as f64 } else { d.hi.z as f64 + 1.0 },
                 );
                 let w = pose.to_world(p);
                 lo = lo.min(w);
@@ -970,15 +1041,46 @@ pub fn draw_list(partial: f64) -> Vec<DrawBody> {
             let q = pose.rotation;
             out.push(DrawBody {
                 body: *id,
-                rotation: [q.x as f32, q.y as f32, q.z as f32, q.w as f32],
-                center: ((lo + hi) * 0.5).to_array(),
+                rotation: [q.x, q.y, q.z, q.w],
+                origin: pose.to_world(DVec3::ZERO).to_array(),
                 lo: lo.to_array(),
                 hi: hi.to_array(),
-                cells: list,
+                version: d.version,
+                cells: d.cells.clone(),
+                shifts,
             });
         }
         out
     })
+}
+
+fn draw_cache(cells: &Cells, tick: u64, partial: f64) -> DrawCache {
+    let mut list: Vec<DrawCell> = cells
+        .iter()
+        .map(|(cell, look)| {
+            let name = crate::kinetics::block_of(&look.state);
+            let own = own_look(name);
+            DrawCell {
+                cell: cell.to_array(),
+                state: look.state.clone(),
+                sliding: look.shift(tick, partial) != DVec3::ZERO,
+                own,
+                moving: !name.starts_with("minecraft:") && (own || moving_model(&look.state)),
+            }
+        })
+        .collect();
+    // Порядок `HashMap` случаен, а сетка от него зависеть не должна.
+    list.sort_unstable_by_key(|c| c.cell);
+    let (lo, hi) = cells.keys().fold((IVec3::MAX, IVec3::MIN), |(a, b), c| (a.min(*c), b.max(*c)));
+    let slides = list.iter().enumerate().filter(|(_, c)| c.sliding).map(|(i, _)| i).collect();
+    DrawCache { of: cells.version, version: next_version(), cells: Arc::new(list), lo, hi, slides }
+}
+
+/// Рисует ли `kinetics::display_spin` этому блоку вращение или детали.
+fn moving_model(state: &str) -> bool {
+    let name = crate::kinetics::block_of(state);
+    let ours = ["create:", "aeronautics:", "simulated:"].iter().any(|ns| name.starts_with(ns));
+    ours && (name == crate::controls::ID || crate::kinetics::parse(state).is_some())
 }
 
 /// Номер состояния блока по строке, если его уже разобрали.
@@ -1042,11 +1144,10 @@ pub fn is_train(body: u64) -> bool {
     with(|st| st.bodies.get(&body).is_some_and(|b| b.train))
 }
 
-/// Где стоит настоящий блок клетки `cell` тела `body`, если его блок-сущность рисует себя сама.
-/// None — участка у клиента нет или у блока на теле свой вид (рычаг сборщика, рабочие
-/// механизмы на ходу, пульты).
-pub fn real_block(body: u64, cell: [i32; 3], name: &str) -> Option<[i32; 3]> {
-    let own = name == crate::kinetics::ASSEMBLER
+/// Свой ли вид у блока на теле (рычаг сборщика, рабочие механизмы на ходу, пульты): такие
+/// рисует мод, а не настоящая блок-сущность участка.
+fn own_look(name: &str) -> bool {
+    name == crate::kinetics::ASSEMBLER
         || name == crate::sticker::ID
         || name == crate::transport::PSI
         || name == crate::pfi::PFI
@@ -1056,11 +1157,7 @@ pub fn real_block(body: u64, cell: [i32; 3], name: &str) -> Option<[i32; 3]> {
         || name == "create:mechanical_harvester"
         || name == "create:gantry_carriage"
         || name == crate::railway::train::controls::ID
-        || name.starts_with("minecraft:");
-    if own {
-        return None;
-    }
-    crate::kinetics::client_plot(body).map(|b| (b + IVec3::from_array(cell)).to_array())
+        || name.starts_with("minecraft:")
 }
 
 /// Тело и клетка, которые сейчас рисуются (см. `DRAWING`).
@@ -1926,9 +2023,9 @@ mod tests {
                 for i in 0..=32 {
                     let t=i as f64 /32.;
                     let mesh=draw_list(t).pop().unwrap();
-                    let c=mesh.cells.iter().find(|v| v.cell==cell).unwrap();
-                    let q=DQuat::from_array(mesh.rotation.map(f64::from));
-                    let target=DVec3::from_array(c.corner)+q*DVec3::new(0.5,0.4125,0.5)-DVec3::Y*offset;
+                    let at=mesh.corner(mesh.cells.iter().position(|v| v.cell==cell).unwrap());
+                    let q=DQuat::from_array(mesh.rotation);
+                    let target=DVec3::from_array(at)+q*DVec3::new(0.5,0.4125,0.5)-DVec3::Y*offset;
                     let got=DVec3::from_array(seated_render_feet(123,offset,t).unwrap());
                     assert!(got.distance(target)<2e-7, "frame {i}: {got:?} != {target:?}");
                     if i==16 && yaw==1.57 { assert!(l.lerp(r,t).distance(target)>0.5); }
@@ -1936,9 +2033,9 @@ mod tests {
             }
             // Real per-cell mesh shift from a piston; do not leave the passenger at the destination.
             looks("create:red_seat",1.);
-            let t=0.25; let mesh=draw_list(t).pop().unwrap(); let c=mesh.cells.iter().find(|v| v.cell==cell).unwrap();
-            let q=DQuat::from_array(mesh.rotation.map(f64::from));
-            let target=DVec3::from_array(c.corner)+q*DVec3::new(0.5,0.4125,0.5)-DVec3::Y*0.6;
+            let t=0.25; let mesh=draw_list(t).pop().unwrap(); let at=mesh.corner(mesh.cells.iter().position(|v| v.cell==cell).unwrap());
+            let q=DQuat::from_array(mesh.rotation);
+            let target=DVec3::from_array(at)+q*DVec3::new(0.5,0.4125,0.5)-DVec3::Y*0.6;
             assert!(DVec3::from_array(seated_render_feet(123,0.6,t).unwrap()).distance(target)<2e-7);
             assert!(seated_render_feet(999,0.6,0.5).is_none());
             assert!(seated_render_feet(123,0.6,f64::NAN).is_none());
@@ -1954,6 +2051,26 @@ mod tests {
     }
 
     #[test]
+    fn sliding_cell_joins_the_mesh_when_it_arrives() {
+        let _g = tests_lock();
+        clear();
+        on_shape(slab_msg());
+        on_sync(SyncMsg { seat: None, dim: "test".into(), train_control: None, reset: false, removed: vec![], poses: vec![pose_msg(10.0, 64.0)] });
+        let still = NetLook { x: 0, y: 0, z: 0, state: "minecraft:stone".into(), sx: 0.0, sy: 0.0, sz: 0.0, age: 0 };
+        let moving = NetLook { x: 1, sx: -1.0, ..still.clone() };
+        on_looks(LooksMsg { dim: "test".into(), body: 7, full: true, cells: vec![still, moving] });
+        let b = draw_list(0.0).pop().unwrap();
+        assert_eq!(b.cells.iter().map(|c| c.sliding).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(b.corner(1), [10.0, 64.0, 0.0]);
+        with(|st| st.tick += 100);
+        let b2 = draw_list(0.0).pop().unwrap();
+        assert!(b2.cells.iter().all(|c| !c.sliding) && b2.shifts.is_empty());
+        assert_eq!(b2.corner(1), [11.0, 64.0, 0.0]);
+        assert_ne!(b.version, b2.version);
+        clear();
+    }
+
+    #[test]
     fn looks_update_cells_and_follow_the_frame_pose() {
         let _g = tests_lock();
         clear();
@@ -1964,15 +2081,21 @@ mod tests {
         let list = draw_list(0.0);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].cells.len(), 2);
-        let c0 = list[0].cells.iter().find(|c| c.cell == [0, 0, 0]).unwrap();
-        assert_eq!(c0.corner, [10.0, 64.0, 0.0]);
+        let corner = |b: &DrawBody, cell: [i32; 3]| b.corner(b.cells.iter().position(|c| c.cell == cell).unwrap());
+        assert_eq!(corner(&list[0], [0, 0, 0]), [10.0, 64.0, 0.0]);
+        // Блоки те же — список и его номер прежние: готовую сетку тела не собирают заново.
+        let same = draw_list(0.5);
+        assert_eq!(same[0].version, list[0].version);
+        assert!(Arc::ptr_eq(&same[0].cells, &list[0].cells));
+        let version = list[0].version;
         // Новый блок — сразу в своей клетке; опустевшая клетка исчезает.
         on_looks(LooksMsg { dim: "test".into(), body: 7, full: false, cells: vec![look(2, "minecraft:dirt"), look(1, "")] });
         let list = draw_list(0.0);
         let cells: Vec<[i32; 3]> = { let mut v: Vec<_> = list[0].cells.iter().map(|c| c.cell).collect(); v.sort(); v };
         assert_eq!(cells, vec![[0, 0, 0], [2, 0, 0]]);
         let c2 = list[0].cells.iter().find(|c| c.cell == [2, 0, 0]).unwrap();
-        assert_eq!(c2.corner, [12.0, 64.0, 0.0]);
+        assert_eq!(corner(&list[0], [2, 0, 0]), [12.0, 64.0, 0.0]);
+        assert_ne!(list[0].version, version);
         assert_eq!(&*c2.state, "minecraft:dirt");
         clear();
     }

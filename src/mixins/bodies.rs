@@ -1,13 +1,196 @@
 fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mut Vec<Vertex>) {
-    // Тела physblock рисуются здесь, как block display, но по своим данным: блок за блоком
-    // в позе кадра. Display-сущности тел невидимы (view_range 0) и для отрисовки не нужны.
-    let bodies = mod_physblock::client::draw_list(partial);
+    // Тела physblock рисуются здесь, как block display, но по своим данным и в позе кадра.
+    // Display-сущности тел невидимы (view_range 0) и для отрисовки не нужны.
+    //
+    // Неподвижные модели тела собраны в сетку в его координатах: пока блоки те же, кадру
+    // остаётся повернуть её и осветить. Механизмы с настоящей блок-сущностью на участке
+    // отдают свои модели видеокарте. По блоку за кадр рисуется только остальное.
+    use mod_physblock::client as body;
+
+    /// Клетка, в которой что-то рисуется каждый кадр.
+    #[derive(Clone, Copy)]
+    struct Live {
+        index: usize,
+        id: BlockStateId,
+        /// Модель блока уже в сетке.
+        meshed: bool,
+    }
+    struct Mesh {
+        version: u64,
+        generation: u64,
+        /// Вершины в координатах тела; в `light` — собственный свет блока (0..15).
+        vertices: Vec<Vertex>,
+        live: Vec<Live>,
+        /// Клетки, где может стоять блок-сущность, и была ли она, когда собирали сетку.
+        present: Vec<(usize, bool)>,
+    }
+    /// Свет клеток мира в этом кадре; старые записи узнаются по номеру тела в кадре.
+    struct Lights {
+        epoch: u32,
+        cells: Vec<(u32, [i32; 3], u8)>,
+    }
+    impl Lights {
+        fn get(&mut self, game: &Game<'_>, p: [i32; 3]) -> u8 {
+            let h = (p[0] as u32).wrapping_mul(73) ^ (p[1] as u32).wrapping_mul(1657) ^ (p[2] as u32).wrapping_mul(8353);
+            let slot = &mut self.cells[(h & 0x3FFF) as usize];
+            if slot.0 != self.epoch || slot.1 != p {
+                *slot = (self.epoch, p, game.world.light(p[0], p[1], p[2]));
+            }
+            slot.2
+        }
+    }
+    thread_local! {
+        static MESHES: std::cell::RefCell<std::collections::HashMap<u64, Mesh>> = std::cell::RefCell::new(std::collections::HashMap::new());
+        static LIGHTS: std::cell::RefCell<Lights> = const { std::cell::RefCell::new(Lights { epoch: 0, cells: Vec::new() }) };
+    }
+
+    fn state_id(game: &Game<'_>, state: &std::sync::Arc<str>) -> Option<BlockStateId> {
+        if let Some(id) = body::cached_state_id(state) {
+            return Some(BlockStateId(id));
+        }
+        let id = horizon_client::block_sprites::parse_state(game.pack.assets.registry, state)?;
+        body::cache_state_id(state, id.0);
+        Some(id)
+    }
+
+    fn plot_entity<'a>(game: &'a Game<'_>, plot: Option<[i32; 3]>, c: &body::DrawCell) -> Option<([i32; 3], &'a horizon_client::containers::ModBlockEntity)> {
+        let base = plot.filter(|_| !c.own)?;
+        let at: [i32; 3] = std::array::from_fn(|i| base[i] + c.cell[i]);
+        match game.world.block_entities.get(&(at[0], at[1], at[2])) {
+            Some(horizon_client::containers::BlockEntity::Mod(entity)) => Some((at, entity)),
+            _ => None,
+        }
+    }
+
+    fn build(game: &Game<'_>, b: &body::DrawBody, plot: Option<[i32; 3]>, generation: u64) -> Mesh {
+        let ids: Vec<Option<BlockStateId>> = b.cells.iter().map(|c| state_id(game, &c.state)).collect();
+        let tables = &game.pack.context.tables;
+        // Полные непрозрачные кубы: грань, прижатую к такому, не видно ниоткуда.
+        let solid: std::collections::HashSet<[i32; 3]> = b.cells.iter().zip(&ids)
+            .filter(|(c, id)| !c.sliding && id.is_some_and(|id| tables.opaque_cube(id)))
+            .map(|(c, _)| c.cell)
+            .collect();
+        let mut mesh = Mesh { version: b.version, generation, vertices: Vec::new(), live: Vec::new(), present: Vec::new() };
+        let mut drawn: Vec<Vertex> = Vec::new();
+        for (index, (c, id)) in b.cells.iter().zip(&ids).enumerate() {
+            let real = plot_entity(game, plot, c).is_some();
+            if !c.own {
+                mesh.present.push((index, real));
+            }
+            let Some(id) = *id else { continue };
+            let facts = game.res.facts().get(id);
+            let special = facts.name.strip_prefix("minecraft:").is_some_and(has_special_model);
+            let meshed = !c.sliding && (real || !c.moving);
+            if real || special || !meshed {
+                mesh.live.push(Live { index, id, meshed });
+            }
+            // Модель блока с блок-сущностью: не `Model` рисует она сама.
+            if !meshed || (real && facts.render_shape != horizon_client::blocks::RenderShape::Model) {
+                continue;
+            }
+            drawn.clear();
+            // BlockModelResolver.update: seed модели 42 (как у block display).
+            game.tinted_block_model_vertices(id, 42, glam::Mat4::IDENTITY, |_| 0, true, |i| game.default_block_tint(id, i), &mut drawn);
+            let own = u32::from(facts.emission.min(15));
+            for face in drawn.chunks(4) {
+                let hidden = face.len() == 4 && (0..3).any(|axis| {
+                    [(0.0f32, -1), (1.0, 1)].into_iter().any(|(plane, step)| {
+                        let mut to = c.cell;
+                        to[axis] += step;
+                        i32::from(face[0].normal[axis]) * step > 100
+                            && face.iter().all(|v| (v.pos[axis] - plane).abs() < 1e-4)
+                            && solid.contains(&to)
+                    })
+                });
+                if hidden {
+                    continue;
+                }
+                mesh.vertices.extend(face.iter().map(|v| Vertex {
+                    pos: std::array::from_fn(|i| v.pos[i] + c.cell[i] as f32),
+                    light: own,
+                    // Задние стороны граней не рисуются, как у блоков мира: иначе у пыли редстоуна
+                    // нижняя, затенённая грань спорит с верхней.
+                    normal: horizon_client::mesher::cull_back(v.normal),
+                    ..*v
+                }));
+            }
+        }
+        mesh
+    }
+
+    fn floor(x: f64) -> i32 {
+        let i = x as i32;
+        i - i32::from(f64::from(i) > x)
+    }
+
+    fn turned(turn: glam::Mat3, n: [i8; 4]) -> [i8; 4] {
+        if n[..3] == [0; 3] {
+            return n;
+        }
+        let v = turn * glam::Vec3::new(f32::from(n[0]), f32::from(n[1]), f32::from(n[2]));
+        // Без `round`: здесь это вызов функции, а вершин тысячи.
+        let near = |x: f32| (x + 0.5f32.copysign(x)).clamp(-127.0, 127.0) as i8;
+        [near(v.x), near(v.y), near(v.z), n[3]]
+    }
+
+    /// Сетка в позе кадра. Свет — плавный, как у ванильных блоков: каждая вершина берёт среднее
+    /// света клеток мира вокруг точки в полублоке от грани (так же, как `kin_display`).
+    fn place(game: &Game<'_>, mesh: &Mesh, origin: glam::DVec3, camera: glam::DVec3, q: glam::Quat, lights: &mut Lights, out: &mut Vec<Vertex>) {
+        let from = (origin - camera).as_vec3();
+        let turn = glam::Mat3::from_quat(q);
+        out.reserve(mesh.vertices.len());
+        for v in &mesh.vertices {
+            let pos = turn * glam::Vec3::from_array(v.pos) + from;
+            let normal = turned(turn, v.normal);
+            let p: [f64; 3] = std::array::from_fn(|i| f64::from(pos[i]) + camera[i] + f64::from(normal[i]) / 127.0 * 0.5 - 0.5);
+            let base = p.map(floor);
+            let f: [f32; 3] = std::array::from_fn(|i| (p[i] - f64::from(base[i])) as f32);
+            let (gx, gy, gz) = ([1.0 - f[0], f[0]], [1.0 - f[1], f[1]], [1.0 - f[2], f[2]]);
+            let (mut sky, mut block, mut sum) = (0.0f32, 0.0f32, 0.0f32);
+            for corner in 0..8 {
+                let d = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1];
+                let l = lights.get(game, std::array::from_fn(|i| base[i] + d[i]));
+                // Клетки внутри твёрдых блоков мира (свет 0) не затемняют соседей.
+                if l == 0 {
+                    continue;
+                }
+                let w = gx[d[0] as usize] * gy[d[1] as usize] * gz[d[2] as usize];
+                sky += w * f32::from(l >> 4);
+                block += w * f32::from(l & 15);
+                sum += w;
+            }
+            let (sky, block) = if sum > 1e-6 { (sky / sum, block / sum) } else { (0.0, 0.0) };
+            let fixed = |x: f32| ((x * 16.0 + 0.5) as u32).min(240);
+            out.push(Vertex { pos: pos.to_array(), normal, light: fixed(sky) | (fixed(block.max(v.light as f32)) << 8), ..*v });
+        }
+    }
+
+    let bodies = body::draw_list(partial);
     if bodies.is_empty() {
+        MESHES.with_borrow_mut(|m| m.clear());
         return;
     }
     let range = 128.0 * game.view_scale();
+    let generation = game.standalone_geometry.generation();
+    let prepared = crate::game::native_block_entity_draw::prepared_route(
+        game.pack_ids.is_some(),
+        !game.native_shaders.picked.is_empty(),
+        game.renderer.as_ref().and_then(|r| r.prepared_generation()),
+        generation,
+    );
+    let diffuse = horizon_client::block_entity_render::diffuse_lights(game.nether_lighting());
+    let mut meshes = MESHES.take();
+    let mut lights = LIGHTS.replace(Lights { epoch: 0, cells: Vec::new() });
+    lights.cells.resize(0x4000, (0, [0; 3], 0));
+    meshes.retain(|id, _| bodies.iter().any(|b| b.body == *id));
     game.mark_entity(out.len(), "minecraft:block_display");
-    for b in bodies {
+    // Свет за кадр не меняется: записи общие для всех тел.
+    lights.epoch = lights.epoch.wrapping_add(1);
+    if lights.epoch == 0 {
+        lights.cells.fill((0, [0; 3], 0));
+        lights.epoch = 1;
+    }
+    for b in &bodies {
         let lo = glam::DVec3::from_array(b.lo);
         let hi = glam::DVec3::from_array(b.hi);
         // Дальность — до ближайшей точки границ тела, а не до его центра: большой корабль
@@ -16,90 +199,110 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         let Some(seen) = game.entity_sight(camera, near, range, lo, hi) else {
             continue;
         };
-        let q = glam::Quat::from_xyzw(b.rotation[0], b.rotation[1], b.rotation[2], b.rotation[3]);
+        let q = glam::Quat::from_xyzw(b.rotation[0] as f32, b.rotation[1] as f32, b.rotation[2] as f32, b.rotation[3] as f32);
+        let origin = glam::DVec3::from_array(b.origin);
+        if !q.is_finite() || !origin.is_finite() {
+            continue;
+        }
         let start = out.len();
-        for c in &b.cells {
-            let id = match mod_physblock::client::cached_state_id(&c.state) {
-                Some(id) => BlockStateId(id),
-                None => {
-                    let Some(id) = horizon_client::block_sprites::parse_state(game.pack.assets.registry, &c.state) else {
-                        continue;
-                    };
-                    mod_physblock::client::cache_state_id(&c.state, id.0);
-                    id
-                }
-            };
-            let corner = glam::DVec3::from_array(c.corner);
+        let plot = mod_physblock::kinetics::client_plot(b.body).map(|p| p.to_array());
+        // Блок-сущности участка приходят и уходят со своими чанками.
+        let stale = meshes.get(&b.body).is_none_or(|m| {
+            m.version != b.version || m.generation != generation
+                || m.present.iter().any(|&(i, was)| plot_entity(game, plot, &b.cells[i]).is_some() != was)
+        });
+        if stale {
+            meshes.insert(b.body, build(game, b, plot, generation));
+        }
+        let mesh = &meshes[&b.body];
+        place(game, mesh, origin, camera, q, &mut lights, out);
+        let inverse = q.inverse();
+        for live in &mesh.live {
+            let c = &b.cells[live.index];
+            let id = live.id;
+            let corner = glam::DVec3::from_array(b.corner(live.index));
             let matrix = glam::Mat4::from_translation((corner - camera).as_vec3()) * glam::Mat4::from_quat(q);
-            if !matrix.is_finite() {
-                continue;
-            }
             let center = corner + (q * glam::Vec3::splat(0.5)).as_dvec3();
-            let world_light = game.world.light(center.x.floor() as i32, center.y.floor() as i32, center.z.floor() as i32);
+            let world_light = lights.get(game, [center.x.floor() as i32, center.y.floor() as i32, center.z.floor() as i32]);
             let light = horizon_client::block_entity_render::vertex_light(world_light);
-            mod_physblock::client::set_drawing(b.body, c.cell, c.corner);
             let facts = game.res.facts().get(id);
             let name = &*facts.name;
-            let real = mod_physblock::client::real_block(b.body, c.cell, name).and_then(|at| {
-                match game.world.block_entities.get(&(at[0], at[1], at[2])) {
-                    Some(horizon_client::containers::BlockEntity::Mod(entity)) => Some((at, entity)),
-                    _ => None,
-                }
-            });
-            if let Some((at, entity)) = real {
+            body::set_drawing(b.body, c.cell, corner.to_array());
+            if let Some((at, entity)) = plot_entity(game, plot, c) {
                 // Настоящая блок-сущность стоит на участке у клиента: её рисует её мод, как в
                 // мире, а здесь рисунок поворачивается вместе с телом.
-                if facts.render_shape == horizon_client::blocks::RenderShape::Model {
-                    mod_physblock::client::set_base_only(true);
+                if !live.meshed && facts.render_shape == horizon_client::blocks::RenderShape::Model {
+                    body::set_base_only(true);
                     game.block_model_vertices(id, 42, matrix, light, true, out);
-                    mod_physblock::client::set_base_only(false);
+                    body::set_base_only(false);
                 }
                 let far = game.view_distances().of(id.0);
                 if center.distance_squared(camera) < far * far {
-                    let inverse = q.inverse();
                     let eye = (inverse * (camera - corner).as_vec3()).as_dvec3()
                         + glam::DVec3::new(f64::from(at[0]), f64::from(at[1]), f64::from(at[2]));
-                    let lights = horizon_client::block_entity_render::diffuse_lights(game.nether_lighting());
-                    let mut draw = crate::game::native_block_entity_draw::BlockEntityDraw::posed(
-                        partial as f32, game.world.game_time, light, at, glam::Mat4::IDENTITY,
-                        (inverse * lights.0, inverse * lights.1), Vec::new(),
-                    ).animated(game.animation_time());
-                    mod_physblock::client::set_plot_camera(Some(eye.to_array()));
-                    game.api_block_entity_submit(at, name, id, entity, &mut draw);
-                    mod_physblock::client::set_plot_camera(None);
-                    let time = draw.animation();
-                    let (drawn, spins) = draw.into_turning();
-                    let from = out.len();
-                    game.mark_block_entity(from, id.0);
-                    crate::game::native_block_entity_draw::place_turning(&drawn, &spins, time, glam::Vec3::ZERO, out);
-                    for v in &mut out[from..] {
-                        v.pos = matrix.transform_point3(glam::Vec3::from_array(v.pos)).to_array();
-                        if v.normal[3] != 0 {
-                            let n = q * glam::Vec3::new(f32::from(v.normal[0]), f32::from(v.normal[1]), f32::from(v.normal[2]));
-                            v.normal = [
-                                n.x.round().clamp(-127.0, 127.0) as i8, n.y.round().clamp(-127.0, 127.0) as i8,
-                                n.z.round().clamp(-127.0, 127.0) as i8, v.normal[3],
-                            ];
+                    let submit = |gpu: bool| {
+                        let mut draw = crate::game::native_block_entity_draw::BlockEntityDraw::posed(
+                            partial as f32, game.world.game_time, light, at, glam::Mat4::IDENTITY,
+                            (inverse * diffuse.0, inverse * diffuse.1), Vec::new(),
+                        ).animated(game.animation_time());
+                        if gpu {
+                            draw.prepared = true;
                         }
+                        body::set_plot_camera(Some(eye.to_array()));
+                        game.api_block_entity_submit(at, name, id, entity, &mut draw);
+                        body::set_plot_camera(None);
+                        let time = draw.animation();
+                        let copies: Vec<_> = draw.records.drain(..).map(|r| horizon_client::gfx::PreparedModelDraw {
+                            cpu_vertices: r.at as u32,
+                            generation: r.generation,
+                            slot: r.slot,
+                            instance: crate::game::native_block_entity_draw::prepared_instance(
+                                glam::Mat4::from_quat(q) * r.pose, corner, camera, r.tint, r.light,
+                            ),
+                        }).collect();
+                        (draw.into_turning(), time, copies)
+                    };
+                    let gpu = prepared && seen.camera;
+                    let mut drawn = submit(gpu);
+                    let already = game.prepared_model_draws.borrow().len() as u64;
+                    if !drawn.2.is_empty() && game.prepared_copy_room(already, drawn.2.len()).is_none_or(|room| room < drawn.2.len()) {
+                        drawn = submit(false);
                     }
-                    game.mark_entity(out.len(), "minecraft:block_display");
+                    let ((vertices, spins), time, copies) = drawn;
+                    let from = out.len();
+                    if !copies.is_empty() {
+                        game.prepared_model_draws.borrow_mut().extend(copies.into_iter().map(|mut copy| {
+                            copy.cpu_vertices += from as u32;
+                            copy
+                        }));
+                    }
+                    if !vertices.is_empty() {
+                        game.mark_block_entity(from, id.0);
+                        crate::game::native_block_entity_draw::place_turning(&vertices, &spins, time, glam::Vec3::ZERO, out);
+                        for v in &mut out[from..] {
+                            v.pos = matrix.transform_point3(glam::Vec3::from_array(v.pos)).to_array();
+                            if v.normal[3] != 0 {
+                                v.normal = turned(glam::Mat3::from_quat(q), v.normal);
+                            }
+                        }
+                        game.mark_entity(out.len(), "minecraft:block_display");
+                    }
                 }
-                mod_physblock::client::end_drawing();
+                body::end_drawing();
                 continue;
             }
-            // BlockModelResolver.update: model seed 42 (как у block display).
-            game.block_model_vertices(id, 42, matrix, light, true, out);
+            if !live.meshed {
+                game.block_model_vertices(id, 42, matrix, light, true, out);
+            }
             if name == "create:blaze_burner" {
                 // Add its actor parts after static per-vertex lighting; only
                 // the Blaze, not the cage or nearby cells, is full-bright.
-                for (asset, local) in mod_physblock::client::mounted_blaze_parts(
-                    &c.state, b.body, c.cell, partial, game.animation_time(),
-                ) {
+                for (asset, local) in body::mounted_blaze_parts(&c.state, b.body, c.cell, partial, game.animation_time()) {
                     let Some(model) = game.pack.render.model_catalog.standalone(asset) else { continue };
                     let before = out.len();
                     game.baked_model_vertices(
                         [model], matrix * glam::Mat4::from_cols_array(&local),
-                        |_| mod_physblock::client::MOUNTED_BLAZE_LIGHT, true, |_| None, out,
+                        |_| body::MOUNTED_BLAZE_LIGHT, true, |_| None, out,
                     );
                     for v in &mut out[before..] {
                         v.normal = horizon_client::mesher::cull_back(v.normal);
@@ -110,7 +313,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
                 let packed = ((((light & 0xFF) / 16) << 4) | (((light >> 8) & 0xFF) / 16)) as u8;
                 game.special_block_model(id, matrix, packed, out);
             }
-            mod_physblock::client::end_drawing();
+            body::end_drawing();
         }
         if seen.camera {
             game.lit_entity(start..out.len());
@@ -118,4 +321,6 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             game.ray_only(out, start);
         }
     }
+    MESHES.set(meshes);
+    LIGHTS.set(lights);
 }

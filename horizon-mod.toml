@@ -1,6 +1,6 @@
 id = "physblock"
 name = "physblock"
-version = "0.1.3"
+version = "0.1.4"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
 license = "MIT"
@@ -135,6 +135,29 @@ bindings = [
     { name = "camera", ty = "glam::DVec3", value = "camera" },
     { name = "partial", ty = "f64", value = "partial" },
     { name = "out", ty = "&mut Vec<Vertex>", value = "&mut *out" },
+]
+
+# Сервер: кеш «есть ли в чанке особые блоки» у каждого измерения свой.
+[[native.mixin]]
+id = "level_sections"
+target = "horizon_client::game::block_ticks::Game::tick_blocks"
+kind = "HEAD"
+helper = "src/mixins/level_sections.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Клиент: модели с прокруткой текстуры (ленты ремней) не пересчитываются каждый кадр.
+[[native.mixin]]
+id = "belt_model"
+target = "horizon_client::game::native_terrain_model::Game::native_draw_terrain_model"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/belt_model.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "draw", ty = "&mut BlockEntityDraw", value = "&mut *draw" },
+    { name = "model", ty = "ModelRef", value = "model" },
+    { name = "options", ty = "TerrainModelOptions<'_>", value = "options" },
+    { name = "color", ty = "u32", value = "color" },
 ]
 
 # Клиент: новая display-сущность сразу показывает данные, присланные сервером, а не данные
@@ -515,6 +538,23 @@ bindings = [
     { name = "x", ty = "i32", value = "x" },
     { name = "z", ty = "i32", value = "z" },
 ]
+
+# Клиент: чанк участка не занимает место чанка мира с тем же остатком координат (и наоборот).
+[[native.mixin]]
+id = "plot_slot_insert"
+target = "horizon_client::game::remote::chunk_cache::RemoteChunkSlots::insert"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/plot_slot_insert.rs"
+bindings = [{ name = "pos", ty = "(i32, i32)", value = "pos" }]
+
+[[native.mixin]]
+id = "plot_slot_record"
+target = "horizon_client::game::remote::chunk_cache::RemoteChunkSlots::record"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/plot_slot_record.rs"
+bindings = [{ name = "pos", ty = "(i32, i32)", value = "pos" }]
 
 # Клиент: пока рисуется блок-сущность тела, камера для неё — в координатах участка.
 [[native.mixin]]

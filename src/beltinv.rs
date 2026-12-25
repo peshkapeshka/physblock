@@ -749,6 +749,7 @@ pub(crate) fn server_tick(
     }
 
     // Упавшие на ремень предметы (`BeltBlock.entityInside`).
+    let mut crowd = crate::plotent::Crowd::default();
     for (p, n) in nodes {
         let kinetics::Kind::Belt(b) = n.kind else { continue };
         if !b.can_transport() {
@@ -756,7 +757,7 @@ pub(crate) fn server_tick(
         }
         let lo = p.as_dvec3();
         let grid = crate::plotent::Grid::at(&*host, level, *p);
-        for ent in grid.entities(&*host, level, lo, lo + DVec3::new(1.0, 1.25, 1.0)) {
+        for ent in crowd.entities(&grid, &*host, level, lo, lo + DVec3::new(1.0, 1.25, 1.0)) {
             if host.item_entity(ent).is_none() && !crate::pkgentity::is_package(&*host, ent) {
                 continue;
             }

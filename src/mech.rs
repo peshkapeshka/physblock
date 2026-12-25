@@ -2021,6 +2021,7 @@ pub(crate) fn server_tick(
 
     // Существа и предметы мира на ремнях (игроков везёт их клиент).
     let mut done: HashSet<EntityRef> = HashSet::new();
+    let mut crowd = crate::plotent::Crowd::default();
     for (p, n) in nodes {
         let Kind::Belt(b) = n.kind else { continue };
         let speed = speeds.get(p).copied().unwrap_or(0.0) as f32;
@@ -2029,7 +2030,7 @@ pub(crate) fn server_tick(
         }
         let lo = p.as_dvec3();
         let grid = crate::plotent::Grid::at(&*host, level, *p);
-        for ent in grid.entities(&*host, level, lo, lo + DVec3::new(1.0, 1.5, 1.0)) {
+        for ent in crowd.entities(&grid, &*host, level, lo, lo + DVec3::new(1.0, 1.5, 1.0)) {
             // Предметы лежат в инвентаре ремня (beltinv), игроков везёт их клиент.
             if done.contains(&ent) || is_player(&*host, ent) || host.item_entity(ent).is_some() {
                 continue;

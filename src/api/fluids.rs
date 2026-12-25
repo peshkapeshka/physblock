@@ -79,6 +79,11 @@ pub(crate) fn backwards(id: &str) -> bool {
     of(id).is_some_and(|f| f.backwards)
 }
 
+/// Жидкость в клетке, источник или поток: имя самой жидкости.
+pub fn at(host: &dyn mod_api::Host, level: mod_api::LevelRef, pos: [i32; 3]) -> Option<String> {
+    crate::material_fluids::at(host, level, pos).map(|f| source(&f.id))
+}
+
 /// Жидкость, чьё ведро — предмет `item`.
 pub(crate) fn in_bucket(host: &dyn mod_api::Host, item: &str) -> Option<&'static str> {
     FLUIDS.ids().into_iter().find(|f| host.fluid_bucket(f).is_some_and(|k| k.id(host) == item))

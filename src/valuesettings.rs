@@ -92,15 +92,23 @@ fn addon(block: &str) -> Option<&'static [What]> {
     if crate::api::values::set(block).is_some() {
         return Some(&[What::Mode("Settings")]);
     }
-    let what = match crate::api::clipboard::name(block) {
-        Some(name) => What::Addon(name),
-        None => What::Amount(crate::api::values::amount(block)?.clipboard),
-    };
+    let what: Vec<What> = [
+        crate::api::filters::has(block).then_some(What::Filter),
+        crate::api::clipboard::name(block).map(What::Addon),
+        // Общее имя с `api::clipboard`: числа уже перенёс он.
+        crate::api::values::amount(block).filter(|a| crate::api::clipboard::name(block) != Some(a.clipboard)).map(|a| What::Amount(a.clipboard)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if what.is_empty() {
+        return None;
+    }
     let mut sets = SETS.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(set) = sets.iter().find(|s| s[0] == what) {
+    if let Some(set) = sets.iter().find(|s| **s == what) {
         return Some(set);
     }
-    let set: &'static [What] = Box::leak(Box::new([what]));
+    let set: &'static [What] = Box::leak(what.into_boxed_slice());
     sets.push(set);
     Some(set)
 }
@@ -142,6 +150,7 @@ pub(crate) fn plain_key(block: &str) -> Option<&'static str> {
         crate::creative::CRATE => crate::creative::KEY,
         crate::detector::OBS | crate::detector::SWITCH => crate::detector::FILTER,
         crate::fluids::SMART => crate::pipes::FILTER,
+        _ if crate::api::filters::has(block) => crate::api::filters::KEY,
         _ => return None,
     })
 }
@@ -182,6 +191,9 @@ fn put_filter(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3,
         crate::railway::operations::OBSERVER => crate::railway::operations::put_filter(host, level, pos, f.as_ref()),
         _ => {
             if let Some(key) = plain_key(block) {
+                if f.as_ref().is_some_and(|f| !crate::api::filters::accepts(&*host, block, f)) {
+                    return false;
+                }
                 if let Some(be) = host.block_entity(level, pos.to_array()) {
                     crate::hatch::save(host, be, pos, key, f.as_ref());
                 }
@@ -344,7 +356,7 @@ fn give(host: &mut dyn ServerHost, player: PlayerRef, s: ItemStack) {
     }
 }
 
-fn deny(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef) {
+pub(crate) fn deny(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef) {
     let at = player.entity().position(&*host).unwrap_or_default();
     let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Players, 1.0, 1.0);
 }

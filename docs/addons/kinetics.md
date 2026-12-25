@@ -96,4 +96,5 @@ let _ = r.block_entity_part(&kind, Sifter);
 блока больше не нужен, иначе игра остановится с «attached twice».
 
 Если тип объявлен у вас: `KineticBlock::…define()`, затем `kinetics::attach(r, &kind)`. Рисуете всё сами —
-`api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`.
+`api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`,
+`tinted` — модель с цветом, `flat` — то же без затенения (лампочки, линзы).

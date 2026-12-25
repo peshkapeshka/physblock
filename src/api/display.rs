@@ -40,6 +40,13 @@ pub fn choice(
     put(block, title, true, Some((key, options)), Box::new(text));
 }
 
+/// Название блока для табло; каждый игрок видит его на своём языке.
+pub fn block_name(host: &dyn mod_api::Host, block: &str) -> Option<String> {
+    let id = mod_api::Identifier::parse(block).ok()?;
+    let stack = mod_api::ItemStack::new(host.item_key(&id)?, 1)?;
+    Some(crate::displaylink::item_name_json(host, &stack))
+}
+
 fn put(block: &str, title: &str, numeric: bool, choice: Option<(&'static str, &'static [&'static str])>, text: Text) {
     let block: &'static str = Box::leak(block.to_owned().into_boxed_str());
     BLOCKS.set(block, Source { block, title: Box::leak(title.to_owned().into_boxed_str()), text, numeric, choice });

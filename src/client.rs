@@ -1646,6 +1646,18 @@ pub fn pose_delta_for_animation() -> [f64; 3] {
     with(|st| st.last_carry.to_array())
 }
 
+/// Тела со своими участками: поза, начало участка и границы клеток (включительно).
+pub(crate) fn plotted() -> Vec<(u64, BodyPose, IVec3, [IVec3; 2])> {
+    let bodies: Vec<_> = with(|st| {
+        st.bodies.iter().filter_map(|(id, b)| {
+            let first = *b.outline.keys().next().or_else(|| b.shape.cells.keys().next())?;
+            let (lo, hi) = b.outline.keys().chain(b.shape.cells.keys()).fold((first, first), |(lo, hi), c| (lo.min(*c), hi.max(*c)));
+            Some((*id, b.pose?, [lo, hi]))
+        }).collect()
+    });
+    bodies.into_iter().filter_map(|(id, pose, cells)| Some((id, pose, crate::kinetics::client_plot(id)?, cells))).collect()
+}
+
 pub fn frame_pose(id: u64, partial: f64) -> Option<BodyPose> {
     with(|st| st.bodies.get(&id).and_then(|b| frame_pose_of(b, partial)))
 }

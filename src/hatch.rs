@@ -98,13 +98,9 @@ pub(crate) fn save(host: &mut dyn ServerHost, be: mod_api::BlockEntityRef, pos: 
 /// забирается из руки, прежний предмет-фильтр возвращается в инвентарь).
 /// Для люка и творческого ящика (у каждого — свой ключ данных).
 pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, player: mod_api::PlayerRef) {
-    let key = match kinetics::block_of(&transport::state_at(&*host, level, pos)) {
-        HATCH => KEY,
-        crate::creative::CRATE => crate::creative::KEY,
-        crate::detector::OBS | crate::detector::SWITCH => crate::detector::FILTER,
-        crate::fluids::SMART => crate::pipes::FILTER,
-        _ => return,
-    };
+    let state = transport::state_at(&*host, level, pos);
+    let block = kinetics::block_of(&state);
+    let Some(key) = crate::valuesettings::plain_key(block) else { return };
     // `ValueSettingsInputHandler.canInteract`: не с Shift и не в приключении.
     if player.entity().is_shift_key_down(&*host).unwrap_or(false)
         || !player.may_build(&*host).unwrap_or(true)
@@ -118,6 +114,11 @@ pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, pos: IV
     let held_id = in_hand.as_ref().map(|s| s.item().id(&*host).to_string()).unwrap_or_default();
     // `canShortInteract`.
     if held_id == "create:wrench" || held_id == "create:mechanical_arm" {
+        return;
+    }
+    if in_hand.as_ref().is_some_and(|s| !crate::api::filters::accepts(&*host, block, s)) {
+        let _ = player.action_bar(host, mod_api::Text::translate("create.logistics.filter.invalid_item", Vec::new()));
+        crate::valuesettings::deny(host, level, player);
         return;
     }
     let creative = player.is_creative(&*host).unwrap_or(false);

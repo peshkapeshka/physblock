@@ -49,3 +49,12 @@ pub fn tinted(draw: &mut dyn BlockEntityDrawContext, name: &str, argb: u32) {
         let _ = draw.terrain_model_colored(m, mod_api::TerrainModelOptions::default(), argb);
     }
 }
+
+/// То же, но без затенения граней: светящиеся линзы, лампочки, экраны.
+pub fn flat(draw: &mut dyn BlockEntityDrawContext, name: &str, argb: u32) {
+    if let Some(m) = crate::create::model_ref(name) {
+        let mut options = mod_api::TerrainModelOptions::default();
+        options.shade = mod_api::TerrainShade::Off;
+        let _ = draw.terrain_model_colored(m, options, argb);
+    }
+}

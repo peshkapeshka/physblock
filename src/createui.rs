@@ -795,6 +795,12 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let (face, center) = crate::engine::value_box(&a.state, a.pos, IVec3::from_array(a.face), a.point)?;
             return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: 0, pos: a.pos, face, center, rpm: 0, mode: crate::bearing::mode_of(&a.state), batch: false, strength: false, diode: false, handle: false, filter: None });
         }
+        if !sneaking && let Some(place) = crate::api::filters::aimed(&a.state, a.face, DVec3::from_array(a.point) - a.pos.as_dvec3()) {
+            let data = host.block_entity(entity.level(&*host)?, a.real_pos()?.to_array())?.data(&*host)?;
+            let has = crate::api::filters::item(&*host, &data).is_some();
+            let center = (a.pos.as_dvec3() + DVec3::from_array(place.center)).to_array();
+            return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(place.face), center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
+        }
         if let Some(set) = crate::api::values::amount(kinetics::block_of(&a.state)) {
             return if sneaking { None } else { amount_box_at(&*host, a, set) };
         }

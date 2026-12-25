@@ -27,7 +27,7 @@ pub fn on_tick(f: impl Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync + 
 pub struct Bodies<'a> {
     pub level: LevelRef,
     pub dimension: &'a str,
-    world: &'a mut LevelWorld,
+    pub(super) world: &'a mut LevelWorld,
 }
 
 impl<'a> Bodies<'a> {
@@ -135,6 +135,17 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
 /// Давление воздуха на высоте `y` в мире с потолком `top` (`min_y + height`), и для клиента.
 pub fn air_pressure(y: f64, top: f64) -> f64 {
     crate::air_pressure(y, top)
+}
+
+/// То же для кадра между тиками (`partial`): туда игра рисует саму постройку.
+pub fn shown_frame(point: [f64; 3], partial: f32) -> [f64; 3] {
+    let at = DVec3::from_array(point);
+    let cell = at.floor().as_ivec3();
+    let (body, local) = crate::kinetics::client_key(cell);
+    match crate::client::frame_pose(body, f64::from(partial)) {
+        Some(pose) if body != 0 => pose.to_world(local.as_dvec3() + (at - cell.as_dvec3())).to_array(),
+        _ => point,
+    }
 }
 
 /// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.

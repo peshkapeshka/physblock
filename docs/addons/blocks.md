@@ -105,6 +105,27 @@ values::Amount {
 `slot` говорит, на какой грани окошко и где его середина. Пока игрок ничего не выбрал, ключа в данных нет — считайте
 значение равным `default`. Рисует окошко тот же `values::render`.
 
+## Окошко фильтра — `api::filters`
+
+Клик кладёт в окошко образец предмета, предметы-фильтры Create забираются из руки и
+возвращаются. Сервер, прицел, рамку и буфер обмена physblock берёт на себя.
+
+```rust
+use physblock::api::filters::{self, Place};
+
+filters::Slot {
+    // Окошки: грань, середина в клетке и поворот предмета в плоскости грани.
+    places: |_state| vec![Place { face: [0, 1, 0], center: [0.5, 15.5 / 16.0, 0.5], turn: 0.0 }],
+    accepts: |_host, _item| true,
+}
+.register("mymod:detector");
+```
+
+* `filters::item(host, &nbt)` — что лежит в окошке, `filters::test(…)` — проходит ли предмет,
+  `filters::fluid(host, &item)` — жидкость в предмете.
+* В `block_entity_update_tag` отдайте клиенту `filters::saved(&nbt)`, в `block_entity_submit`
+  позовите `filters::render(…)`, а при сломе блока — `filters::drop(…)`.
+
 ## Корпус на вал — `api::encasing`
 
 `encasing::shaft("mymod:casing", "mymod:encased_shaft", None)` — клик предметом по валу Create ставит ваш блок с той же
@@ -137,6 +158,8 @@ fluids::world("mymod:oil", Fluid::new("mymod:fluid/oil_still")
 `.backwards()` — колесо крутится в обратную сторону. Имя текущей жидкости `mymod:flowing_oil` подставляется само.
 Плавать в ней Horizon не умеет: движение существ аддон считает сам.
 
+`fluids::at(host, level, pos)` — какая жидкость в клетке, источник или поток.
+
 ## Передатчик информации — `api::display`
 
 ```rust
@@ -153,6 +176,8 @@ display::source("mymod:sifter", "mymod.display.sifted", |host, level, pos| {
 display::choice("mymod:gauge", "mymod.display.gauge", "GaugeSelection", &["mymod.display.heat", "mymod.display.mass"],
     |host, level, pos, chosen| read(host, level, pos, chosen));
 ```
+
+`display::block_name(host, id)` — имя блока для строки табло; каждый игрок видит его на своём языке.
 
 ## Буфер обмена — `api::clipboard`
 

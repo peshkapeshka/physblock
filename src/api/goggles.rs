@@ -84,6 +84,11 @@ pub(crate) fn is_goggles(item: &str) -> bool {
 static GOGGLES: Table<Provider> = Table::new();
 static HOVER: Table<Provider> = Table::new();
 
+/// Клиент: надеты ли на игрока очки (или то, что их заменяет).
+pub fn worn(host: &dyn ClientHost) -> bool {
+    crate::createui::wears_goggles(host)
+}
+
 /// Строки, видные в очках. Нагрузку и мощность блок `KineticBlock` показывает и без этого —
 /// они пойдут следом.
 pub fn info(block: &str, lines: impl Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync + 'static) {

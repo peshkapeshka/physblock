@@ -64,6 +64,8 @@ goggles::info("mymod:sifter", |host, target, tip| {
 Текстуру внесите в `assets/minecraft/atlases/blocks.json`, а предмету дайте `asset_id` в `minecraft:equippable`, иначе
 над головой будет висеть его значок.
 
+`goggles::worn(host)` на клиенте отвечает, надеты ли на игрока очки или их замена: для своей шкалы на экране.
+
 `info` видно в очках, следом идут нагрузка и мощность. `hover` видно и без очков — для предупреждений. `target.data` — то,
 что сервер прислал в `block_entity_update_tag`. Пустая подсказка не показывается.
 

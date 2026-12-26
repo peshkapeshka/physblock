@@ -119,6 +119,7 @@ pub(crate) fn moved(dim: &str, map: &HashMap<IVec3, IVec3>) {
     if map.is_empty() {
         return;
     }
+    crate::api::bodies::moved(dim, map);
     with(|s| {
         let keys: Vec<(String, IVec3)> = s.ropes.keys().filter(|(d, o)| d == dim && (map.contains_key(o) || s.ropes[&(d.clone(), *o)].other != *o)).cloned().collect();
         let mut changed = false;

@@ -135,6 +135,27 @@ impl Bodies<'_> {
     }
 }
 
+type Moved = std::sync::Arc<dyn Fn(&str, &std::collections::HashMap<[i32; 3], [i32; 3]>) + Send + Sync>;
+
+static MOVED: std::sync::RwLock<Vec<Moved>> = std::sync::RwLock::new(Vec::new());
+
+/// На сервере: блоки переехали (`старая клетка → новая`) — собрались в тело или встали обратно.
+/// Кто помнит клетки других блоков, поправляет их здесь. Блоки участка появляются через несколько тиков.
+pub fn on_moved(f: impl Fn(&str, &std::collections::HashMap<[i32; 3], [i32; 3]>) + Send + Sync + 'static) {
+    MOVED.write().unwrap_or_else(|e| e.into_inner()).push(std::sync::Arc::new(f));
+}
+
+pub(crate) fn moved(dim: &str, map: &std::collections::HashMap<IVec3, IVec3>) {
+    let all = MOVED.read().unwrap_or_else(|e| e.into_inner()).clone();
+    if all.is_empty() {
+        return;
+    }
+    let map = map.iter().map(|(a, b)| (a.to_array(), b.to_array())).collect();
+    for f in all {
+        f(dim, &map);
+    }
+}
+
 pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, level: LevelRef) {
     crate::redlink::bodies_tick(host, &mut Bodies { level, dimension: dim, world });
     let ticks = TICKS.read().unwrap_or_else(|e| e.into_inner()).clone();

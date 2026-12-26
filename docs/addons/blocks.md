@@ -257,6 +257,9 @@ links::receiver(r, "mymod:radar", &kind, |h| {
 clicks::takes("mymod:hopper", |state, item| !state.is("full") && item == "minecraft:cake");
 ```
 
+Ванильному предмету, которому вы добавили действие, нужен `clicks::item("minecraft:slime_ball")`: тогда клик им по
+блоку постройки дойдёт до вашего `use_on`. Предметы аддона доходят и так.
+
 ## Снаряды картофельной пушки — `api::potato`
 
 `potato::ammo("minecraft:potato")` отвечает, чем и как стреляет предмет (урон, перезарядка, число снарядов), или `None`.

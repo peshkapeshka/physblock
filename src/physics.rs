@@ -309,6 +309,8 @@ pub struct Scene {
     pub kill_y: f64,
     /// Шарниры подшипников: ключ → шарнир.
     hinges: HashMap<u64, Hinge>,
+    /// Пары без столкновений на один шаг (`hold`).
+    holds: Vec<ImpulseJointHandle>,
     /// Клетки мира без коллизии для тел (подшипники: к ним вплотную крутится постройка).
     pub ignore_cells: HashSet<IVec3>,
     /// Верёвки: ключ → верёвка.
@@ -453,6 +455,7 @@ impl Scene {
             tick: 0,
             kill_y: -200.0,
             hinges: HashMap::new(),
+            holds: Vec::new(),
             ignore_cells: HashSet::new(),
             ropes: HashMap::new(),
             aligns: HashMap::new(),
@@ -1395,6 +1398,33 @@ impl Scene {
         true
     }
 
+    /// Сводить два тела один шаг: за `dt` точка `p2` тела `child` приходит в точку `p1` тела `parent`,
+    /// а поворот `child` относительно `parent` становится `turn`. Скорость делится по массам, поэтому
+    /// общий импульс пары не меняется; друг с другом тела в это время не сталкиваются.
+    pub fn hold(&mut self, parent: u64, child: u64, p1: DVec3, p2: DVec3, turn: DQuat, dt: f64) -> bool {
+        let (Some(p), Some(c)) = (self.pose(parent), self.pose(child)) else { return false };
+        let (Some(a), Some(b)) = (self.bodies.get(&parent).map(|b| b.handle), self.bodies.get(&child).map(|b| b.handle)) else { return false };
+        let com = c.com_world();
+        let rotation = p.rotation * turn;
+        let goal = p.to_world(p1) + rotation * (c.com_local - p2);
+        let mut spin = rotation * c.rotation.inverse();
+        if spin.w < 0.0 {
+            spin = -spin;
+        }
+        let ang = self.angvel(parent);
+        let slow = (goal - com) / dt - (self.point_velocity(child, com) - self.point_velocity(parent, com));
+        let (mp, mc) = (self.mass(parent), self.mass(child));
+        let all = (mp + mc).max(1e-9);
+        let own = self.point_velocity(parent, p.com_world()) - slow * (mc / all);
+        let other = self.point_velocity(child, com) + slow * (mp / all);
+        self.set_velocity(parent, own, ang);
+        self.set_velocity(child, other, ang + spin.to_scaled_axis() / dt);
+        let joint = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
+        let joint = self.world.insert_impulse_joint(a, b, joint);
+        self.holds.push(joint);
+        true
+    }
+
     /// Шарнир с ключом жив (оба тела на месте)?
     pub fn hinge_alive(&self, key: u64) -> bool {
         self.hinges.get(&key).is_some_and(|h| self.bodies.contains_key(&h.child) && h.parent.is_none_or(|p| self.bodies.contains_key(&p)))
@@ -1832,6 +1862,9 @@ impl Scene {
             pre(self, sub);
             self.world.integration_parameters.dt = sub;
             self.world.step_with_events(&self.hooks, &());
+        }
+        for joint in std::mem::take(&mut self.holds) {
+            self.world.remove_impulse_joint(joint);
         }
         let mut fell = Vec::new();
         let ids: Vec<u64> = self.bodies.keys().copied().collect();
@@ -2331,6 +2364,29 @@ mod tests {
         }
         let o = scene.slider_offset(3).unwrap();
         assert!((o - 2.0).abs() < 0.05, "{o}");
+    }
+
+    /// Связь на шаг сводит тела вплотную, и пара никуда не улетает.
+    #[test]
+    fn held_bodies_meet_and_stay() {
+        let mut scene = Scene::new();
+        let big: Vec<BlockSpec> = [0, 1].map(|x| BlockSpec::full(IVec3::new(x, 0, 0), Material::DEFAULT)).to_vec();
+        let one = scene.add_body(&big, DVec3::new(0.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        let two = scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material::DEFAULT)], DVec3::new(5.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        let (own, goal) = (DVec3::new(0.0, 0.5, 0.5), DVec3::new(2.0, 0.5, 0.5));
+        for t in 0..15 {
+            let (a, b) = (scene.pose(one).unwrap(), scene.pose(two).unwrap());
+            let now = a.to_local(b.to_world(own));
+            let share = if t < 9 { 0.3 } else { 1.0 };
+            assert!(scene.hold(one, two, now.lerp(goal, share), own, DQuat::IDENTITY, 0.05));
+            scene.step(0.05, crate::SUBSTEPS);
+        }
+        let (a, b) = (scene.pose(one).unwrap(), scene.pose(two).unwrap());
+        assert!(a.to_local(b.to_world(own)).distance(goal) < 0.05, "{:?}", a.to_local(b.to_world(own)));
+        // Вдоль оси пара стоит: общий импульс не меняется.
+        assert!(scene.point_velocity(one, a.com_world()).x.abs() < 0.2);
+        scene.step(0.05, crate::SUBSTEPS);
+        assert!(scene.holds.is_empty() && scene.world.impulse_joints.is_empty());
     }
 
     /// Подшипник: крест из блоков на горизонтальной оси крутится мотором шарнира, не падает

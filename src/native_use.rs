@@ -90,7 +90,7 @@ pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> b
     let sneaking = player.entity().is_shift_key_down(host).unwrap_or(false);
     let ours = create_click(&state, &held_id, train) && !(block && (sneaking || train));
     let target = foreign(&state) || ours;
-    if !target && !foreign(&held_id) {
+    if !target && !foreign(&held_id) && !crate::api::clicks::acts(&held_id) {
         return false;
     }
     let Some(base) = kinetics::client_plot(hit.body) else { return false };

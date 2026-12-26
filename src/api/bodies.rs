@@ -124,6 +124,45 @@ impl Bodies<'_> {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
     }
 
+    /// Поворот тела кватернионом `[x, y, z, w]`.
+    pub fn rotation(&self, body: u64) -> Option<[f64; 4]> {
+        self.world.scene.pose(body).map(|p| p.rotation.to_array())
+    }
+
+    /// Подвести `child` к `parent`: точка участка `at` должна прийти в точку участка `to`, а поворот
+    /// `child` в сетке `parent` стать `turn`. За этот тик проходится доля `share` остатка пути;
+    /// тела при этом не сталкиваются друг с другом. Звать каждый тик.
+    pub fn draw_together(&mut self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4], share: f64) -> bool {
+        let scene = &mut self.world.scene;
+        let (Some(c), Some(p)) = (scene.pose(child), scene.pose(parent)) else { return false };
+        let base = |id: u64| self.world.subs.get(&id).and_then(|s| s.plot).map(|b| b.as_dvec3());
+        let (Some(own), Some(home)) = (base(child), base(parent)) else { return false };
+        let point = DVec3::from_array(at) - own;
+        let now = p.to_local(c.to_world(point));
+        let spin = p.rotation.inverse() * c.rotation;
+        let turn = rapier3d_f64::glamx::DQuat::from_array(turn);
+        scene.hold(parent, child, now.lerp(DVec3::from_array(to) - home, share), point, spin.slerp(turn, share).normalize(), TICK)
+    }
+
+    fn docked(&self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> Option<(DVec3, rapier3d_f64::glamx::DQuat)> {
+        let base = self.world.subs.get(&child)?.plot?;
+        let goal = DVec3::from_array(self.to_world(parent, to)?);
+        let rotation = self.world.scene.pose(parent)?.rotation * rapier3d_f64::glamx::DQuat::from_array(turn);
+        Some((goal - rotation * (DVec3::from_array(at) - base.as_dvec3()), rotation))
+    }
+
+    /// Поставить `child` как в [`draw_together`](Self::draw_together) и сделать его блоки блоками `parent`.
+    /// `false` — место занято, тела остались порознь.
+    pub fn merge(&mut self, host: &mut dyn ServerHost, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> bool {
+        let Some((origin, rotation)) = self.docked(child, parent, at, to, turn) else { return false };
+        let Some(base) = self.world.subs.get(&parent).and_then(|s| s.plot) else { return false };
+        if self.world.subs.get(&child).is_none_or(|s| s.train.is_some()) {
+            return false;
+        }
+        self.world.scene.set_pose(child, origin, rotation);
+        crate::bearing::merge_into(host, self.dimension, self.world, self.level, child, parent, base, false)
+    }
+
     /// Ускорение свободного падения (вниз), м/с².
     pub fn gravity(&self) -> f64 {
         self.world.scene.gravity()
@@ -178,6 +217,11 @@ pub fn shown_frame(point: [f64; 3], partial: f32) -> [f64; 3] {
         Some(pose) if body != 0 => pose.to_world(local.as_dvec3() + (at - cell.as_dvec3())).to_array(),
         _ => point,
     }
+}
+
+/// На клиенте: чья это клетка участка; у обычного места мира — `None`.
+pub fn shown_body(pos: [i32; 3]) -> Option<u64> {
+    Some(crate::kinetics::client_key(IVec3::from_array(pos)).0).filter(|b| *b != 0)
 }
 
 /// На клиенте: стоит ли игрок на той постройке, чья это клетка.

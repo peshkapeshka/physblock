@@ -74,7 +74,7 @@ fn is_standing_sign(p: &str) -> bool {
 fn is_face_attached(id: &str) -> bool {
     matches!(
         id,
-        "create:analog_lever" | "create:clipboard" | "create:placard" | "create:steam_engine" | "create:factory_gauge" | "create:smart_fluid_pipe" | "create:stock_link"
+        "create:analog_lever" | "create:clipboard" | "create:placard" | "create:steam_engine" | "create:factory_gauge" | "create:smart_fluid_pipe" | "create:stock_link" | kinetics::ASSEMBLER
     )
 }
 
@@ -151,6 +151,13 @@ pub(crate) fn brittle(state: &str) -> bool {
                 | crate::whistle::ID
                 | crate::whistle::EXT
         )
+}
+
+/// Парус Create и парус аддона друг за друга не держатся (`SimBlockMovementChecks` Simulated).
+fn mixed_sails(a: &str, b: &str) -> bool {
+    let create = |s: &str| bearing::is_sail(kinetics::block_of(s));
+    let addon = |s: &str| crate::api::sails::of(s).is_some();
+    create(a) && addon(b) || addon(a) && create(b)
 }
 
 /// `BlockMovementChecks.isBlockAttachedTowards`: держится ли блок `state` за соседа в
@@ -611,7 +618,7 @@ impl Search<'_> {
                     }
                 }
                 let glue = if honeyed { None } else { self.glued(pos, n) };
-                let mut attached = !edge && attached_towards(&ns, -d);
+                let mut attached = !edge && attached_towards(&ns, -d) && !mixed_sails(&state, &ns);
                 // Выдвинутая липучка (`Contraption.moveBlock`, `isBlockAttachedTowards`): блок
                 // перед ней едет с ней, и она — с ним.
                 if !edge && crate::sticker::extended(&ns) && facing(&ns) == Some(-d) && !not_supportive(&state, d) {
@@ -952,6 +959,13 @@ mod create_parity {
             if !attached_towards(s, d) { bad.push(s) }
         }
         assert!(bad.is_empty(), "not attached in mod: {bad:#?}");
+    }
+    #[test]
+    fn assembler_leaves_the_world_before_its_support() {
+        for (s, d) in [("face=floor,facing=north", IVec3::NEG_Y), ("face=ceiling,facing=north", IVec3::Y), ("face=wall,facing=north", IVec3::Z)] {
+            let s = format!("simulated:physics_assembler[{s}]");
+            assert!(brittle(&s) && attached_towards(&s, d) && !attached_towards(&s, -d), "{s}");
+        }
     }
     #[test]
     fn immovable_matches_create() {

@@ -72,6 +72,23 @@ struct ImpactHooks {
 /// Удары слабее не записываются (м/с).
 const IMPACT_MIN: f64 = 1.5;
 
+/// Тоньше этого полоска касания — не упор.
+const SEAM: f64 = 0.05;
+
+/// Ложный упор верёвки в торец соседней секции мира: каждая — свой коллайдер, и точка, чуть
+/// просевшая в ровный пол, на стыке задевает торец полоской в глубину просадки. `n` — нормаль.
+fn seam(n: DVec3, points: impl Iterator<Item = DVec3>) -> bool {
+    let axis = n.abs().max_position();
+    if n[axis].abs() < 0.999 {
+        return false;
+    }
+    let (mut lo, mut hi) = (DVec3::MAX, DVec3::MIN);
+    for p in points {
+        (lo, hi) = (lo.min(p), hi.max(p));
+    }
+    (0..3).any(|k| k != axis && hi[k] - lo[k] < SEAM)
+}
+
 impl PhysicsHooks for ImpactHooks {
     fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext) {
         let (Some(c1), Some(c2)) = (ctx.colliders.get(ctx.collider1), ctx.colliders.get(ctx.collider2)) else { return };
@@ -81,6 +98,13 @@ impl PhysicsHooks for ImpactHooks {
         let (pos1, pos2) = (*c1.position(), *c2.position());
         let Some(m) = ctx.rigid_mut() else { return };
         let n = *m.normal;
+        // Точка верёвки ударов не наносит и на стыке секций мира не цепляется.
+        if u1 == u128::MAX || u2 == u128::MAX {
+            if (u1 == 0 || u2 == 0) && seam(n, m.manifold.points.iter().map(|c| pos1 * c.local_p1)) {
+                m.solver_contacts.clear();
+            }
+            return;
+        }
         let Some(pt) = m.manifold.points.iter().min_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal)) else { return };
         let p1 = pos1 * pt.local_p1;
         let p2 = pos2 * pt.local_p2;
@@ -322,15 +346,16 @@ struct Rope {
     length: f64,
 }
 
-/// Длина звена верёвки.
-pub const ROPE_SEG: f64 = 0.5;
+/// Длина звена верёвки (Simulated: `SEGMENT_LENGTH`).
+pub const ROPE_SEG: f64 = 1.0;
 /// Полуразмер точки-кубика верёвки (кубик, а не шар: шар с шарнирами в rapier 0.36
 /// ломает граф контактов).
 const ROPE_RADIUS: f64 = 0.12;
 /// Масса точки (Sable: 0.35).
 const ROPE_MASS: f64 = 0.35;
-/// Трение точки (Sable: 0.15).
-const ROPE_FRICTION: f64 = 0.15;
+/// Трение точки. В Sable 0.15, но с ним точка у ребра блока заклинивает: груз тянет её почти
+/// отвесно в опору, и отпущенная лебёдкой верёвка лежит петлёй, а груз не опускается.
+const ROPE_FRICTION: f64 = 0.0;
 /// Сопротивление воздуха точки (Sable: universal_drag по умолчанию).
 const ROPE_DRAG: f64 = 0.09;
 /// Мягкость шарниров звеньев (Sable: JOINT_SPRING_FREQUENCY, JOINT_SPRING_DAMPING_RATIO).
@@ -386,6 +411,22 @@ struct Hinge {
 impl Default for Scene {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Крыло тела: клетка и нормаль в его сетке, подъёмная сила и сопротивление вдоль нормали.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wing {
+    pub cell: IVec3,
+    pub normal: IVec3,
+    pub lift: f64,
+    pub drag: f64,
+}
+
+impl Wing {
+    /// Парус Create.
+    pub fn create(cell: IVec3, normal: IVec3) -> Self {
+        Wing { cell, normal, lift: 0.475, drag: 0.75 }
     }
 }
 
@@ -1536,6 +1577,7 @@ impl Scene {
             .mass(ROPE_MASS)
             .friction(ROPE_FRICTION)
             .friction_combine_rule(CoefficientCombineRule::Min)
+            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
             .restitution(0.0)
             .collision_groups(rope_groups())
             .user_data(u128::MAX)
@@ -1826,12 +1868,10 @@ impl Scene {
     }
 
     /// Подъёмная сила и сопротивление парусов тела — как `BlockSubLevelLiftProvider` Sable
-    /// (паруса Create работают крыльями). `sails` — клетки парусов и их нормали (сетка тела),
+    /// (паруса Create работают крыльями). `sails` — крылья тела в его сетке,
     /// `pressure` — давление воздуха в мировой точке. Импульс за `dt` секунд.
-    pub fn apply_lift(&mut self, id: u64, sails: &[(IVec3, IVec3)], dt: f64, pressure: impl Fn(DVec3) -> f64) {
-        const PARALLEL: f64 = 0.75;
+    pub fn apply_lift(&mut self, id: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
         const DIRECTIONLESS: f64 = 0.068_882_022_61;
-        const LIFT: f64 = 0.475;
         let Some(pose) = self.pose(id) else { return };
         let (lin, ang) = self.bodies.get(&id).and_then(|b|b.track.as_ref()).filter(|t| !t.solving)
             .map(|t|(t.velocity,t.angular)).unwrap_or_else(||(self.linvel(id),self.angvel(id)));
@@ -1841,8 +1881,8 @@ impl Scene {
         let com = pose.com_world();
         let mut total = DVec3::ZERO;
         let mut torque = DVec3::ZERO;
-        for (cell, normal) in sails {
-            let local = cell.as_dvec3() + 0.5;
+        for wing in sails {
+            let local = wing.cell.as_dvec3() + 0.5;
             let at = pose.to_world(local);
             let p = pressure(at);
             if p <= 0.0 {
@@ -1850,10 +1890,10 @@ impl Scene {
             }
             // Скорость центра паруса в сетке тела.
             let v = pose.rotation.inverse() * (lin + ang.cross(at - com));
-            let n = normal.as_dvec3();
-            let drag = n * (n.dot(v) * PARALLEL * p * dt);
+            let n = wing.normal.as_dvec3();
+            let drag = n * (n.dot(v) * wing.drag * p * dt);
             let free = v * (DIRECTIONLESS * p * dt);
-            let lift = n * ((v - drag).length() * LIFT * p * dt);
+            let lift = n * ((v - drag).length() * wing.lift * p * dt);
             // В Sable сумма вычитается из импульса тела.
             let f = -(pose.rotation * (drag + free + lift)) * SABLE_MASS;
             total += f;
@@ -2088,13 +2128,78 @@ mod tests {
         assert!(scene.add_rope(3, None, a, None, b, 12.0));
         run(&mut scene, 200);
         let pts = scene.rope_points(3).unwrap();
-        assert_eq!(pts.len(), 25);
+        assert_eq!(pts.len(), 13);
         let low = pts.iter().map(|p| p.y).fold(f64::MAX, f64::min);
         assert!(low > 0.0 && low < 0.2, "lowest {low}");
         // Лебёдка выбирает — звеньев меньше.
         scene.set_rope_length(3, 4.2);
         run(&mut scene, 100);
-        assert_eq!(scene.rope_points(3).unwrap().len(), 10);
+        assert_eq!(scene.rope_points(3).unwrap().len(), 6);
+    }
+
+    /// Лебёдка на плато отпускает верёвку, блок висит за краем: он опускается на всю отпущенную
+    /// длину, а не застревает, пока лишняя верёвка лежит петлёй у лебёдки.
+    #[test]
+    fn paid_out_rope_slides_over_the_edge() {
+        // Масса, скорость лебёдки, сколько тиков груз до этого висел, где край плато. Секции мира —
+        // отдельные коллайдеры, и при крае не на нуле под верёвкой лежит их стык.
+        let cases = [(0.5, 0.125, 40, 0), (1.0, 0.45, 300, 0), (2.0, 0.125, 200, 1), (2.0, 0.125, 200, 2), (1.0, 0.05, 40, 3)];
+        let bad: Vec<String> = std::thread::scope(|s| {
+            let runs: Vec<_> = cases.into_iter().map(|c| s.spawn(move || payout(c))).collect();
+            runs.into_iter().filter_map(|r| r.join().unwrap()).collect()
+        });
+        assert!(bad.is_empty(), "верёвка застряла: {bad:#?}");
+    }
+
+    /// Груз за краем плато на верёвке лебёдки; что пошло не так.
+    fn payout((mass, rate, rest, edge): (f64, f64, i32, i32)) -> Option<String> {
+        let mut scene = Scene::new();
+        scene.kill_y = -1000.0;
+        // Плато из блоков, как в игре (воксели), верх на 30, и корпус лебёдки на нём.
+        let plateau = |key: IVec3| {
+            let mut out = vec![];
+            for x in 0..16 {
+                for y in 0..16 {
+                    for z in 0..16 {
+                        let p = key * 16 + IVec3::new(x, y, z);
+                        if p.x < edge && (18..30).contains(&p.y) || p == IVec3::new(edge - 5, 30, 0) {
+                            let f = p.as_dvec3();
+                            out.push([f.x, f.y, f.z, f.x + 1.0, f.y + 1.0, f.z + 1.0]);
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let e = f64::from(edge);
+        let hook = BlockSpec { local: IVec3::Y, boxes: vec![[0.25, 0.0, 0.25, 0.75, 0.3, 0.75]], material: Material::DEFAULT };
+        let specs = [BlockSpec::full(IVec3::ZERO, Material { mass, ..Material::DEFAULT }), hook];
+        let id = scene.add_body(&specs, DVec3::new(e, 28.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        let (a, b, corner) = (DVec3::new(e - 4.5, 30.97, 0.5), DVec3::new(0.5, 1.47, 0.5), DVec3::new(e + 0.12, 30.12, 0.5));
+        let mut len = a.distance(corner) + corner.distance(scene.pose(id).unwrap().to_world(b));
+        assert!(scene.add_rope_along(8, None, a, Some(id), b, len, &[corner]));
+        let (mut tick, mut left) = (0, 200);
+        while left > 0 {
+            for key in scene.needed_sections(2.0, true) {
+                if !scene.has_section(key) {
+                    scene.set_section(key, &plateau(key));
+                }
+            }
+            if tick >= rest && len < 12.0 {
+                len += rate;
+                scene.set_rope_length(8, len);
+            } else if tick >= rest {
+                left -= 1;
+            }
+            scene.step(0.05, crate::SUBSTEPS);
+            tick += 1;
+        }
+        // По плато около 4.7, остальное — вниз.
+        let down = 30.0 - scene.pose(id).unwrap().to_world(b).y;
+        (down < 12.0 - 4.7 - 0.8).then(|| {
+            let line: Vec<String> = scene.rope_points(8).unwrap().iter().map(|p| format!("({:.2} {:.2} {:.2})", p.x - e, p.y, p.z)).collect();
+            format!("масса {mass}, {rate} за тик, висел {rest}, край {edge}: опустился на {down:.2}; {}", line.join(" "))
+        })
     }
 
     /// Провисшая через стену верёвка выбирается лебёдкой: скользит по углам, не цепляется.
@@ -2264,12 +2369,27 @@ mod tests {
     }
 
     #[test]
+    fn sail_without_lift_only_brakes_along_its_normal() {
+        let push = |normal: IVec3| {
+            let mut scene = Scene::new();
+            let block = BlockSpec::full(IVec3::ZERO, Material::DEFAULT);
+            let id = scene.add_body(&[block], DVec3::new(0.0, 200.0, 0.0), DQuat::IDENTITY, DVec3::X * 10.0, DVec3::ZERO).unwrap();
+            let before = scene.linvel(id);
+            scene.apply_lift(id, &[Wing { cell: IVec3::ZERO, normal, lift: 0.0, drag: 1.75 }], 0.05, |_| 1.0);
+            scene.linvel(id) - before
+        };
+        let (along, across) = (push(IVec3::X), push(IVec3::Y));
+        assert!(along.x < across.x * 20.0 && across.x < 0.0, "{along} {across}");
+        assert!(along.y.abs() < 1e-9 && across.y.abs() < 1e-9);
+    }
+
+    #[test]
     fn sail_slows_a_falling_body() {
         let fall = |sail: bool| {
             let mut scene = Scene::new();
             let cells: Vec<BlockSpec> = (0..3).flat_map(|x| (0..3).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), Material { mass: 0.15, ..Material::DEFAULT }))).collect();
             let id = scene.add_body(&cells, DVec3::new(0.0, 200.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
-            let sails: Vec<(IVec3, IVec3)> = cells.iter().map(|c| (c.local, IVec3::NEG_Y)).collect();
+            let sails: Vec<Wing> = cells.iter().map(|c| Wing::create(c.local, IVec3::NEG_Y)).collect();
             for _ in 0..60 {
                 if sail {
                     scene.apply_lift(id, &sails, 0.05, |_| 1.0);

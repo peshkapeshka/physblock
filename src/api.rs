@@ -31,9 +31,15 @@ pub mod kinetics;
 pub mod materials;
 pub mod potato;
 pub mod rays;
+pub mod sails;
 pub mod storage;
 pub mod values;
 pub mod wrench;
+
+/// Можно ли поставить блок на место этого, как на воздух, воду или траву.
+pub fn replaceable(block: &str) -> bool {
+    crate::createui::replaceable(block)
+}
 
 /// Всё нужное одной строкой: `use physblock::api::prelude::*;`.
 pub mod prelude {

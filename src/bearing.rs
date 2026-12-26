@@ -1019,14 +1019,20 @@ pub(crate) fn sail_material(
     } else {
         state
     };
+    windmill_sail(host, state)
+}
+
+/// Крутит ли блок ветряной подшипник: тег Create или парус аддона.
+fn windmill_sail(host: &dyn Host, state: BlockState) -> bool {
     host.block_in_tag(state.block(), "create:windmill_sails") == Some(true)
+        || host.block_state_string(state).is_some_and(|s| crate::api::sails::of(&s).is_some())
 }
 
 fn count_sails(host: &dyn Host, level: LevelRef, world: &LevelWorld, child: u64) -> usize {
     world.subs.get(&child).map_or(0, |sub| {
         sub.visuals.iter().filter(|v| {
             sub.plot.map_or_else(
-                || host.block_in_tag(v.state.block(), "create:windmill_sails") == Some(true),
+                || windmill_sail(host, v.state),
                 |base| sail_material(host, level, v.state, base + v.local),
             )
         }).count()
@@ -1042,7 +1048,7 @@ fn sub_cells(host: &dyn Host, level: LevelRef, world: &LevelWorld, child: u64, s
             offset: (v.local - start).to_array(),
             state: host.block_state_string(v.state).unwrap_or_default(),
             sail: sub.plot.map_or_else(
-                || host.block_in_tag(v.state.block(), "create:windmill_sails") == Some(true),
+                || windmill_sail(host, v.state),
                 |base| sail_material(host, level, v.state, base + v.local),
             ),
         })

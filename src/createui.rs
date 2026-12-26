@@ -1991,7 +1991,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     crate::chassisrange::draw(draw, cam, partial);
     crate::create_outlines::draw_boxes(draw, cam, partial);
     // Рамка выделения блока тела под прицелом (как ванильная: чёрная, 40 %).
-    for (a, b) in crate::client::aim_outline_lines() {
+    for (a, b) in crate::client::aim_outline_lines(f64::from(partial)) {
         lines.push(line(a, b, 0x66_000000, 2.0));
     }
     if !quads.is_empty() {

@@ -233,11 +233,12 @@ fn raycast_outlines<'a>(outline: impl Iterator<Item=(&'a IVec3, &'a Vec<[f64; 6]
 }
 
 /// Рамка выделения блока тела под прицелом: отрезки в мире.
-pub fn aim_outline_lines() -> Vec<(DVec3, DVec3)> {
+pub fn aim_outline_lines(partial: f64) -> Vec<(DVec3, DVec3)> {
     with(|st| {
         let Some(hit) = st.aimed else { return Vec::new() };
         let Some(b) = st.bodies.get(&hit.body) else { return Vec::new() };
-        let (Some(pose), Some(boxes)) = (&b.pose, b.outline.get(&hit.cell)) else { return Vec::new() };
+        // Поза кадра, как у самих блоков: по позе тика рамка на ходу дёргалась.
+        let (Some(pose), Some(boxes)) = (frame_pose_of(b, partial), b.outline.get(&hit.cell)) else { return Vec::new() };
         let c = hit.cell.as_dvec3();
         let mut out = Vec::new();
         for bx in boxes {
@@ -298,6 +299,9 @@ struct ClientBody {
     /// Сколько ещё тиков держать запас в очереди: пакеты недавно шли неровно (два за тик).
     /// Пока они идут ровно, тело показывается без задержки.
     jitter: u32,
+    /// Сколько поз сервера вступило в силу в этот тик: ноль, если пакет опоздал, больше одной —
+    /// если тело догоняло.
+    steps: u32,
     /// Поза на прошлом тике клиента: кадры рисуют тело между ней и `pose`, как и игрока.
     prev_frame: Option<BodyPose>,
 }
@@ -351,6 +355,10 @@ struct ClientState {
     following: bool,
     /// Ход тела, перенёсшего игрока в прошлый тик (блоков за тик).
     last_carry: DVec3,
+    /// Сколько тиков подряд телу под игроком не приходила поза (`last_carry` — ещё прежний).
+    carry_age: u32,
+    /// Ход стены тела, толкнувшей игрока в этот тик (Sable: толчок тоже даёт `inheritedMotion`).
+    push: DVec3,
     /// Body and pre/post carry feet for the current tick only (unmounted F5 visual).
     standing_frame: Option<(u64, DVec3, DVec3)>,
     /// Унаследованный ход (Sable `inheritedMotion`): сошедший или спрыгнувший с движущегося
@@ -532,7 +540,7 @@ pub fn on_shape(msg: ShapeMsg) {
                 b.outline = outline;
             }
             None => {
-                st.bodies.insert(id, ClientBody { train_edits, train: msg.train, shape, outline, pose: None, raw: None, shift: DVec3::ZERO, consumed: None, item_seen: [None; 2], item_poses: None, queue: VecDeque::new(), jitter: 0, prev_frame: None });
+                st.bodies.insert(id, ClientBody { train_edits, train: msg.train, shape, outline, pose: None, raw: None, shift: DVec3::ZERO, consumed: None, item_seen: [None; 2], item_poses: None, queue: VecDeque::new(), jitter: 0, steps: 0, prev_frame: None });
             }
         }
         for (&(body, cell), pred) in &mut st.predicted {
@@ -1176,6 +1184,13 @@ pub fn collide_bodies(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: bool
 
 /// То же, и что тела сделали с ходом.
 pub fn collide_bodies_hit(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: bool) -> ([f64; 3], walk::Hit) {
+    let (m, hit, _) = collide_bodies_push(pos, m, max_step, on_ground);
+    (m, hit)
+}
+
+/// То же и ход стены тела, толкнувшей игрока.
+fn collide_bodies_push(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: bool) -> ([f64; 3], walk::Hit, DVec3) {
+    let mut push = DVec3::ZERO;
     let mut hit = walk::Hit::default();
     let feet = DVec3::from_array(pos);
     let mut m = DVec3::from_array(m);
@@ -1203,11 +1218,22 @@ pub fn collide_bodies_hit(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: 
                 continue;
             };
             let (r, h) = collide_substeps(&b.shape, &from, pose, feet, m, max_step, on_ground);
+            if h.horizontal {
+                push = pushed(r - m, crate::shape::carry_point(&from, pose, feet) - feet).unwrap_or(push);
+            }
             m = r;
             hit = hit.or(h);
         }
     });
-    (m.to_array(), hit)
+    (m.to_array(), hit, push)
+}
+
+/// Ход стены, вытолкнувшей игрока на `out`, вдоль этого толчка; `body` — ход точки тела у игрока.
+/// `None` — игрок сам упёрся в стену, а она от него уходит или стоит.
+fn pushed(out: DVec3, body: DVec3) -> Option<DVec3> {
+    let n = DVec3::new(out.x, 0.0, out.z).normalize_or_zero();
+    let speed = body.dot(n);
+    (speed > 1e-4).then_some(n * speed)
 }
 
 /// Подшаги столкновения с телом, сдвинувшимся из `from` в `to` за этот тик.
@@ -1342,7 +1368,8 @@ pub fn after_move_sneak(before: [f64; 3], before_on_ground: bool, after: [f64; 3
             m = back_off_bodies(b, want, max_step.max(0.0));
         }
     }
-    let (r, hit) = collide_bodies_hit(before, m.to_array(), max_step, before_on_ground);
+    let (r, hit, push) = collide_bodies_push(before, m.to_array(), max_step, before_on_ground);
+    with(|st| st.push = push);
     let mut r = DVec3::from_array(r);
     let mut hit = hit;
     // Стоящий на земле мира игрок упёрся в стену или нижний край наклонённого тела. Шаг
@@ -1442,7 +1469,7 @@ pub fn carry(pos: [f64; 3], _vel: [f64; 3], on_ground: bool, flying: bool) -> Op
     let p0 = DVec3::from_array(pos);
     with(|st| {
         advance_poses(st);
-        let mut moved: Option<(DVec3, f64)> = None;
+        let mut moved: Option<(DVec3, f64, u32)> = None;
         let mut best_rise = f64::MIN;
         let mut supported = false;
         let mut riding = Vec::new();
@@ -1465,7 +1492,7 @@ pub fn carry(pos: [f64; 3], _vel: [f64; 3], on_ground: bool, flying: bool) -> Op
             let np = crate::shape::carry_point(from, to, p0);
             if np.y - p0.y > best_rise {
                 best_rise = np.y - p0.y;
-                moved = Some((np, crate::shape::yaw_delta(from, to)));
+                moved = Some((np, crate::shape::yaw_delta(from, to), b.steps));
             }
         }
         let run_over = (on_ground && !supported && !flying).then(|| run_over_by(st, p0)).flatten();
@@ -1489,21 +1516,31 @@ pub fn carry(pos: [f64; 3], _vel: [f64; 3], on_ground: bool, flying: bool) -> Op
         if flying {
             st.inherit = DVec3::ZERO;
         }
-        st.last_carry = DVec3::ZERO;
+        // Поза опоздала — тело не остановилось: ход прошлых тиков ещё в силе, и прыжок именно в
+        // этот тик не оставит игрока висеть на месте. Стоящее тело поз не шлёт.
+        st.carry_age += 1;
+        if !supported || st.carry_age > LATE_POSES {
+            st.last_carry = DVec3::ZERO;
+        }
         st.standing_frame = None;
-        let (p, yaw) = moved?;
+        let (p, yaw, steps) = moved?;
         st.yaw += yaw;
         let d = p - p0;
+        // Догоняя, тело проходит за тик несколько поз; его ход — один шаг.
+        st.last_carry = d / f64::from(steps.max(1));
+        st.carry_age = 0;
         if d.length_squared() < 1e-14 {
             return None;
         }
-        st.last_carry = d;
         if let [id] = st.riding.as_slice() { st.standing_frame = Some((*id, p0, p)); }
         st.carried = d.to_array();
         st.before = Some((p.to_array(), on_ground));
         Some(p.to_array())
     })
 }
+
+/// Столько тиков без позы сервера тело под игроком считается движущимся по-прежнему.
+const LATE_POSES: u32 = 3;
 
 /// Вагон, который за этот тик наехал на игрока, стоящего на земле мира
 /// (`ContraptionCollider.handleDamageFromTrain`, сторона клиента).
@@ -1532,6 +1569,7 @@ fn advance_poses(st: &mut ClientState) {
     let now = st.tick;
     for b in st.bodies.values_mut() {
         b.prev_frame = b.pose;
+        b.steps = 0;
         // Как буфер интерполяции Sable: тело показывается на тик позже, чем пришла поза,
         // зато пропущенный или опоздавший пакет не останавливает его на тик (поза в запасе
         // уже есть). Одна поза за тик; запас больше одной — догнать, пропустив лишние (задержка
@@ -1544,10 +1582,12 @@ fn advance_poses(st: &mut ClientState) {
         if ready {
             if let Some((p, _)) = b.queue.pop_front() {
                 b.raw = Some(p);
+                b.steps += 1;
             }
         }
         while b.queue.len() > hold {
             b.raw = b.queue.pop_front().map(|(p, _)| p);
+            b.steps += 1;
         }
         b.pose = b.raw.map(|p| moved(p, b.shift));
     }
@@ -1714,16 +1754,32 @@ pub fn inherit_pre() -> Option<[f64; 3]> {
 /// После шага игрока (миксин after_move): убрать из скорости затухший с ней унаследованный
 /// ход — он затухает сам, медленнее ванильного сопротивления воздуха (как в Sable: ×0.99 за
 /// тик в воздухе, на земле горизонталь ×0.7 и вертикаль 0, упёрся в стену — ×0.8).
-pub fn inherit_post(velocity: [f64; 3], on_ground: bool, wall: bool) -> Option<[f64; 3]> {
+pub fn inherit_post(velocity: [f64; 3], was_on_ground: bool, on_ground: bool, wall: bool) -> Option<[f64; 3]> {
     with(|st| {
         let added = std::mem::take(&mut st.inherit_added);
+        let push = std::mem::take(&mut st.push);
         if added == DVec3::ZERO {
+            // Толкнула стена постройки: игрок летит с её ходом и дальше.
+            if push != DVec3::ZERO {
+                st.inherit = push;
+            }
             return None;
         }
         // Ванильное затухание скорости за тик: по горизонтали 0.91 в воздухе (на земле —
-        // ещё и скользкость блока, обычно 0.6), по вертикали 0.98.
-        let h = if on_ground { 0.546 } else { 0.91 };
-        let v = DVec3::from_array(velocity) - added * DVec3::new(h, 0.98, h);
+        // ещё и скользкость блока, обычно 0.6), по вертикали 0.98. Земля — та, что была до шага:
+        // в тик посадки скорость гаснет ещё как в воздухе.
+        let h = if was_on_ground { 0.546 } else { 0.91 };
+        let mut v = DVec3::from_array(velocity) - added * DVec3::new(h, 0.98, h);
+        // Удар уже обнулил ход по этой оси, вместе с унаследованным: вычесть его ещё раз —
+        // отбросить игрока назад, а при посадке подкинуть.
+        for k in [0, 2] {
+            if velocity[k] == 0.0 {
+                v[k] = 0.0;
+            }
+        }
+        if on_ground {
+            v.y = velocity[1];
+        }
         let mut i = st.inherit * 0.99;
         if on_ground {
             i.x *= 0.7;
@@ -1738,7 +1794,7 @@ pub fn inherit_post(velocity: [f64; 3], on_ground: bool, wall: bool) -> Option<[
         if i.length_squared() < 1e-7 {
             i = DVec3::ZERO;
         }
-        st.inherit = i;
+        st.inherit = if push == DVec3::ZERO { i } else { DVec3::new(push.x, i.y, push.z) };
         Some(v.to_array())
     })
 }
@@ -1972,7 +2028,7 @@ mod tests {
         assert_eq!(slope_turn(from, to, 0.0), 0.0);
     }
 
-    fn slab_msg() -> ShapeMsg {
+    pub(super) fn slab_msg() -> ShapeMsg {
         let mut cells = Vec::new();
         for x in 0..4 {
             for z in 0..4 {
@@ -1982,7 +2038,7 @@ mod tests {
         ShapeMsg { train: false, dim: "test".into(), body: 7, cells }
     }
 
-    fn pose_msg(x: f64, y: f64) -> PoseMsg {
+    pub(super) fn pose_msg(x: f64, y: f64) -> PoseMsg {
         PoseMsg { body: 7, ox: x, oy: y, oz: 0.0, qx: 0.0, qy: 0.0, qz: 0.0, qw: 1.0 }
     }
 
@@ -2466,7 +2522,7 @@ mod fall_tests {
         p = carry(p, [0.0; 3], true, false).expect("тело несёт игрока");
         assert!((p[0] - 1.8).abs() < 1e-9);
         assert!(inherit_pre().is_none(), "на теле ход не наследуется");
-        let _ = inherit_post([0.0; 3], true, false);
+        let _ = inherit_post([0.0; 3], true, true, false);
         // Прыжок: ступни над телом.
         pose(0.6);
         p[1] = 1.6;
@@ -2474,11 +2530,46 @@ mod fall_tests {
         let i = inherit_pre().expect("сошёл — наследует ход");
         assert!((i[0] - 0.3).abs() < 1e-9 && i[1].abs() < 1e-9, "{i:?}");
         // Ваниль погасила скорость в воздухе (×0.91): поправка убирает затухшую часть.
-        let v = inherit_post([0.3 * 0.91, 0.3, 0.0], false, false).unwrap();
+        let v = inherit_post([0.3 * 0.91, 0.3, 0.0], false, false, false).unwrap();
         assert!(v[0].abs() < 1e-9, "{v:?}");
         assert!((inherit_pre().unwrap()[0] - 0.297).abs() < 1e-9);
-        let _ = inherit_post([0.0; 3], true, false);
+        let _ = inherit_post([0.0; 3], true, true, false);
         clear();
+    }
+
+    /// Поза опоздала ровно в тик прыжка: игрок всё равно летит с ходом тела. Приземление и удар
+    /// о стену не вычитают унаследованный ход второй раз.
+    #[test]
+    fn jump_on_a_late_pose_keeps_the_motion() {
+        let _g = super::tests_lock();
+        clear();
+        on_shape(super::tests::slab_msg());
+        let pose = |x: f64| on_sync(SyncMsg { seat: None, dim: "test".into(), train_control: None, reset: false, removed: vec![], poses: vec![super::tests::pose_msg(x, 64.0)] });
+        pose(0.0);
+        let mut p = [1.5, 65.0, 1.5];
+        let _ = carry(p, [0.0; 3], true, false);
+        for i in 1..4 {
+            pose(f64::from(i) * 0.5);
+            p = carry(p, [0.0; 3], true, false).expect("тело несёт игрока");
+        }
+        assert!(carry(p, [0.0; 3], true, false).is_none(), "позы нет — тело на месте");
+        p[1] += 0.42;
+        let _ = carry(p, [0.0, 0.33, 0.0], false, false);
+        assert!((inherit_pre().expect("ход не потерян")[0] - 0.5).abs() < 1e-9);
+        // Посадка: скорость погасла как в воздухе, и лишнего толчка вперёд не остаётся.
+        let v = inherit_post([0.5 * 0.91, -0.0784, 0.0], false, true, false).unwrap();
+        assert!(v[0].abs() < 1e-9 && v[1] == -0.0784, "{v:?}");
+        let _ = inherit_pre();
+        assert_eq!(inherit_post([0.0, -0.0784, 0.0], true, true, true).unwrap(), [0.0, -0.0784, 0.0]);
+        clear();
+    }
+
+    /// Стена постройки толкает игрока: он получает её ход, но не когда сам упёрся в неё.
+    #[test]
+    fn wall_hands_its_motion_to_the_pushed_player() {
+        assert_eq!(pushed(DVec3::new(0.2, 0.0, 0.0), DVec3::new(0.5, 0.1, 0.3)), Some(DVec3::new(0.5, 0.0, 0.0)));
+        assert_eq!(pushed(DVec3::new(-0.2, 0.0, 0.0), DVec3::new(0.5, 0.0, 0.0)), None);
+        assert_eq!(pushed(DVec3::new(-0.2, 0.0, 0.0), DVec3::ZERO), None);
     }
 
     /// Пластина из игры, чуть повёрнутая, лежит на песке; игрок стоит вплотную к ней на полу

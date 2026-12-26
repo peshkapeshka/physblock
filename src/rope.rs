@@ -639,8 +639,7 @@ fn end_frame(e: &NetEnd, partial: f64) -> Option<DVec3> {
 }
 
 /// Линия верёвки в кадре: концы в позах тел, точки физики — между прошлым и новым
-/// сообщением по доле тика, сглаженные сплайном Катмулла — Рома (верёвка гладкая, а не
-/// ломаная из звеньев). Без точек физики — парабола провиса.
+/// сообщением по доле тика. Как в Simulated, звенья прямые. Без точек физики — парабола провиса.
 fn rope_line(r: &NetRope, prev: Option<&Vec<DVec3>>, partial: f64) -> Option<Vec<DVec3>> {
     let (a, b) = (end_frame(&r.a, partial)?, end_frame(&r.b, partial)?);
     if (a.distance(b) - r.length).abs() > 200.0 {
@@ -648,7 +647,7 @@ fn rope_line(r: &NetRope, prev: Option<&Vec<DVec3>>, partial: f64) -> Option<Vec
     }
     let now = net_points(r);
     if now.is_empty() {
-        let n = ((r.length.max(a.distance(b)) * 2.0).ceil() as usize).clamp(2, 128);
+        let n = (r.length.max(a.distance(b)).ceil() as usize).clamp(1, 128);
         return Some((0..=n).map(|i| sag_point(a, b, r.length, i as f64 / n as f64)).collect());
     }
     let t = partial.clamp(0.0, 1.0);
@@ -656,27 +655,11 @@ fn rope_line(r: &NetRope, prev: Option<&Vec<DVec3>>, partial: f64) -> Option<Vec
     ctrl.push(a);
     ctrl.extend(now.iter().enumerate().map(|(i, p)| prev.and_then(|v| v.get(i)).map_or(*p, |q| q.lerp(*p, t))));
     ctrl.push(b);
-    Some(smooth(&ctrl, 3))
-}
-
-/// Сплайн Катмулла — Рома (центростремительный по длинам хорд не нужен: звенья равные)
-/// через точки `p`, по `k` отрезков на звено.
-fn smooth(p: &[DVec3], k: usize) -> Vec<DVec3> {
-    if p.len() < 3 {
-        return p.to_vec();
+    // Только что выпущенное звено ещё не видно.
+    while ctrl.len() > 2 && ctrl[0].distance_squared(ctrl[1]) < 1e-3 {
+        ctrl.remove(0);
     }
-    let at = |i: isize| p[i.clamp(0, p.len() as isize - 1) as usize];
-    let mut out = Vec::with_capacity((p.len() - 1) * k + 1);
-    for i in 0..p.len() - 1 {
-        let (p0, p1, p2, p3) = (at(i as isize - 1), at(i as isize), at(i as isize + 1), at(i as isize + 2));
-        for j in 0..k {
-            let t = j as f64 / k as f64;
-            let (t2, t3) = (t * t, t * t * t);
-            out.push(0.5 * ((2.0 * p1) + (p2 - p0) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (3.0 * p1 - p0 - 3.0 * p2 + p3) * t3));
-        }
-    }
-    out.push(*p.last().unwrap());
-    out
+    Some(ctrl)
 }
 
 /// Точка верёвки длиной `len` между `a` и `b` в доле `t`: провис параболой вниз
@@ -695,41 +678,53 @@ fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
     mod_api::LightCoords::new(block, sky).unwrap_or(mod_api::LightCoords::FULL_BRIGHT)
 }
 
-/// Отрезок верёвки `p0`→`p1`: модель `rope/rope` (столбик 3×16×3 по Y) растянута вдоль.
-fn segment(host: &dyn ClientHost, p0: DVec3, p1: DVec3) -> Option<mod_api::ModelInstance> {
-    let d = p1 - p0;
-    if d.length_squared() < 1e-6 {
-        return None;
+/// Поворот звена, идущего вдоль `d`: от вертикали кратчайшей дугой; у звена вниз — от низа,
+/// чтобы у отвесной верёвки грани не крутились.
+fn turn(d: DVec3) -> DQuat {
+    if d.y < -0.15 {
+        DQuat::from_rotation_arc(DVec3::NEG_Y, d) * DQuat::from_rotation_z(std::f64::consts::PI)
+    } else {
+        DQuat::from_rotation_arc(DVec3::Y, d)
     }
-    let y = d;
-    let up = if d.normalize().y.abs() > 0.9 { DVec3::X } else { DVec3::Y };
-    let x = d.cross(up).normalize();
-    let z = x.cross(d.normalize()).normalize();
-    let mut tr = [0.0f32; 12];
-    for i in 0..3 {
-        tr[i * 4] = x[i] as f32;
-        tr[i * 4 + 1] = y[i] as f32;
-        tr[i * 4 + 2] = z[i] as f32;
-    }
-    let at = p0 - x * 0.5 - z * 0.5;
-    Some(mod_api::ModelInstance::new(at.to_array(), tr, 0xFFFF_FFFF, light_at(host, (p0 + p1) * 0.5), mod_api::Overlay::NONE))
 }
 
-/// Мировой проход: верёвки.
+/// Модель в точке `at`: повёрнута на `q`, растянута вдоль на `len`, её точка `pivot` — в `at`.
+fn placed(host: &dyn ClientHost, at: DVec3, q: DQuat, len: f64, pivot: DVec3) -> mod_api::ModelInstance {
+    let axes = [q * DVec3::X, q * DVec3::Y * len, q * DVec3::Z];
+    let mut tr = [0.0f32; 12];
+    for i in 0..3 {
+        for (k, a) in axes.iter().enumerate() {
+            tr[i * 4 + k] = a[i] as f32;
+        }
+    }
+    let corner = at - axes[0] * pivot.x - axes[1] * pivot.y - axes[2] * pivot.z;
+    mod_api::ModelInstance::new(corner.to_array(), tr, 0xFFFF_FFFF, light_at(host, at), mod_api::Overlay::NONE)
+}
+
+/// Мировой проход: верёвки. Звено — модель `rope/rope` с одной полной текстурой на звено, на
+/// стыках звеньев — `rope/knot` (вид `RopeStrandRenderer` Simulated).
 pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, partial: f32) {
-    let Some(model) = crate::create::model_ref("simulated:block/rope/rope") else { return };
+    let (Some(link), Some(knot)) = (crate::create::model_ref("simulated:block/rope/rope"), crate::create::model_ref("simulated:block/rope/knot")) else { return };
     let (ropes, prev) = with_client(|c| (c.ropes.clone(), c.prev.clone()));
-    let mut inst = Vec::new();
+    let (mut links, mut knots) = (Vec::new(), Vec::new());
     for (i, r) in ropes.iter().enumerate() {
         let Some(line) = rope_line(r, prev.get(i), partial as f64) else { continue };
-        for w in line.windows(2) {
-            if let Some(s) = segment(host, w[0], w[1]) {
-                inst.push(s);
+        for (k, w) in line.windows(2).enumerate() {
+            let len = w[0].distance(w[1]);
+            if len < 1e-3 {
+                continue;
+            }
+            let q = turn((w[1] - w[0]) / len);
+            links.push(placed(host, w[0], q, len, DVec3::new(0.5, 0.0, 0.5)));
+            if k > 0 {
+                knots.push(placed(host, w[0], q, 1.0, DVec3::splat(0.5)));
             }
         }
     }
-    if !inst.is_empty() {
-        let _ = draw.draw_model_instances(model, &inst[..inst.len().min(16_000)]);
+    for (model, list) in [(link, links), (knot, knots)] {
+        if !list.is_empty() {
+            let _ = draw.draw_model_instances(model, &list[..list.len().min(16_000)]);
+        }
     }
 }
 
@@ -827,6 +822,13 @@ mod tests {
         assert!((sag_point(a, b, 10.0, 0.5).y - 10.0).abs() < 1e-9);
         let mid = sag_point(a, b, 11.0, 0.5);
         assert!((mid.y - (10.0 - (30.0f64 / 8.0).sqrt())).abs() < 1e-9, "{mid:?}");
+    }
+
+    #[test]
+    fn links_turn_along_the_rope() {
+        for d in [DVec3::Y, DVec3::NEG_Y, DVec3::X, DVec3::NEG_Z, DVec3::new(0.3, -0.9, 0.1).normalize(), DVec3::new(-0.6, 0.5, 0.2).normalize()] {
+            assert!((turn(d) * DVec3::Y).distance(d) < 1e-9, "{d}");
+        }
     }
 
     #[test]

@@ -33,7 +33,7 @@ fn physblock_after_move(game: &mut Game<'_>) {
                     }
                 }
                 let v = player.velocity;
-                if let Some(nv) = mod_physblock::client::inherit_post([v.x, v.y, v.z], player.ground.on_ground, wall || player.collision.horizontal) {
+                if let Some(nv) = mod_physblock::client::inherit_post([v.x, v.y, v.z], before_on_ground, player.ground.on_ground, wall || player.collision.horizontal) {
                     player.velocity = horizon_core::geometry::Vec3::new(nv[0], nv[1], nv[2]);
                 }
             }

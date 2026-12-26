@@ -1555,14 +1555,17 @@ fn floating_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(levitation::Floating,
 
 /// Паруса тела: клетка и нормаль крыла в сетке тела (Sable: нормаль — против `facing`
 /// паруса). Каркас паруса тоже крыло (в Create это тот же блок).
-fn sail_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(IVec3, IVec3)> {
-    static NORMALS: Mutex<Option<HashMap<BlockState, Option<IVec3>>>> = Mutex::new(None);
+fn sail_cells(host: &dyn Host, sub: &SubLevel) -> Vec<physics::Wing> {
+    static NORMALS: Mutex<Option<HashMap<BlockState, Option<physics::Wing>>>> = Mutex::new(None);
     let mut g = NORMALS.lock().unwrap_or_else(|e| e.into_inner());
     let cache = g.get_or_insert_with(HashMap::new);
     let mut out = Vec::new();
     for v in &sub.visuals {
         let n = *cache.entry(v.state).or_insert_with(|| {
             let text = host.block_state_string(v.state)?;
+            if let Some(s) = api::sails::of(&text) {
+                return Some(physics::Wing { cell: IVec3::ZERO, normal: api::vec_of(s.normal), lift: s.lift, drag: s.drag });
+            }
             let block = kinetics::block_of(&text);
             if !(block.starts_with("create:") && (block.ends_with("_sail") || block == "create:sail_frame")) {
                 return None;
@@ -1576,10 +1579,10 @@ fn sail_cells(host: &dyn Host, sub: &SubLevel) -> Vec<(IVec3, IVec3)> {
                 "east" => IVec3::X,
                 _ => return None,
             };
-            Some(-f)
+            Some(physics::Wing::create(IVec3::ZERO, -f))
         });
         if let Some(n) = n {
-            out.push((v.local, n));
+            out.push(physics::Wing { cell: v.local, ..n });
         }
     }
     out

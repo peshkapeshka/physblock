@@ -51,6 +51,11 @@ impl Bodies<'_> {
 
     /// Тело, чей участок занимает эту клетку, даже если в ней воздух.
     pub fn at_plot(&self, pos: [i32; 3]) -> Option<u64> {
+        self.nearest(pos).map(|(id, _)| id)
+    }
+
+    /// То же вместе с ближайшей к `pos` клеткой тела, в которой есть блок.
+    pub fn nearest(&self, pos: [i32; 3]) -> Option<(u64, [i32; 3])> {
         let cell = IVec3::from_array(pos);
         if !crate::plot::in_area(cell.x, cell.z) {
             return None;
@@ -59,8 +64,9 @@ impl Bodies<'_> {
         self.world.subs.iter().filter_map(|(id, sub)| {
             // Чужой участок не подходит, как бы близко он ни был.
             let base = sub.plot.filter(|b| sub.plot_ready && crate::plot::slot_of(*b) == crate::plot::slot_of(cell))?;
-            Some((sub.visuals.iter().map(|v| near(base + v.local)).min()?, *id))
-        }).min().map(|(_, id)| id)
+            let cell = sub.visuals.iter().map(|v| base + v.local).min_by_key(|c| (near(*c), c.to_array()))?;
+            Some((near(cell), *id, cell.to_array()))
+        }).min().map(|(_, id, cell)| (id, cell))
     }
 
     fn base(&self, body: u64) -> Option<DVec3> {

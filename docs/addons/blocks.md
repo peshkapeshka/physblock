@@ -260,6 +260,10 @@ clicks::takes("mymod:hopper", |state, item| !state.is("full") && item == "minecr
 Ванильному предмету, которому вы добавили действие, нужен `clicks::item("minecraft:slime_ball")`: тогда клик им по
 блоку постройки дойдёт до вашего `use_on`. Предметы аддона доходят и так.
 
+Предмету, которым блоки не ломают (`canAttackBlock` → `false`), нужен ещё `clicks::no_mining("mymod:gun", false)`: сами
+щелчки вы забираете в `client_click_input`, а удержание левой кнопки по постройке physblock считает сам. `true` — и тогда,
+когда предмет в другой руке.
+
 ## Снаряды картофельной пушки — `api::potato`
 
 `potato::ammo("minecraft:potato")` отвечает, чем и как стреляет предмет (урон, перезарядка, число снарядов), или `None`.

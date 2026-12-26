@@ -3181,10 +3181,17 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
     }
 }
 
+/// Клиент: не занята ли левая кнопка предметом аддона (`clicks::no_mining`).
+fn hands_mine(host: &dyn ClientHost) -> bool {
+    let Some(player) = host.local_player() else { return true };
+    let id = |hand| mod_api::LivingRef::new(player.entity()).hand_item(host, hand).filter(|s| s.count() > 0).map(|s| s.item().id(host).as_str().to_owned()).unwrap_or_default();
+    api::clicks::mines(&id(Hand::Main), &id(Hand::Off))
+}
+
 /// Клиент: ЛКМ держат, глядя на тело, — удар каждый тик (ванильное `continueAttack` об
 /// тело не знает: под прицелом у него пусто, и событие удержания не приходит).
 fn client_mining(host: &mut dyn ClientHost) {
-    let down = host.playing() && host.mapping("key.attack").ok().flatten().is_some_and(|m| m.down);
+    let down = host.playing() && host.mapping("key.attack").ok().flatten().is_some_and(|m| m.down) && hands_mine(&*host);
     let held = client::attack_held(down);
     if !down {
         client::mining_stop();

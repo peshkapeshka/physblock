@@ -26,21 +26,37 @@ fn clip(host: &dyn Host, level: LevelRef, from: DVec3, to: DVec3, fluids: bool) 
     Some((hit.block, crate::worldshaper::dir(hit.face).to_array(), DVec3::from_array(hit.location)))
 }
 
-/// Пересекает ли отрезок коробку (с запасом в полблока: формы бывают больше клетки).
-fn crosses(from: DVec3, to: DVec3, lo: DVec3, hi: DVec3) -> bool {
-    let (lo, hi, d) = (lo - 0.5, hi + 0.5, to - from);
-    let (mut a, mut b) = (0.0f64, 1.0f64);
+/// Куски отрезка (доли от 0 до 1), лежащие в коробке, и ось, по которой он в неё вошёл.
+fn within(from: DVec3, to: DVec3, lo: DVec3, hi: DVec3) -> Option<(f64, f64, Option<usize>)> {
+    let d = to - from;
+    let (mut a, mut b, mut axis) = (0.0f64, 1.0f64, None);
     for k in 0..3 {
         if d[k].abs() < 1e-12 {
             if from[k] < lo[k] || from[k] > hi[k] {
-                return false;
+                return None;
             }
             continue;
         }
         let (x, y) = ((lo[k] - from[k]) / d[k], (hi[k] - from[k]) / d[k]);
-        (a, b) = (a.max(x.min(y)), b.min(x.max(y)));
+        if x.min(y) > a {
+            (a, axis) = (x.min(y), Some(k));
+        }
+        b = b.min(x.max(y));
     }
-    a <= b
+    (a <= b).then_some((a, b, axis))
+}
+
+/// Коробка постройки в сетке её участка: с запасом в полблока (формы бывают больше клетки), но не
+/// дальше её чанков — на соседнем, незагруженном, луч Horizon обрывается.
+fn room(base: IVec3, lo: IVec3, hi: IVec3) -> (DVec3, DVec3) {
+    const EDGE: f64 = 1e-6;
+    let (lo, hi) = (base + lo, base + hi);
+    let (mut from, mut to) = (lo.as_dvec3() - 0.5, hi.as_dvec3() + 1.5);
+    for k in [0, 2] {
+        from[k] = from[k].max(f64::from(lo[k] >> 4 << 4) + EDGE);
+        to[k] = to[k].min(f64::from(((hi[k] >> 4) + 1) << 4) - EDGE);
+    }
+    (from, to)
 }
 
 /// `bodies` — тело, его поза, начало участка и границы клеток (включительно).
@@ -48,12 +64,17 @@ fn cast(host: &dyn Host, level: LevelRef, from: [f64; 3], to: [f64; 3], fluids: 
     let (from, to) = (DVec3::from_array(from), DVec3::from_array(to));
     let mut best = clip(host, level, from, to, fluids).map(|(block, face, at)| Hit { block, face, point: at.to_array(), distance: at.distance(from), body: None });
     for (id, pose, base, [lo, hi]) in bodies {
-        let (a, b) = (pose.to_local(from), pose.to_local(to));
-        if !crosses(a, b, lo.as_dvec3(), hi.as_dvec3() + 1.0) {
-            continue;
-        }
+        let (lo, hi) = room(base, lo, hi);
         let base = base.as_dvec3();
-        let Some((block, face, at)) = clip(host, level, base + a, base + b, fluids) else { continue };
+        let (a, b) = (base + pose.to_local(from), base + pose.to_local(to));
+        let Some((start, end, axis)) = within(a, b, lo, hi) else { continue };
+        let (first, last) = (a.lerp(b, start), a.lerp(b, end));
+        let Some((block, mut face, at)) = clip(host, level, first, last, fluids) else { continue };
+        // Луч начат вплотную к блоку у края чанка: грань — та, через которую он вошёл.
+        if let Some(k) = axis.filter(|_| at.distance(first) < 0.01) {
+            face = [0; 3];
+            face[k] = if b[k] > a[k] { -1 } else { 1 };
+        }
         let point = pose.to_world(at - base);
         let distance = point.distance(from);
         if best.is_none_or(|h| distance < h.distance) {
@@ -87,12 +108,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ray_picks_only_bodies_it_can_touch() {
+    fn ray_is_cut_to_the_body() {
         let (lo, hi) = (DVec3::ZERO, DVec3::splat(3.0));
-        assert!(crosses(DVec3::new(-5.0, 1.0, 1.0), DVec3::new(5.0, 1.0, 1.0), lo, hi));
-        assert!(!crosses(DVec3::new(-5.0, 1.0, 1.0), DVec3::new(-2.0, 1.0, 1.0), lo, hi));
-        assert!(!crosses(DVec3::new(-5.0, 9.0, 1.0), DVec3::new(5.0, 9.0, 1.0), lo, hi));
+        let cut = |a: DVec3, b: DVec3| within(a, b, lo, hi);
+        assert_eq!(cut(DVec3::new(-5.0, 1.0, 1.0), DVec3::new(5.0, 1.0, 1.0)), Some((0.5, 0.8, Some(0))));
+        assert_eq!(cut(DVec3::new(-5.0, 1.0, 1.0), DVec3::new(-2.0, 1.0, 1.0)), None);
+        assert_eq!(cut(DVec3::new(-5.0, 9.0, 1.0), DVec3::new(5.0, 9.0, 1.0)), None);
         // Луч из середины постройки.
-        assert!(crosses(DVec3::splat(1.5), DVec3::new(1.5, 50.0, 1.5), lo, hi));
+        assert!(matches!(cut(DVec3::splat(1.5), DVec3::new(1.5, 50.0, 1.5)), Some((0.0, _, None))));
+    }
+
+    #[test]
+    fn ray_stays_in_the_chunks_of_the_body() {
+        let (lo, hi) = room(IVec3::new(32, 100, -16), IVec3::ZERO, IVec3::new(1, 0, 15));
+        assert!(lo.x > 32.0 && lo.x < 32.001 && lo.y == 99.5 && lo.z > -16.0 && lo.z < -15.999);
+        assert!(hi.x == 34.5 && hi.y == 101.5 && hi.z < 0.0 && hi.z > -0.001);
     }
 }

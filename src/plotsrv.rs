@@ -97,6 +97,13 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
     let mut jobs = std::mem::take(&mut world.jobs);
     jobs.retain_mut(|job| {
         let (a, b) = area(job.base, job.lo, job.hi);
+        // Тело уже вернулось блоками или исчезло: его клетки на участке стали бы второй копией.
+        if !world.subs.values().any(|s| s.plot == Some(job.base)) {
+            if job.forced {
+                forceload(host, dim, a, b, false);
+            }
+            return false;
+        }
         if !job.forced || tick.saturating_sub(job.asked) > 400 {
             forceload(host, dim, a, b, true);
             job.forced = true;
@@ -429,6 +436,15 @@ pub(crate) fn release(host: &mut dyn ServerHost, dim: &str, world: &LevelWorld, 
 pub(crate) fn cell_data(host: &dyn ServerHost, level: LevelRef, sub: &SubLevel, local: IVec3) -> Option<Compound> {
     let (Some(base), true) = (sub.plot, sub.plot_ready) else { return None };
     host.block_entity(level, arr_i(base + local))?.data(host)
+}
+
+/// То же для возврата в мир: пока участок не готов, данные клетки ждут в его задании.
+pub(crate) fn kept_data(host: &dyn ServerHost, level: LevelRef, world: &LevelWorld, sub: &SubLevel, local: IVec3) -> Option<Compound> {
+    if sub.plot_ready {
+        return cell_data(host, level, sub, local);
+    }
+    let write = world.jobs.iter().find(|j| Some(j.base) == sub.plot)?.write.as_ref()?;
+    write.iter().find(|w| w.0 == local)?.2.clone()
 }
 
 /// Настоящий блок клетки `local` тела на участке (None — участок не готов).

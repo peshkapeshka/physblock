@@ -1925,7 +1925,7 @@ pub(crate) fn merge_into(host: &mut dyn ServerHost, dim: &str, world: &mut Level
         if let Some(pb) = sub.plot {
             moves.insert(pb + v.local, cell);
         }
-        plan.push((cell, state, plotsrv::cell_data(&*host, level, sub, v.local)));
+        plan.push((cell, state, plotsrv::kept_data(&*host, level, world, sub, v.local)));
     }
     let glue: Vec<GlueBox> = create::body_glue(&*host, dim, sub).iter().map(|b| b.map(|p| base + (origin + q * (p.as_dvec3() + 0.5) - 0.5).round().as_ivec3())).collect();
     crate::rope::moved(dim, &moves);

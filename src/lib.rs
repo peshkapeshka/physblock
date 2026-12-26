@@ -1095,7 +1095,7 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
         .map(|v| (v.local, plotsrv::cell_state(&*host, level, sub, v.local).filter(|s| !is_air(&block_id(&*host, *s))).unwrap_or(v.state)))
         .collect();
     let data: HashMap<IVec3, mod_api::Compound> =
-        sub.visuals.iter().filter_map(|v| plotsrv::cell_data(&*host, level, sub, v.local).map(|mut d| {
+        sub.visuals.iter().filter_map(|v| plotsrv::kept_data(&*host, level, world, sub, v.local).map(|mut d| {
             railway::train::doors::dismount(&mut d);
             (v.local, d)
         })).collect();
@@ -1184,8 +1184,9 @@ fn remove_visuals(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, 
     plotsrv::release(host, dim, world, id);
     if let Some(sub) = world.subs.remove(&id) {
         for v in sub.visuals {
-            world.pending.remove(&v.uid);
+            // Ещё не найденную сущность уберёт поиск: забытая вернула бы тело вторым.
             if let Some(d) = v.display {
+                world.pending.remove(&v.uid);
                 let _ = d.entity().discard(host);
             }
         }
@@ -2278,8 +2279,8 @@ impl State {
             let Some(idx) = sub.visuals.iter().position(|v| v.local == *local).filter(|_| specs.contains_key(local)) else { continue };
             specs.remove(local);
             let gone = sub.visuals.remove(idx);
-            world.pending.remove(&gone.uid);
             if let Some(d) = gone.display {
+                world.pending.remove(&gone.uid);
                 let _ = d.entity().discard(host);
             }
             last = Some((gone.state, pose.to_world(local.as_dvec3() + 0.5)));

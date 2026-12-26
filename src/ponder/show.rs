@@ -92,7 +92,8 @@ pub(super) fn check(h: &dyn ClientHost, only: Option<&str>) -> Vec<String> {
         out.extend(strangers.into_iter().map(|kind| format!("{file}: no entity {kind}")));
         let mut seen = std::collections::BTreeSet::new();
         for i in 0..20_000 {
-            if i % 4 == 0 {
+            // После первого тика: сцена со схемой другого мода сначала заменяет её блоки своими.
+            if i % 4 == 1 {
                 seen.extend(st.cells.iter().filter(|c| !c.1.air()).map(|(p, c)| adapt::state(&st, *p, c)));
             }
             if st.done() {

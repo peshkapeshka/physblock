@@ -107,6 +107,8 @@ let _ = r.block_entity_part(&kind, Sifter);
 `api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`,
 `tinted` — модель с цветом, `flat` — то же без затенения (лампочки, линзы).
 
+`kinetics::shaft_towards(level, pos, side)` — выходит ли у соседа вал на эту сторону: пригодится при установке блока.
+
 ## Второй вал
 
 `.second_shaft(|state| Shape::one(…), ёмкость)` — ещё один вал того же блока со своей сетью: блок берёт вращение

@@ -342,6 +342,12 @@ pub fn preferred_axis(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> Option<A
     found
 }
 
+/// Выходит ли у блока в клетке `pos` вал на сторону `side`.
+pub fn shaft_towards(level: &dyn mod_api::LevelHost, pos: [i32; 3], side: Direction) -> bool {
+    let node = level.block_state(pos).and_then(|b| level.state_string(b)).and_then(|s| net::parse(&s));
+    node.is_some_and(|n| net::port(&n, crate::create::direction_vec(side)))
+}
+
 /// Вал насквозь поперёк лица: ось по `facing` и `axis_along_first`.
 pub fn cross_axis(state: &State<'_>) -> Axis {
     let facing = state.facing().unwrap_or(Direction::North);

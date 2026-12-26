@@ -179,6 +179,10 @@ impl mod_api::DataMap for BlazeFuelMap {
     }
 }
 
+pub(crate) fn superheats(host: &dyn Host, stack: &ItemStack) -> bool {
+    stack.item().data(host, &SUPERHEATED_FUELS).ok().flatten().is_some_and(|t| t > 0)
+}
+
 pub(crate) fn fuel_data_types(event: &mut mod_api::DataMapTypesEvent<'_>) {
     use mod_api::DataMap;
     event

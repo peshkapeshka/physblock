@@ -33,6 +33,11 @@ pub(crate) fn of(state: &str) -> Option<Heat> {
     Some(f(&State::new(state)))
 }
 
+/// Разогревает ли предмет горелку всполоха (карта данных `create:superheated_blaze_burner_fuels`).
+pub fn superheats(host: &dyn mod_api::Host, stack: &mod_api::ItemStack) -> bool {
+    crate::burner::superheats(host, stack)
+}
+
 static CONSUMERS: Table<()> = Table::new();
 
 /// Блок на баке берёт пар, как паровой двигатель: котёл работает и делит пар и на него.

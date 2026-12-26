@@ -17,6 +17,14 @@ pub trait Hold: Send + Sync {
     }
     /// Отпустили; `released` — игрок сам, а не отошёл и не открыл окно.
     fn stop(&self, _host: &dyn ClientHost, _pos: [i32; 3], _released: bool) {}
+    /// Колесо мыши; `true` — слот в руке не менять.
+    fn scroll(&self, _host: &dyn ClientHost, _by: f64) -> bool {
+        false
+    }
+    /// Можно ли схватиться с уже нажатой кнопкой, пролетая мимо.
+    fn catches(&self) -> bool {
+        false
+    }
     /// Шкала у прицела.
     fn hud(&self, _draw: &mut dyn DrawContext) {}
     /// Ключ перевода подсказки под прицелом.
@@ -99,7 +107,7 @@ pub(crate) fn press(host: &dyn ClientHost, press: bool, main: bool, item: &str, 
     }
     let aimed = || aim.and_then(|(pos, s)| Some((pos, BLOCKS.get(crate::kinetics::block_of(s))?)));
     let (pos, hold) = get(&GRABBED).or_else(aimed)?;
-    if !press || !main {
+    if !(press || hold.catches()) || !main {
         return Some(false);
     }
     if !hold.start(host, pos, item) {
@@ -125,6 +133,10 @@ pub(crate) fn tick(host: &dyn ClientHost, down: bool, screen: bool) {
         put(&ACTIVE, None);
         hold.stop(host, pos, !down && near && there);
     }
+}
+
+pub(crate) fn scroll(host: &dyn ClientHost, by: f64) -> bool {
+    get(&ACTIVE).is_some_and(|(_, h)| h.scroll(host, by))
 }
 
 pub(crate) fn hud(draw: &mut dyn DrawContext) {

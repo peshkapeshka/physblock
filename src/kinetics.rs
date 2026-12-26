@@ -3011,7 +3011,7 @@ pub fn place_helper(held: Kind, at: IVec3, target: &Node, hit: [f64; 3], face: [
     let helped = |k: Kind| matches!(k, Kind::Shaft | Kind::Cog | Kind::LargeCog | Kind::Motor | Kind::Propeller { .. });
     let pump = matches!(target.kind, Kind::Pump { .. });
     // Блок с наружной шестернёй ведёт себя так же.
-    let outer = outer_node(target);
+    let outer = outer_node(target).filter(|n| is_cog(n.kind));
     let pump = pump || outer.is_some();
     let target = outer.as_ref().unwrap_or(target);
     if !helped(held) || !(helped(target.kind) || pump) {

@@ -94,6 +94,7 @@ fn addon(block: &str) -> Option<&'static [What]> {
     }
     let what: Vec<What> = [
         crate::api::filters::has(block).then_some(What::Filter),
+        crate::api::links::of(block).is_some().then_some(What::Link),
         crate::api::clipboard::name(block).map(What::Addon),
         // Общее имя с `api::clipboard`: числа уже перенёс он.
         crate::api::values::amount(block).filter(|a| crate::api::clipboard::name(block) != Some(a.clipboard)).map(|a| What::Amount(a.clipboard)),

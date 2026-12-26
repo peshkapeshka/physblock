@@ -139,6 +139,12 @@ impl Part {
         self
     }
 
+    /// Деталь — второй вал ([`KineticBlock::second_shaft`]): крутится с его скоростью.
+    pub fn second(mut self) -> Part {
+        self.outer = true;
+        self
+    }
+
     /// Смотрит в обратную сторону: против `facing`.
     pub fn back(mut self) -> Part {
         self.back = true;
@@ -158,6 +164,8 @@ pub(crate) struct Def {
     shape: OfState<Shape>,
     cog: Cog,
     outer: Option<OfState<f32>>,
+    /// Второй вал и его мощность за 1 об/мин.
+    second: Option<(OfState<Shape>, f64)>,
     impact: f64,
     capacity: f64,
     generated: Option<OfState<f32>>,
@@ -180,6 +188,7 @@ impl KineticBlock {
             shape: Box::new(|s| Shape::through(s.axis().unwrap_or(Axis::Y))),
             cog: Cog::None,
             outer: None,
+            second: None,
             impact: 0.0,
             capacity: 0.0,
             generated: None,
@@ -232,6 +241,14 @@ impl KineticBlock {
     /// состояния блока задаёт [`set_outer_ratio`].
     pub fn outer_cog(mut self, ratio: impl Fn(&State<'_>) -> f32 + Send + Sync + 'static) -> Self {
         self.def.outer = Some(Box::new(ratio));
+        self
+    }
+
+    /// Второй вал в той же клетке, со своей сетью: с первым не связан, крутит его
+    /// [`set_second_speed`] с мощностью `capacity` за 1 об/мин. Ось — та же, что у первого.
+    /// С [`KineticBlock::outer_cog`] не сочетается.
+    pub fn second_shaft(mut self, shape: impl Fn(&State<'_>) -> Shape + Send + Sync + 'static, capacity: f64) -> Self {
+        self.def.second = Some((Box::new(shape), capacity.max(0.0)));
         self
     }
 
@@ -398,6 +415,7 @@ pub fn client_network(pos: [i32; 3]) -> Option<Network> {
 struct Live {
     rpm: Option<f32>,
     ratio: Option<f32>,
+    second: Option<f32>,
     impact: Option<f64>,
     capacity: Option<f64>,
     /// Блок уже был в сети: пропадёт — запись тоже.
@@ -421,6 +439,13 @@ pub fn set_generated_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
 /// Сервер: скорость наружной шестерни относительно вала вместо описанной; 0 — расцепить.
 pub fn set_outer_ratio(host: &dyn ServerHost, pos: [i32; 3], ratio: f32) {
     live(host, pos, |l| l.ratio = Some(if ratio.is_finite() { ratio } else { 0.0 }));
+}
+
+/// Сервер: крутить второй вал с этой скоростью ([`KineticBlock::second_shaft`]). Читают его
+/// скорость [`outer_speed`] и [`client_outer_speed`].
+pub fn set_second_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
+    let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
+    live(host, pos, |l| l.second = Some(rpm));
 }
 
 /// Сервер: скорость наружной шестерни, об/мин.
@@ -456,6 +481,9 @@ pub(crate) fn prepare(dim: &str, nodes: &mut HashMap<IVec3, Node>) {
         if let (Some(v), Some(_)) = (l.ratio, a.gear) {
             a.gear = Some(v.to_bits());
         }
+        if let (Some(v), Some(s)) = (l.second, &mut a.second) {
+            s.2 = v.to_bits();
+        }
         if let Some(v) = l.impact {
             a.impact = (v as f32).to_bits();
         }
@@ -484,6 +512,8 @@ pub struct Addon {
     pub(crate) cog: Cog,
     /// Скорость наружной шестерни относительно вала; None — её нет.
     gear: Option<u32>,
+    /// Второй вал: концы, мощность, скорость.
+    second: Option<([u32; 2], u32, u32)>,
     rpm: u32,
     impact: u32,
     capacity: u32,
@@ -506,8 +536,11 @@ impl Addon {
         self.gear.map(|g| f32::from_bits(g) as f64)
     }
 
-    /// Узел наружной шестерни: только зубья, без нагрузки и мощности.
+    /// Узел наружной шестерни: только зубья, без нагрузки и мощности. У второго вала — его концы.
     pub(crate) fn outer(&self) -> Option<Addon> {
+        if let Some((ends, capacity, rpm)) = self.second {
+            return Some(Addon { ends, far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
+        }
         self.gear?;
         Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
     }
@@ -549,6 +582,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
         far: shape.far.to_bits(),
         cog: def.cog,
         gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
+        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), (*su as f32).to_bits(), 0)),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
         impact: (def.impact as f32).to_bits(),
         capacity: (def.capacity as f32).to_bits(),
@@ -692,6 +726,27 @@ mod tests {
         // Сзади вала нет.
         let n = nodes(&[(IVec3::ZERO, "apitest:motor[facing=east,level=1]"), (IVec3::NEG_X, "create:shaft[axis=x]")]);
         assert!(!net::solve(&n).contains_key(&IVec3::NEG_X));
+    }
+
+    #[test]
+    fn second_shaft_is_its_own_network() {
+        KineticBlock::new("apitest:spring").shape(|s| Shape::one(super::super::opposite(s.facing().unwrap()))).second_shaft(|s| Shape::one(s.facing().unwrap()), 8.0).stress_impact(16.0).define();
+        let mut n = nodes(&[
+            (IVec3::NEG_X, "create:creative_motor[facing=east,rpm=p32]"),
+            (IVec3::ZERO, "apitest:spring[facing=east]"),
+            (IVec3::X, "create:shaft[axis=x]"),
+        ]);
+        let run = |n: &HashMap<IVec3, Node>| {
+            let mut n = n.clone();
+            net::add_outer(&mut n);
+            net::solve(&n)
+        };
+        let v = run(&n);
+        assert_eq!((v[&IVec3::ZERO], v.get(&IVec3::X)), (32.0, None));
+        let Some(Kind::Addon(a)) = n.get_mut(&IVec3::ZERO).map(|n| &mut n.kind) else { panic!() };
+        a.second.as_mut().unwrap().2 = (-16f32).to_bits();
+        let v = run(&n);
+        assert_eq!((v[&IVec3::ZERO], v[&IVec3::X]), (32.0, -16.0));
     }
 
     #[test]

@@ -107,6 +107,12 @@ let _ = r.block_entity_part(&kind, Sifter);
 `api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`,
 `tinted` — модель с цветом, `flat` — то же без затенения (лампочки, линзы).
 
+## Второй вал
+
+`.second_shaft(|state| Shape::one(…), ёмкость)` — ещё один вал того же блока со своей сетью: блок берёт вращение
+первым валом и отдаёт вторым. Скорость второго задаёт `kinetics::set_second_speed`, на первый она не влияет.
+Деталь, которая крутится со вторым валом, — `Part::south("mymod:block/shaft_end").second()`.
+
 ## Следящий подшипник
 
 `api::bearings::register_swivel(блок, пластина, тик)` — подшипник, который держит угол, а не крутится

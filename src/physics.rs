@@ -1860,6 +1860,13 @@ impl Scene {
         lin + rn.dot(mp.effective_world_inv_inertia * rn)
     }
 
+    /// Обратный момент инерции тела вокруг направления `dir`.
+    pub fn inverse_inertia(&self, id: u64, dir: DVec3) -> f64 {
+        let Some(rb) = self.bodies.get(&id).and_then(|b| self.world.bodies.get(b.handle)) else { return 0.0 };
+        let n = dir.normalize_or_zero();
+        n.dot(rb.mass_properties().effective_world_inv_inertia * n)
+    }
+
     /// Удары с прошлого вызова (самые сильные — по одному на блок).
     pub fn take_impacts(&mut self) -> Vec<Impact> {
         let all = std::mem::take(&mut *self.hooks.impacts.lock().unwrap_or_else(|e| e.into_inner()));

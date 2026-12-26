@@ -74,6 +74,11 @@ pub(crate) fn power(dim: &str, pos: IVec3, freq: &[Frequency; 2], range: f64) ->
         * 15
 }
 
+/// Где сейчас жмут эту пару частот.
+pub(crate) fn sources(dim: &str, freq: &[Frequency; 2]) -> Vec<IVec3> {
+    inputs(|m| m.iter().filter(|((d, _), _)| d == dim).flat_map(|(_, l)| l.iter()).filter(|e| e.ttl > 0 && e.freq == *freq).map(|e| e.pos).collect())
+}
+
 /// LinkedControllerServerHandler registers a temporary network transmitter
 /// even when it has no nearby receiver or isn't in the train's dimension.
 pub(crate) fn schedule_power(h:&dyn ServerHost,freq:&[Frequency;2])->bool{

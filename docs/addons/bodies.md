@@ -24,6 +24,7 @@ bodies::on_tick(|_host, b| {
 | `to_world`, `to_plot`, `direction` | точка и направление между участком и миром |
 | `center_of_mass`, `mass` | центр масс в мире и масса в kpg |
 | `velocity(body, точка)`, `angular_velocity` | скорость точки тела и вращение |
+| `inverse_mass(body, точка, направление)`, `inverse_inertia(body, направление)` | насколько импульс 1 меняет скорость точки или вращения |
 | `push(body, импульс, точка)`, `twist(body, импульс)` | толкнуть в точке, закрутить |
 | `gravity`, `air_pressure(y)` | сила тяжести и плотность воздуха на высоте |
 

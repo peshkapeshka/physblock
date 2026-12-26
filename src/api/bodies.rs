@@ -27,7 +27,7 @@ pub fn on_tick(f: impl Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync + 
 pub struct Bodies<'a> {
     pub level: LevelRef,
     pub dimension: &'a str,
-    pub(super) world: &'a mut LevelWorld,
+    pub(crate) world: &'a mut LevelWorld,
 }
 
 impl<'a> Bodies<'a> {
@@ -94,6 +94,16 @@ impl Bodies<'_> {
         self.world.scene.mass(body) / SABLE_MASS
     }
 
+    /// Во сколько раз импульс в точке мира меняет её скорость вдоль `dir`: 1/кпг.
+    pub fn inverse_mass(&self, body: u64, point: [f64; 3], dir: [f64; 3]) -> f64 {
+        self.world.scene.inverse_normal_mass(body, DVec3::from_array(point), DVec3::from_array(dir)) * SABLE_MASS
+    }
+
+    /// То же для закрутки вокруг `dir`.
+    pub fn inverse_inertia(&self, body: u64, dir: [f64; 3]) -> f64 {
+        self.world.scene.inverse_inertia(body, DVec3::from_array(dir)) * SABLE_MASS
+    }
+
     /// Скорость точки тела, м/с.
     pub fn velocity(&self, body: u64, point: [f64; 3]) -> [f64; 3] {
         self.world.scene.point_velocity(body, DVec3::from_array(point)).to_array()
@@ -126,6 +136,7 @@ impl Bodies<'_> {
 }
 
 pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, level: LevelRef) {
+    crate::redlink::bodies_tick(host, &mut Bodies { level, dimension: dim, world });
     let ticks = TICKS.read().unwrap_or_else(|e| e.into_inner()).clone();
     for f in ticks {
         f(host, &mut Bodies { level, dimension: dim, world });
@@ -146,6 +157,12 @@ pub fn shown_frame(point: [f64; 3], partial: f32) -> [f64; 3] {
         Some(pose) if body != 0 => pose.to_world(local.as_dvec3() + (at - cell.as_dvec3())).to_array(),
         _ => point,
     }
+}
+
+/// На клиенте: стоит ли игрок на той постройке, чья это клетка.
+pub fn standing_on(pos: [i32; 3]) -> bool {
+    let (body, _) = crate::kinetics::client_key(IVec3::from_array(pos));
+    body != 0 && crate::client::rides(body)
 }
 
 /// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.

@@ -1661,6 +1661,11 @@ pub fn seated_render_feet(anchor: u32, offset: f64, world_alpha: f64) -> Option<
     with(|st| seated_frame_in(st, anchor, offset, world_alpha))
 }
 
+/// Стоит ли игрок на этом теле.
+pub fn rides(body: u64) -> bool {
+    with(|st| st.riding.contains(&body))
+}
+
 /// Render-only camera-origin adjustment for the F5 avatar standing still on a single
 /// rigid deck. Subtracting this from the rendered position replaces the stock world-space
 /// chord with the platform mesh's actual frame. No player, camera or physics state is edited.

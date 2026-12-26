@@ -809,7 +809,7 @@ pub(crate) fn leave_player(uuid: u128) {
     if let Some(map) = SELECTIONS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { map.remove(&uuid); }
 }
 
-fn click_text(take: bool, block_id: &str) -> mod_api::Text {
+fn click_text(host: &dyn Host, take: bool, block_id: &str) -> mod_api::Text {
     let base = if take { "create.mechanical_arm.extract_from" } else { "create.mechanical_arm.deposit_to" };
     let color = if take { "#7fcde0" } else { "#ddc166" };
     let style = |color: &str| {
@@ -817,7 +817,7 @@ fn click_text(take: bool, block_id: &str) -> mod_api::Text {
         style.color = Some(color.into());
         style
     };
-    let name = mod_api::Text::translate(format!("block.{}", block_id.replace(':', ".").replace('/', ".")), vec![])
+    let name = mod_api::Text::translate(crate::displaylink::block_name_key(host, block_id), vec![])
         .with_style(style("white"));
     mod_api::Text::translate(base, vec![name]).with_style(style(color))
 }
@@ -876,7 +876,8 @@ impl ItemPart for ArmItem {
                     if entry.0 != dim { *entry = (dim, Vec::new()); }
                     bind(&mut entry.1, pos, deposit_only)
                 };
-                let _ = player.action_bar(h, click_text(take, kinetics::block_of(&s)));
+                let text = click_text(&*h, take, kinetics::block_of(&s));
+                let _ = player.action_bar(h, text);
                 Some(InteractionResult::SuccessServer)
             }
         }

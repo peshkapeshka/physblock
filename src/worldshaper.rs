@@ -563,7 +563,7 @@ impl mod_api::ItemPart for Part {
     fn tooltip(&self, host: &dyn ClientHost, e: &mut mod_api::TooltipEvent<'_>) {
         let Some(used) = selected(e.stack) else { return };
         let block = kinetics::block_of(&used);
-        let name = host.translate(&format!("block.{}", block.replacen(':', ".", 1))).unwrap_or_else(|| block.to_owned());
+        let name = host.translate(&crate::displaylink::block_name_key(host, block)).unwrap_or_else(|| block.to_owned());
         let name = mod_api::Text::literal(name).with_style(crate::package::color("gray"));
         let line = mod_api::Text::translate("create.terrainzapper.usingBlock", vec![name]).with_style(crate::package::color("dark_gray"));
         e.lines.push((line, 0));

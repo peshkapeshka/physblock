@@ -910,7 +910,7 @@ fn interact(
     white.color = Some("white".into());
     let mut green = mod_api::text::TextStyle::default();
     green.color = Some("green".into());
-    let name = mod_api::Text::translate(format!("block.{}", block.replace(':', ".")), vec![])
+    let name = mod_api::Text::translate(crate::displaylink::block_name_key(h, block), vec![])
         .with_style(white);
     let _ = p.action_bar(
         h,

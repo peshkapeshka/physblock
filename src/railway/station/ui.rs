@@ -684,7 +684,7 @@ pub(crate) fn render(h: &dyn ClientHost, d: &mut dyn DrawContext, m: [f32; 2]) {
             let mut args = args.clone();
             // Четвёртое слово `unmovableBlock` — блок.
             if key.ends_with("unmovableBlock") && let Some(b) = args.get_mut(3) {
-                *b = h.translate(&format!("block.{}", b.replace([':', '/'], "."))).unwrap_or_else(|| b.clone());
+                *b = h.translate(&crate::displaylink::block_name_key(h, b)).unwrap_or_else(|| b.clone());
             }
             top += wrapped(d, &tr(h, key, &args), [x + 30., top], 134., 0xff775b5b) as f32 * 9. + 5.;
             wrapped(d, &tr(h, "station.retry", &[]), [x + 30., top], 134., 0xff7a7a7a);

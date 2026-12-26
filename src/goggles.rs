@@ -455,7 +455,7 @@ fn hover_info(host: &dyn ClientHost, t: &Target, sneaking: bool, tip: &mut Tip, 
     };
     if theoretical != 0.0 && theoretical.abs() < minimum {
         tip.push(0, vec![(tr(host, "tooltip.speedRequirement"), GOLD)]);
-        let name = host.translate(&format!("block.{}", block.replace(':', "."))).unwrap_or_else(|| block.to_owned());
+        let name = host.translate(&crate::displaylink::block_name_key(host, block)).unwrap_or_else(|| block.to_owned());
         cut(tip, &tr(host, "gui.contraptions.not_fast_enough").replace("%1$s", &name), width);
         return Some(());
     }

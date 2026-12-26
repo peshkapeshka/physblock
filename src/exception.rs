@@ -124,7 +124,7 @@ pub(crate) fn tooltip(host: &dyn ClientHost, pos: IVec3, width: &dyn Fn(&str) ->
     if key == "unmovableBlock"
         && let Some(id) = args.get_mut(3)
     {
-        let name = host.translate(&format!("block.{}", id.replace(':', ".")));
+        let name = host.translate(&crate::displaylink::block_name_key(host, id));
         if let Some(n) = name {
             *id = n;
         }

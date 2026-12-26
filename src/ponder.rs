@@ -1403,7 +1403,7 @@ fn draw_subject_icon(
 }
 
 fn localized_item(h: &dyn ClientHost, id: &str) -> String {
-    h.translate(&format!("block.{}", id.replace(':', ".")))
+    h.translate(&crate::displaylink::block_name_key(h, id))
         .or_else(|| h.translate(&format!("item.{}", id.replace(':', "."))))
         .unwrap_or_else(|| id.to_owned())
 }

@@ -112,6 +112,23 @@ fn tag_json(t: &Tag) -> String {
     }
 }
 
+/// Ключ перевода имени блока: у блоков аддонов имя записано в их предмете (`minecraft:item_name`).
+pub(crate) fn block_name_key(host: &dyn Host, block: &str) -> String {
+    let named = || {
+        let stack = ItemStack::new(host.block_item(host.block_key(block)?)?, 1)?;
+        match mod_api::ItemResource::of(&stack).value(host, &mod_api::ComponentId::new("minecraft:item_name")?)? {
+            Tag::Compound(c) => match c.get(&"translate".into())? {
+                Tag::String(s) => s.to_string().ok(),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let plain = || format!("block.{}", block.replace([':', '/'], "."));
+    // У своих и ванильных блоков имя всегда по названию.
+    if block.starts_with("minecraft:") || block.starts_with("create:") { plain() } else { named().unwrap_or_else(plain) }
+}
+
 /// `ItemStack.getHoverName()`: своё имя, иначе `minecraft:item_name` (перевод).
 pub(crate) fn item_name_json(host: &dyn Host, stack: &ItemStack) -> String {
     if let Some(t) = crate::package::own(stack, "minecraft:custom_name") {

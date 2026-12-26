@@ -36,6 +36,7 @@ pub mod rays;
 pub mod sails;
 pub mod storage;
 pub mod values;
+pub mod wheels;
 pub mod wrench;
 
 /// Можно ли поставить блок на место этого, как на воздух, воду или траву.

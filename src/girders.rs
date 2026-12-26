@@ -211,6 +211,7 @@ fn connected(h: &dyn Host, l: LevelRef, p: IVec3, s: &str, d: IVec3) -> bool {
     let nb = transport::state_at(h, l, q);
     // An attachment, support face, or ordinary chute descending on this side.
     special_attach(h, l, q, &nb, d)
+        || crate::api::contraptions::girder(block_of(&nb))
         || l.block_face_sturdy(h, q.to_array(), face(-d), mod_api::SupportType::Full) == Some(true)
         || matches!(block_of(&nb), "create:chute" | "create:smart_chute")
             && prop(&nb, "facing").is_none_or(|f| f == "down")
@@ -223,7 +224,7 @@ pub(crate) fn attached(s: &str, p: IVec3, at: &dyn Fn(IVec3) -> String) -> Strin
         let on = is_beam(s, axis(d))
             && !is_girder(&nb)
             && !matches!(block_of(&nb), "minecraft:air" | "")
-            && (!block_of(&nb).starts_with("create:") || block_of(&nb).contains("casing") || matches!(block_of(&nb), "create:chute" | "create:smart_chute"));
+            && (crate::api::contraptions::girder(block_of(&nb)) || !block_of(&nb).starts_with("create:") || block_of(&nb).contains("casing") || matches!(block_of(&nb), "create:chute" | "create:smart_chute"));
         out = set(&out, ATTACH[i], on);
     }
     out

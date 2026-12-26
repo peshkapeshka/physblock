@@ -56,6 +56,16 @@ pub(crate) struct Def {
 }
 
 static BLOCKS: Table<Def> = Table::new();
+static IDLE: Table<()> = Table::new();
+
+/// Свёрла, пилы, плуги и косилки на постройке этого подшипника не работают.
+pub fn idle_actors(block: &str) {
+    IDLE.set(block, ());
+}
+
+pub(crate) fn idles(block: &str) -> bool {
+    IDLE.get(block).is_some()
+}
 
 /// Один тик собранного следящего подшипника ([`register_swivel`]).
 pub struct Swivel<'a> {

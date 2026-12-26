@@ -18,6 +18,7 @@ pub struct BlockRules {
     immovable: bool,
     attached: Option<SideTest>,
     supports: Option<SideTest>,
+    girder: bool,
 }
 
 impl BlockRules {
@@ -50,6 +51,12 @@ impl BlockRules {
         self
     }
 
+    /// Металлическая балка Create тянет к блоку крепление, как к жёлобу.
+    pub fn girder(mut self) -> BlockRules {
+        self.girder = true;
+        self
+    }
+
     pub fn register(self, block: &str) {
         RULES.set(block, self);
     }
@@ -63,6 +70,10 @@ pub(crate) fn brittle(block: &str) -> Option<bool> {
 
 pub(crate) fn immovable(block: &str) -> bool {
     RULES.get(block).is_some_and(|r| r.immovable)
+}
+
+pub(crate) fn girder(block: &str) -> bool {
+    RULES.get(block).is_some_and(|r| r.girder)
 }
 
 pub(crate) fn attached(state: &str, d: IVec3) -> Option<bool> {

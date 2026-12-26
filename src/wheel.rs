@@ -40,11 +40,13 @@ const TIRES: &[(&str, f64, &str, f32)] = &[
 
 /// Номер шины (1..) по id предмета; 0 — не шина.
 pub(crate) fn tire_index(id: &str) -> u8 {
-    TIRES.iter().position(|t| t.0 == id).map_or(0, |i| i as u8 + 1)
+    let own = || crate::api::wheels::index(id).map(|i| i + TIRES.len());
+    TIRES.iter().position(|t| t.0 == id).or_else(own).map_or(0, |i| i as u8 + 1)
 }
 
 fn tire(i: u8) -> Option<&'static (&'static str, f64, &'static str, f32)> {
-    TIRES.get((i as usize).checked_sub(1)?)
+    let i = (i as usize).checked_sub(1)?;
+    TIRES.get(i).or_else(|| crate::api::wheels::get(i - TIRES.len()))
 }
 
 /// Трение, «чуть-чуть даже при нуле» (`fudgeFriction`).

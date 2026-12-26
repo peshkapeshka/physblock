@@ -388,8 +388,17 @@ pub(crate) fn server_tick(
         crack(host, level, id, p, -1);
     }
     let mut stall: HashSet<u64> = HashSet::new();
+    let idle: HashSet<u64> = world
+        .subs
+        .iter()
+        .filter(|(_, s)| s.bearing.is_some_and(|b| crate::api::bearings::idles(kinetics::block_of(&crate::transport::state_at(host, level, b.0)))))
+        .map(|(id, _)| *id)
+        .collect();
     for (p, n) in nodes {
         let Some(mode) = Mode::of(n.kind) else { continue };
+        if on_body.get(p).is_some_and(|(id, _)| idle.contains(id)) {
+            continue;
+        }
         if on_body.get(p).and_then(|(id, _)| world.subs.get(id)).is_some_and(crate::cart::actors_paused) {
             continue;
         }

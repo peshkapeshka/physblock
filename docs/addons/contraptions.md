@@ -11,6 +11,7 @@ BlockRules::new()
     .supports(|_, side| side == Direction::Up)             // держит соседа только сверху
     .register("mymod:lamp");
 BlockRules::new().immovable().register("mymod:core");      // с ним постройка не собирается
+BlockRules::new().girder().register("mymod:duct");         // металлическая балка тянет к нему крепление
 ```
 
 Без `supports` обычный блок держит все стороны, хрупкий — ни одной. Правило, которого вы не задали, решается

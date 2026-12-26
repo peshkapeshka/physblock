@@ -552,7 +552,7 @@ pub(super) fn submit(h: &dyn ClientHost, pos: [i32; 3], d: &mut dyn BlockEntityD
 /// Жидкость блока и её уровень (0 — источник).
 fn fluid_of(state: &str) -> Option<(&str, u8)> {
     let id = crate::kinetics::block_of(state);
-    if matches!(id, "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate") {
+    if matches!(id, "minecraft:water" | "minecraft:lava" | "create:honey" | "create:chocolate") || crate::api::fluids::placeable(id) {
         return Some((id, crate::kinetics::prop(state, "level").and_then(|v| v.parse().ok()).unwrap_or(0)));
     }
     None
@@ -562,7 +562,11 @@ fn fluid(h: &dyn ClientHost, f: &Frame, p: P, id: &str, d: &mut dyn BlockEntityD
         "minecraft:water" => ("block/water_still", "block/water_flow", 0x3f76e4),
         "minecraft:lava" => ("block/lava_still", "block/lava_flow", 0xffffff),
         "create:honey" => ("create:fluid/honey_still", "create:fluid/honey_flow", 0xffffff),
-        _ => ("create:fluid/chocolate_still", "create:fluid/chocolate_flow", 0xffffff),
+        "create:chocolate" => ("create:fluid/chocolate_still", "create:fluid/chocolate_flow", 0xffffff),
+        _ => match (crate::api::fluids::sprite(id), crate::api::fluids::flow(id)) {
+            (Some(still), Some(flow)) => (still, flow, 0xffffff),
+            _ => return,
+        },
     };
     let mut faces = water_mesh::mesh(p, |q| {
         let s = f.state(q);

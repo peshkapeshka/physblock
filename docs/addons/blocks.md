@@ -174,10 +174,15 @@ fluids::world("mymod:oil", Fluid::new("mymod:fluid/oil_still")
     .rock("minecraft:tuff"));
 ```
 
-`.backwards()` — колесо крутится в обратную сторону. Имя текущей жидкости `mymod:flowing_oil` подставляется само.
+`.flow(текстура)` — бока жидкости в обучающих сценах (обе текстуры впишите в `assets/minecraft/atlases/blocks.json`), `.backwards()` — колесо крутится в обратную сторону. Имя текущей жидкости `mymod:flowing_oil` подставляется само.
 Плавать в ней Horizon не умеет: движение существ аддон считает сам.
 
 `fluids::at(host, level, pos)` — какая жидкость в клетке, источник или поток.
+
+## Шина — `api::wheels`
+
+`wheels::tire("mymod:gear", 0.8, "mymod:block/gear")` в `register` — предмет надевается на крепление колеса Offroad:
+радиус в блоках и модель, лежащая плашмя, как модель водяного колеса.
 
 ## Передатчик информации — `api::display`
 

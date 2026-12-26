@@ -209,6 +209,24 @@ clipboard::settings("mymod:gauge", "Gauge", &["high", "low"]);
 `KineticBlock` на телах physblock передаёт такие клики вашим `use_item_on` и `use_without_item` как есть, от
 имени настоящего игрока.
 
+## Удержание — `api::hold`
+
+Рычаг или штурвал, который держат правой кнопкой и тянут мышью. `Hold` живёт на клиенте: `start` — взялись, `turn` — мышь
+повернулась (`true` — взгляд стоит на месте), `tick` и `stop` — удержание и конец, `hud` — шкала у прицела, `tip` — ключ
+подсказки. Значение на сервер шлёте вы сами.
+
+```rust
+struct Valve;
+impl hold::Hold for Valve {
+    fn start(&self, _: &dyn ClientHost, pos: [i32; 3], item: &str) -> bool { item != "create:wrench" && open(pos) }
+    fn turn(&self, _: &dyn ClientHost, yaw: f64, _: f64) -> bool { rotate(yaw); true }
+}
+hold::register("mymod:valve", Valve);
+```
+
+Если деталь торчит за клетку блока, ответьте в `grab`, на чью деталь смотрит игрок, а в `outline` дайте её рамку.
+`hold::holds(pos)` — держит ли игрок этот блок.
+
 ## Клик предметом — `api::clicks`
 
 Если ваш `use_item_on` забирает клик, а в руке может быть блок, клиент успеет предсказать его установку, и блок

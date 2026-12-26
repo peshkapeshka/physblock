@@ -27,6 +27,7 @@ pub mod filters;
 pub mod fluids;
 pub mod goggles;
 pub mod heat;
+pub mod hold;
 pub mod kinetics;
 pub mod materials;
 pub mod potato;

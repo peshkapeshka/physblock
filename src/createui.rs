@@ -861,6 +861,14 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
     }) } else { None };
     // `HoldTipBehaviour` сборщика.
     let hold_tip = aim.as_ref().filter(|a| kinetics::block_of(&a.state) == kinetics::ASSEMBLER).map(|a| crate::assembler::client::tip(&*host, a.body));
+    // Блоки аддонов, которые держат и тянут (`api::hold`).
+    let hit = aim.as_ref().and_then(|a| {
+        let at = DVec3::from_array(a.point);
+        let at = if a.body == 0 { at } else { crate::client::body_pose(a.body)?.to_world(at) };
+        Some(at.distance(DVec3::from_array(entity.eye_position(&*host)?)))
+    });
+    crate::api::hold::look(&*host, hit);
+    let hold_tip = hold_tip.or_else(|| crate::api::hold::tip(&*host, aim.as_ref().map(|a| a.state.as_str())));
     let tip_on = (value_box.is_some() || copy_tip.is_some() || hold_tip.is_some()) && !screen_open;
 
     let glue_ray = if holding_super_glue && !screen_open && aim.as_ref().is_none_or(|a| a.body == 0) {
@@ -930,6 +938,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
 pub(crate) fn lever_tick(host: &dyn ClientHost) {
     let down = host.mapping("key.use").ok().flatten().is_some_and(|m| m.down);
     crate::assembler::client::tick(host, down, host.mod_screen().is_some());
+    crate::api::hold::tick(host, down, host.mod_screen().is_some());
 }
 
 /// Отправить действие серверу в ближайшем тике клиента.
@@ -1311,6 +1320,19 @@ pub fn interaction(host: &mut dyn ClientHost, e: &mut InteractionKeyMappingTrigg
             with(|u| u.outbox.push(UiMsg::at(UI_GLUE_CANCEL, IVec3::ZERO)));
         }
         return Some(Flow::Cancel);
+    }
+    if e.key == InteractionKey::Attack && crate::api::hold::active() {
+        e.swing_hand = false;
+        return Some(Flow::Cancel);
+    }
+    // С Shift и предметом в руке игра блок не спрашивает.
+    if e.key == InteractionKey::Use && with(|u| u.board.is_none() && (!u.sneaking || u.empty_hands)) {
+        let aim = with(|u| u.aim.as_ref().and_then(|a| Some((a.real_pos()?.to_array(), a.state.clone()))));
+        let item = host.local_player().and_then(|p| mod_api::LivingRef::new(p.entity()).hand_item(&*host, Hand::Main)).map(|s| s.item().id(&*host).to_string()).unwrap_or_default();
+        if let Some(swing) = crate::api::hold::press(&*host, press, main, &item, aim.as_ref().map(|(p, s)| (*p, s.as_str()))) {
+            e.swing_hand = swing;
+            return Some(Flow::Cancel);
+        }
     }
     if with(|u| u.board.is_none()) {
         // Рычаг сборщика (`BlockHoldInteraction`) раньше медового клея.
@@ -1768,6 +1790,7 @@ pub fn hud(host: &dyn ClientHost, draw: &mut dyn DrawContext, gui_hidden: bool) 
     }
     with(|u| u.hover.render(draw));
     crate::assembler::client::hud(draw, 1.0);
+    crate::api::hold::hud(draw);
     let lines: Vec<(String, u32)> = with(|u| {
         if let Some(e) = u.crafter_edge.as_ref().filter(|e| e.hit) {
             let hint = if e.linked { "logistics.crafter.click_to_separate" } else { "logistics.crafter.click_to_merge" };
@@ -1993,6 +2016,9 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     // Рамка выделения блока тела под прицелом (как ванильная: чёрная, 40 %).
     for (a, b) in crate::client::aim_outline_lines(f64::from(partial)) {
         lines.push(line(a, b, 0x66_000000, 2.0));
+    }
+    for (a, b) in crate::api::hold::outline(partial) {
+        lines.push(line(DVec3::from_array(a), DVec3::from_array(b), 0x66_000000, 2.0));
     }
     if !quads.is_empty() {
         let _ = draw.quads(&quads);

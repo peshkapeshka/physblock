@@ -3781,7 +3781,7 @@ impl Hooks for Mod {
     }
 
     fn player_turn(&self, host: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) -> Flow {
-        if assembler::client::turn(host, event.yo) { Flow::Cancel } else { Flow::Continue }
+        if assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
@@ -4083,6 +4083,7 @@ impl Hooks for Mod {
         super_glue::select::clear();
         honey::client::clear();
         assembler::client::clear();
+        api::hold::clear();
         railway::curve_break::clear();
         client::clear();
         kinetics::client_clear();
@@ -4157,6 +4158,7 @@ impl Hooks for Mod {
         super_glue::select::clear();
         honey::client::clear();
         assembler::client::clear();
+        api::hold::clear();
         railway::curve_break::clear();
         client::clear();
         kinetics::client_clear();

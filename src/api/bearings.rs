@@ -57,6 +57,55 @@ pub(crate) struct Def {
 
 static BLOCKS: Table<Def> = Table::new();
 
+/// Один тик собранного следящего подшипника ([`register_swivel`]).
+pub struct Swivel<'a> {
+    pub dimension: &'a str,
+    pub pos: [i32; 3],
+    pub state: State<'a>,
+    /// Скорость наружной шестерни, об/мин вокруг положительного конца оси.
+    pub cog: f64,
+    /// Угол постройки вокруг положительного конца оси, градусы от −180 до 180.
+    pub angle: f64,
+}
+
+/// Как подшипник держит постройку в этом тике.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Grip {
+    /// Крутится свободно; `friction` — трение, кпг·м²/с.
+    Free { friction: f64 },
+    /// Держит угол и доворачивает его на `turn` градусов за тик. Пружина и вязкость — на
+    /// единицу момента инерции, 1/с² и 1/с.
+    Hold { turn: f64, stiffness: f64, damping: f64 },
+}
+
+type Swing = Box<dyn Fn(&Swivel<'_>) -> Grip + Send + Sync>;
+
+pub(crate) struct SwivelDef {
+    pub plate: String,
+    pub tick: Swing,
+}
+
+static SWIVELS: Table<SwivelDef> = Table::new();
+static PLATES: Table<()> = Table::new();
+
+/// Следящий подшипник: собирается от наружной шестерни
+/// ([`super::kinetics::KineticBlock::outer_cog`] с отношением 0) или ПКМ, держит угол и передаёт
+/// вал насквозь — блоку `plate` на постройке, в которую он ставит его сам. Без вращения не
+/// разбирается; снесённый отпускает постройку. Блоку нужны свойства `facing` и `assembled`,
+/// пластине — `facing`; вал собранного — только сзади, пластины — спереди.
+pub fn register_swivel(block: &str, plate: &str, tick: impl Fn(&Swivel<'_>) -> Grip + Send + Sync + 'static) {
+    SWIVELS.set(block, SwivelDef { plate: plate.to_owned(), tick: Box::new(tick) });
+    PLATES.set(plate, ());
+}
+
+pub(crate) fn swivel(block: &str) -> Option<&'static SwivelDef> {
+    SWIVELS.get(block)
+}
+
+pub(crate) fn is_plate(block: &str) -> bool {
+    PLATES.get(block).is_some()
+}
+
 /// Сделать блок подшипником. С меньшим числом парусов, чем `min_sails`, он не соберётся.
 pub fn register(block: &str, min_sails: usize, tick: impl Fn(&mut Turning<'_>) + Send + Sync + 'static) {
     BLOCKS.set(block, Def { min_sails, tick: Box::new(tick) });
@@ -66,7 +115,8 @@ pub(crate) fn of(block: &str) -> Option<&'static Def> {
     BLOCKS.get(block)
 }
 
-/// Сервер: собрать постройку, а собранную — остановить (ПКМ пустой рукой).
+/// Сервер: собрать постройку, а собранную — остановить (ПКМ пустой рукой). У следящего
+/// подшипника `pos` может быть и клеткой пластины.
 pub fn toggle(host: &dyn ServerHost, pos: [i32; 3], player: u128) {
     crate::bearing::request(host.dimension(), IVec3::from_array(pos), player, false);
 }

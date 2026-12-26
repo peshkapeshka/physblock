@@ -1586,7 +1586,8 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     if dim == "minecraft:overworld" {
         crate::chainconv::server_tick(host);
     }
-    let links = crate::chainconv::take_links(dim);
+    let mut links = crate::chainconv::take_links(dim);
+    bearing::links(&*host, st.world(dim), &mut links);
     let engines = crate::engine::prepare(host, dim, level, &ticked, &mut nodes);
     let mut sequences = crate::sequencer::prepare(host, level, &mut nodes);
     kinetics::add_outer(&mut nodes);

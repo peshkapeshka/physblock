@@ -64,6 +64,8 @@ struct Bear {
     still: HashMap<(String, IVec3), u32>,
     /// Лифт: скорость прошлым тиком (блоков за тик) и «прибыл».
     elev: HashMap<(String, IVec3), (f64, bool)>,
+    /// Угол, который держит следящий подшипник, градусы вокруг положительного конца оси.
+    target: HashMap<(String, IVec3), f64>,
     /// Направление вращения, с которым постройка встала ради бура/активатора.
     stall_sign: HashMap<(String, IVec3), f64>,
     /// Шкив упёрся в блоки (`LinearActuatorBlockEntity.collided`): смещение, где встал, и
@@ -121,6 +123,8 @@ pub(crate) enum Mach {
     Elevator,
     /// Подшипник аддона (`api::bearings`).
     Addon,
+    /// Следящий подшипник аддона (`api::bearings::register_swivel`).
+    Swivel,
 }
 
 impl Mach {
@@ -292,6 +296,7 @@ fn machine_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<(IVec3, Ma
         ELEVATOR_PULLEY => return Some((IVec3::NEG_Y, Mach::Elevator)),
         GANTRY_SHAFT => Mach::Gantry,
         b if crate::api::bearings::of(b).is_some() => Mach::Addon,
+        b if crate::api::bearings::swivel(b).is_some() => Mach::Swivel,
         _ => return None,
     };
     let (axis, dir) = kinetics::facing_axis(kinetics::prop(&s, "facing")?)?;
@@ -414,7 +419,10 @@ fn wrap(a: f64) -> f64 {
 /// крутящемуся валу, собирается (`KineticBlockEntity.onSpeedChanged` → `assembleNextTick`).
 /// После загрузки мира скорость неизвестна (`None`) и сборки нет, как в Create.
 pub(crate) fn placed(dim: &str, pos: IVec3) {
-    with(|b| b.last_speed.insert((dim.to_owned(), pos), 0.0));
+    with(|b| {
+        b.last_speed.insert((dim.to_owned(), pos), 0.0);
+        b.last_speed.insert((dim.to_owned(), pos + kinetics::OUTER), 0.0);
+    });
 }
 
 /// Тик механизмов уровня: просьбы игроков, сборка по вращению, моторы шарниров, разборка.
@@ -429,6 +437,19 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         mine.into_iter().map(|r| (r.1, r.2, r.3)).collect()
     };
     for (pos, _, req) in reqs {
+        // Клик по пластине — всё равно что по подшипнику под ней.
+        let pos = if crate::api::bearings::is_plate(&block_at(&*host, level, pos)) {
+            let world = st.world(dim);
+            let owner = world.subs.values().find_map(|s| {
+                let (bp, start) = s.bearing?;
+                let cell = plate_of(&*host, s, start)?;
+                (s.plot.map(|b| b + cell) == Some(pos)).then_some(bp)
+            });
+            let Some(bp) = owner else { continue };
+            bp
+        } else {
+            pos
+        };
         if req == Req::Toggle && kinetics::block_of(&state_at(&*host, level, pos)) == CARRIAGE {
             // Каретка: ПКМ пустой рукой — попробовать собрать (`checkValidGantryShaft`).
             let speed = carriage_rail(&*host, level, pos).and_then(|(r, _)| speeds.get(&r).copied()).unwrap_or(0.0);
@@ -488,6 +509,13 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             _ => continue,
         };
         // Каретку двигает рельс под ней: его скорость.
+        // Следящий подшипник собирается от шестерни, а не от вала, который идёт сквозь него.
+        if kinetics::is_outer(*p) || nodes.contains_key(&(*p + kinetics::OUTER)) {
+            let swivel = crate::api::bearings::swivel(&block_at(&*host, level, kinetics::cell_of(*p))).is_some();
+            if swivel != kinetics::is_outer(*p) {
+                continue;
+            }
+        }
         let speed = match n.kind {
             Kind::Gantry { .. } => carriage_rail_nodes(nodes, *p, n).and_then(|r| speeds.get(&r).copied()).unwrap_or(0.0),
             _ => speeds.get(p).copied().unwrap_or(0.0),
@@ -498,7 +526,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             _ => false,
         };
         if start {
-            starts.push((*p, speed));
+            starts.push((kinetics::cell_of(*p), speed));
         }
     }
     starts.sort_by_key(|p| (p.0.x, p.0.y, p.0.z));
@@ -515,7 +543,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         let r = match mach {
             Mach::Clock => assemble_clock(host, st, dim, level, p),
             Mach::Piston { .. } | Mach::Pulley => assemble_linear(host, st, dim, level, p, linear_speed(mach, f, speed) > 0.0),
-            Mach::Bearing { .. } | Mach::Addon => assemble(host, st, dim, level, p),
+            Mach::Bearing { .. } | Mach::Addon | Mach::Swivel => assemble(host, st, dim, level, p),
             Mach::Gantry | Mach::Elevator => continue,
         };
         exception::record(host, level, p, &r);
@@ -538,7 +566,29 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         let hk = hinge_key(bp);
         let on_body = plot::in_area(bp.x, bp.z);
         let minute = minute_of(st.world(dim), bp);
-        let Some((f, mach)) = machine_at(&*host, level, bp) else {
+        let machine = machine_at(&*host, level, bp);
+        // Следящий подшипник сломан — постройка остаётся телом, но без пластины.
+        if machine.is_none_or(|(_, m)| m == Mach::Swivel)
+            && let Some(sub) = st.world(dim).subs.get(&child)
+        {
+            let plate = plate_of(&*host, sub, start);
+            if machine.is_none() && plate.is_some() {
+                if !on_body || parent_of(st.world(dim), bp, child).is_some() || block_at(&*host, level, bp) == "minecraft:air" {
+                    detach(host, st, dim, level, child, plate);
+                }
+                continue;
+            }
+            // Сломали пластину — подшипник ломается вслед за ней, без добычи: она уже выпала.
+            if machine.is_some() && plate.is_none() {
+                let _ = level.destroy_block(host, bp.to_array(), false, None, false);
+                if on_body {
+                    plot::push_change(bp);
+                }
+                detach(host, st, dim, level, child, None);
+                continue;
+            }
+        }
+        let Some((f, mach)) = machine else {
             // Механизм сломан — постройка встаёт на место как есть.
             if !on_body || parent_of(st.world(dim), bp, child).is_some() {
                 if let Some(m) = minute {
@@ -582,7 +632,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             }
             with(|b| b.facing.insert(key.clone(), f));
         }
-        if mach.linear() && mach != Mach::Gantry {
+        if (mach.linear() && mach != Mach::Gantry) || mach == Mach::Swivel {
             if let Some(sub) = world.subs.get_mut(&child) {
                 sub.skip = Some(bp);
             }
@@ -590,7 +640,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         tag_displays(host, world, child, bp, start);
         // Постройки механизмов Create проходят сквозь блоки мира (`ContraptionCollider`
         // сталкивает их только с существами).
-        world.scene.set_no_world(child, true);
+        world.scene.set_no_world(child, mach != Mach::Swivel);
         if let Some(m) = minute {
             world.scene.set_no_world(m, true);
         }
@@ -617,6 +667,55 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         }
         // Блок-сущность механизма не отозвалась (чанк ещё грузится) — мотор не трогать.
         if !nodes.contains_key(&bp) {
+            continue;
+        }
+        if mach == Mach::Swivel {
+            let state = state_at(&*host, level, bp);
+            let Some(def) = crate::api::bearings::swivel(kinetics::block_of(&state)) else { continue };
+            let sign = (f.x + f.y + f.z) as f64;
+            let Some(angle) = world.scene.hinge_angle(hk).map(|a| a.to_degrees() * sign) else { continue };
+            let servo = |world: &mut LevelWorld, to: f64, turn: f64, k: f64, d: f64| {
+                world.scene.set_hinge_servo(hk, wrap(to.to_radians() * sign), turn.to_radians() * 20.0 * sign, k, d);
+            };
+            let waiting = with(|b| b.retry.get(&key).is_some_and(|t| tick < *t));
+            if with(|b| b.stop.contains(&key)) && !waiting {
+                // `Rotation.NONE`: блоки встают так, как стояли до сборки.
+                let turn = (-angle).clamp(-18.0, 18.0);
+                servo(world, angle + turn, turn, 1600.0, 40.0);
+                if angle.abs() > 1.5 {
+                    continue;
+                }
+                if !disassemble(host, st, dim, level, child, false) {
+                    with(|b| {
+                        b.stop.remove(&key);
+                        b.target.insert(key.clone(), 0.0);
+                        b.retry.insert(key.clone(), tick + 20);
+                    });
+                }
+                continue;
+            }
+            let cog = speeds.get(&(bp + kinetics::OUTER)).copied().unwrap_or(0.0);
+            let grip = (def.tick)(&crate::api::bearings::Swivel {
+                dimension: dim,
+                pos: bp.to_array(),
+                state: crate::api::State::new(&state),
+                cog: crate::sequencer::limit_angle(dim, bp + kinetics::OUTER, cog),
+                angle,
+            });
+            match grip {
+                crate::api::bearings::Grip::Free { friction } => {
+                    with(|b| b.target.remove(&key));
+                    world.scene.set_hinge_friction(hk, friction);
+                }
+                crate::api::bearings::Grip::Hold { turn, stiffness, damping } => {
+                    let to = with(|b| {
+                        let t = b.target.entry(key.clone()).or_insert(angle);
+                        *t = (*t + turn).rem_euclid(360.0);
+                        *t
+                    });
+                    servo(world, to, turn, stiffness, damping);
+                }
+            }
             continue;
         }
         // Режим механизма (окошко значения, как в Create).
@@ -1137,6 +1236,84 @@ fn reset_state(dim: &str, pos: IVec3) {
         b.stop.remove(&key);
         b.retry.remove(&key);
         b.facing.remove(&key);
+        b.target.remove(&key);
+    });
+}
+
+/// Клетка пластины следящего подшипника в сетке тела: соседняя со `start`, лицом к ней.
+fn plate_of(host: &dyn Host, sub: &SubLevel, start: IVec3) -> Option<IVec3> {
+    sub.visuals.iter().filter(|v| (v.local - start).abs().element_sum() == 1).find_map(|v| {
+        let s = host.block_state_string(v.state)?;
+        let (axis, dir) = kinetics::facing_axis(kinetics::prop(&s, "facing")?)?;
+        (crate::api::bearings::is_plate(kinetics::block_of(&s)) && v.local + kinetics::unit(axis) * dir == start).then_some(v.local)
+    })
+}
+
+/// Вал сквозь следящие подшипники: клетка подшипника ↔ клетка его пластины на теле.
+pub(crate) fn links(host: &dyn Host, world: &LevelWorld, links: &mut HashMap<IVec3, Vec<IVec3>>) {
+    for sub in world.subs.values() {
+        let (Some((bp, start)), Some(base)) = (sub.bearing, sub.plot) else { continue };
+        if let Some(plate) = plate_of(host, sub, start).map(|p| base + p) {
+            links.entry(bp).or_default().push(plate);
+            links.entry(plate).or_default().push(bp);
+        }
+    }
+}
+
+/// Отпустить постройку следящего подшипника: дальше она обычное тело.
+fn detach(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, child: u64, plate: Option<IVec3>) {
+    let world = st.world(dim);
+    let Some((bp, start)) = world.subs.get(&child).and_then(|s| s.bearing) else { return };
+    untag(host, world, child, bp, start);
+    world.scene.remove_hinge(hinge_key(bp));
+    world.scene.ignore_cells.remove(&bp);
+    if let Some(sub) = world.subs.get_mut(&child) {
+        sub.bearing = None;
+        sub.skip = None;
+        if let (Some(base), Some(p)) = (sub.plot, plate) {
+            set_block_str(host, level, base + p, "minecraft:air");
+        }
+    }
+    world.scene.wake(child);
+    reset_state(dim, bp);
+}
+
+fn untag(host: &mut dyn ServerHost, world: &mut LevelWorld, child: u64, bp: IVec3, start: IVec3) {
+    let Some(sub) = world.subs.get_mut(&child) else { return };
+    for d in sub.visuals.iter().filter_map(|v| v.display) {
+        let _ = d.entity().remove_tag(host, &cell_tag("pbbr", bp));
+        let _ = d.entity().remove_tag(host, &cell_tag("pbbs", start));
+    }
+    sub.bearing_tagged = false;
+}
+
+/// Блоки переехали (в тело или из него): подшипники среди них держат свои постройки с нового
+/// места. Шарнир на нём поставит ближайший тик.
+pub(crate) fn moved(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, map: &HashMap<IVec3, IVec3>) {
+    let list: Vec<(u64, IVec3, IVec3, IVec3)> = world.subs.iter().filter_map(|(id, s)| s.bearing.and_then(|(bp, start)| Some((*id, bp, start, *map.get(&bp)?)))).collect();
+    for (child, bp, start, to) in list {
+        untag(host, world, child, bp, start);
+        world.scene.remove_hinge(hinge_key(bp));
+        world.scene.ignore_cells.remove(&bp);
+        if let Some(sub) = world.subs.get_mut(&child) {
+            sub.bearing = Some((to, start));
+        }
+        with(|b| {
+            if let Some(t) = b.target.remove(&(dim.to_owned(), bp)) {
+                b.target.insert((dim.to_owned(), to), t);
+            }
+        });
+        reset_wait(dim, bp);
+    }
+}
+
+fn reset_wait(dim: &str, pos: IVec3) {
+    with(|b| {
+        let key = (dim.to_owned(), pos);
+        b.stop.remove(&key);
+        b.retry.remove(&key);
+        b.facing.remove(&key);
+        b.still.remove(&key);
     });
 }
 
@@ -1167,13 +1344,18 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     }
     let on_body = on_body_of(st, dim, pos)?;
     let start = pos + f;
-    if empty_block(&block_at(&*host, level, start)) {
+    let own = state_at(&*host, level, pos);
+    let swivel = crate::api::bearings::swivel(kinetics::block_of(&own));
+    let bare = empty_block(&block_at(&*host, level, start));
+    if bare && swivel.is_none() {
         return Err("Перед подшипником нет блоков".into());
     }
     let glue: Vec<GlueBox> = create::glue_boxes(&*host, dim);
     let mut seen = HashSet::from([pos]);
     let steady = stabil::on_bearing(f, start);
-    let (cells, used) = collect(&*host, st, dim, level, &glue, &[start], &mut seen, &steady, None)?;
+    // Следящему подшипнику хватает и одной пластины.
+    let seeds: &[IVec3] = if bare { &[] } else { &[start] };
+    let (mut cells, used) = collect(&*host, st, dim, level, &glue, seeds, &mut seen, &steady, None)?;
     let addon = if mach == Mach::Addon { crate::api::bearings::of(&block_at(&*host, level, pos)) } else { None };
     let need = addon.map_or(if windmill { cfg::MINIMUM_WINDMILL_SAILS.get() as usize } else { 0 }, |a| a.min_sails);
     if need > 0 {
@@ -1187,10 +1369,23 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     let glue_rest: Vec<GlueBox> = glue.iter().filter(|b| !used.contains(b)).copied().collect();
     let busy = running(st, dim);
     let parts = stabil::find(&*host, level, &glue_rest, &|p| busy.contains(&p), &cells, &mut seen, &steady);
-    let (child, min) = make_body(host, st, dim, pos, &cells, on_body)?;
+    // Пластина уезжает с постройкой из клетки самого подшипника: на миг сборки она стоит в ней.
+    if let Some(def) = swivel {
+        let facing = kinetics::prop(&own, "facing").unwrap_or("up");
+        set_block_str(host, level, pos, &format!("{}[facing={facing}]", def.plate));
+        cells.push(pos);
+    }
+    let made = make_body(host, st, dim, pos, &cells, on_body);
+    if swivel.is_some() {
+        set_block_str(host, level, pos, &if made.is_ok() { plotsrv::with_prop(&own, "assembled", "true") } else { own.clone() });
+    }
+    let (child, min) = made?;
     if let Some(sub) = st.world(dim).subs.get_mut(&child) {
         sub.bearing = Some((pos, start - min));
         sub.bearing_glue = used.iter().map(|b| b.shift(-min)).collect();
+        if swivel.is_some() {
+            sub.skip = Some(pos);
+        }
     }
     for b in used {
         create::remove_glue(host, dim, b);
@@ -1670,7 +1865,12 @@ pub(crate) fn disassemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         return true;
     }
     world.scene.ignore_cells.remove(&bp);
+    let own = state_at(&*host, level, bp);
+    if crate::api::bearings::swivel(kinetics::block_of(&own)).is_some() {
+        set_block_str(host, level, bp, &plotsrv::with_prop(&own, "assembled", "false"));
+    }
     with(|b| {
+        b.target.remove(&key);
         b.stop.remove(&key);
         b.retry.remove(&key);
         b.facing.remove(&key);
@@ -1729,6 +1929,7 @@ pub(crate) fn merge_into(host: &mut dyn ServerHost, dim: &str, world: &mut Level
     }
     let glue: Vec<GlueBox> = create::body_glue(&*host, dim, sub).iter().map(|b| b.map(|p| base + (origin + q * (p.as_dvec3() + 0.5) - 0.5).round().as_ivec3())).collect();
     crate::rope::moved(dim, &moves);
+    moved(host, dim, world, &moves);
     remove_visuals(host, dim, world, child);
     world.scene.remove_body(child);
     for b in glue {

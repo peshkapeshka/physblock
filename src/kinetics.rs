@@ -1005,8 +1005,7 @@ impl Propagator<'_> {
         for &q in self.extra.get(&p).into_iter().flatten() {
             if (q - p).abs().max_element() > 1
                 && self.active.contains(&q)
-                && self.nodes[&p].kind == Kind::ChainConveyor
-                && self.nodes[&q].kind == Kind::ChainConveyor
+                && matches!((self.nodes[&p].kind, self.nodes[&q].kind), (Kind::ChainConveyor, Kind::ChainConveyor) | (Kind::Addon(_), Kind::Addon(_)))
                 && self.extra.get(&q).is_some_and(|v| v.contains(&p))
             {
                 out.push(q);

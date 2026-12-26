@@ -950,7 +950,9 @@ impl State {
             if let Some(base) = base {
                 world.jobs.push(plotsrv::Job::new(base, IVec3::ZERO, hi, Some(write), tick));
                 // Держатели верёвок переехали на участок — концы верёвок с ними.
-                rope::moved(dim, &comp.iter().map(|p| (*p, base + (*p - min))).collect());
+                let moves = comp.iter().map(|p| (*p, base + (*p - min))).collect();
+                rope::moved(dim, &moves);
+                bearing::moved(host, dim, world, &moves);
             }
             // Перечитать мир вокруг: в нём только что появились пустоты.
             let keys: Vec<IVec3> = world.scene.needed_sections(2.0, true).into_iter().collect();
@@ -1162,6 +1164,7 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     remove_visuals(host, dim, world, id);
     world.scene.remove_body(id);
     rope::moved(dim, &moves);
+    bearing::moved(host, dim, world, &moves);
     for b in glue {
         create::add_glue(host, dim, b.map(|p| (pose.origin + snap * (p.as_dvec3() + 0.5) - 0.5).round().as_ivec3()));
     }

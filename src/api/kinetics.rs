@@ -91,12 +91,13 @@ pub struct Part {
     speed: f32,
     cog: bool,
     outer: bool,
+    back: bool,
     when: Option<fn(&State<'_>) -> bool>,
 }
 
 impl Part {
     fn new(model: &str, pose: Pose) -> Part {
-        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, when: None }
+        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, back: false, when: None }
     }
 
     /// Модель без поворота, крутится вокруг оси блока.
@@ -135,6 +136,12 @@ impl Part {
     pub fn outer(mut self) -> Part {
         self.outer = true;
         self.cog = true;
+        self
+    }
+
+    /// Смотрит в обратную сторону: против `facing`.
+    pub fn back(mut self) -> Part {
+        self.back = true;
         self
     }
 
@@ -650,6 +657,7 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
             let speed = if part.outer { net::world_speed(cell + net::OUTER) } else { speed };
             crate::create::turn(draw, turn, [0.5; 3], speed * part.speed * 0.3, phase);
         }
+        let dir = if part.back { -dir } else { dir };
         let turns = match part.pose {
             Pose::Fixed => (0, 0),
             Pose::Axis => net::axis_turns(node.axis),

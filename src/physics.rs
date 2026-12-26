@@ -1431,6 +1431,37 @@ impl Scene {
         }
     }
 
+    /// Мотор шарнира держит угол `angle` (рад), который меняется со скоростью `w`. Пружина и
+    /// вязкость — на единицу момента инерции.
+    pub fn set_hinge_servo(&mut self, key: u64, angle: f64, w: f64, stiffness: f64, damping: f64) {
+        let Some(h) = self.hinges.get(&key).filter(|h| !h.slider) else { return };
+        let child = h.child;
+        if let Some(j) = self.world.impulse_joints.get_mut(h.joint, w != 0.0) {
+            j.data.set_motor_model(JointAxis::AngX, MotorModel::AccelerationBased);
+            j.data.set_motor(JointAxis::AngX, angle, w, stiffness, damping);
+        }
+        if w != 0.0 {
+            self.wake(child);
+        }
+    }
+
+    /// Мотор шарнира только тормозит: `friction` — кпг·м²/с.
+    pub fn set_hinge_friction(&mut self, key: u64, friction: f64) {
+        let Some(h) = self.hinges.get(&key).filter(|h| !h.slider) else { return };
+        let (child, parent) = (h.child, h.parent);
+        let Some(j) = self.world.impulse_joints.get_mut(h.joint, false) else { return };
+        // Уснувшее, пока его держали, само не упадёт.
+        let held = j.data.motor(JointAxis::AngX).is_some_and(|m| m.stiffness != 0.0);
+        j.data.set_motor_model(JointAxis::AngX, MotorModel::ForceBased);
+        j.data.set_motor(JointAxis::AngX, 0.0, 0.0, 0.0, friction * SABLE_MASS);
+        if held {
+            self.wake(child);
+            if let Some(p) = parent {
+                self.wake(p);
+            }
+        }
+    }
+
     /// Угол поворота тела шарнира от положения сборки (рад, со знаком вокруг оси).
     pub fn hinge_angle(&self, key: u64) -> Option<f64> {
         let h = self.hinges.get(&key)?;
@@ -2322,6 +2353,40 @@ mod tests {
         assert!(scene.hinge_angle(7).unwrap().abs() < 0.2);
         scene.remove_body(id);
         assert!(!scene.hinge_alive(7));
+    }
+
+    /// Следящий мотор держит угол под грузом на плече и доворачивает его; тормоз — отпускает.
+    #[test]
+    fn hinge_servo_holds_and_follows_the_angle() {
+        let mut scene = Scene::new();
+        let specs: Vec<BlockSpec> = (0..4).map(|x| BlockSpec::full(IVec3::new(x, 0, 0), Material::DEFAULT)).collect();
+        let id = scene.add_body(&specs, DVec3::new(0.0, 10.0, 1.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        assert!(scene.add_hinge(7, None, id, DVec3::new(0.5, 10.5, 1.0), DVec3::new(0.5, 0.5, 0.0), DVec3::Z));
+        let run = |scene: &mut Scene, from: f64, w: f64, ticks: i32| {
+            let mut to = from;
+            for _ in 0..ticks {
+                to += w * 0.05;
+                scene.set_hinge_servo(7, wrapped(to), w, 1600.0, 40.0);
+                scene.step(0.05, crate::SUBSTEPS);
+            }
+            to
+        };
+        fn wrapped(a: f64) -> f64 {
+            (a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+        }
+        run(&mut scene, 0.0, 0.0, 40);
+        assert!(scene.hinge_angle(7).unwrap().abs() < 0.03, "провис: {:?}", scene.hinge_angle(7));
+        // Больше пол-оборота: через шов ±180°.
+        let to = run(&mut scene, 0.0, 2.0, 50);
+        run(&mut scene, to, 0.0, 20);
+        assert!(wrapped(scene.hinge_angle(7).unwrap() - to).abs() < 0.03, "отстал: {:?} от {to}", scene.hinge_angle(7));
+        scene.set_hinge_friction(7, 0.3);
+        let mut swing = 0.0f64;
+        for _ in 0..40 {
+            scene.step(0.05, crate::SUBSTEPS);
+            swing = swing.max(wrapped(scene.hinge_angle(7).unwrap() - to).abs());
+        }
+        assert!(swing > 0.3, "отпущенный висит: {swing}");
     }
 
     /// Падение на пол записывает удар (тело и мир); хрупкий блок тела при сильном ударе

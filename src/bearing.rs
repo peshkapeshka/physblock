@@ -1355,7 +1355,15 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     let steady = stabil::on_bearing(f, start);
     // Следящему подшипнику хватает и одной пластины.
     let seeds: &[IVec3] = if bare { &[] } else { &[start] };
-    let (mut cells, used) = collect(&*host, st, dim, level, &glue, seeds, &mut seen, &steady, None)?;
+    let (mut cells, used) = if swivel.is_some() {
+        // `SimAssemblyHelper.assembleFromSingleBlock`: правила физического сборщика.
+        let search = contraption::Search { host: &*host, level, glue: &glue, running: &|_| false, loose: true, steady: crate::stabil::NONE };
+        let (mut cells, mut used) = search.collect(seeds, &mut seen, None)?;
+        crate::assembler::settle_inner(host, st, dim, level, &glue, &mut cells, &mut used);
+        (cells, used)
+    } else {
+        collect(&*host, st, dim, level, &glue, seeds, &mut seen, &steady, None)?
+    };
     let addon = if mach == Mach::Addon { crate::api::bearings::of(&block_at(&*host, level, pos)) } else { None };
     let need = addon.map_or(if windmill { cfg::MINIMUM_WINDMILL_SAILS.get() as usize } else { 0 }, |a| a.min_sails);
     if need > 0 {

@@ -1,7 +1,7 @@
-//! Передатчик информации: блок аддона как источник строки для табло, табличек и трубок.
+//! Передатчик информации: блок аддона как источник строки для табло, табличек и трубок — и как цель.
 
 use super::Table;
-use mod_api::{LevelRef, ServerHost};
+use mod_api::{Host, LevelRef, ServerHost};
 
 type Text = Box<dyn Fn(&mut dyn ServerHost, LevelRef, [i32; 3], usize) -> Option<String> + Send + Sync>;
 
@@ -45,6 +45,38 @@ pub fn block_name(host: &dyn mod_api::Host, block: &str) -> Option<String> {
     let id = mod_api::Identifier::parse(block).ok()?;
     let stack = mod_api::ItemStack::new(host.item_key(&id)?, 1)?;
     Some(crate::displaylink::item_name_json(host, &stack))
+}
+
+type Refuse = Box<dyn Fn(&dyn Host, LevelRef, [i32; 3]) -> Option<&'static str> + Send + Sync>;
+type Accept = Box<dyn Fn(&mut dyn ServerHost, LevelRef, [i32; 3], usize, &[String]) + Send + Sync>;
+
+pub(crate) struct Target {
+    pub block: &'static str,
+    pub rows: i32,
+    pub columns: i32,
+    pub refuse: Refuse,
+    pub accept: Accept,
+}
+
+static TARGETS: Table<Target> = Table::new();
+
+/// Блок `block` принимает строки передатчика, как табло или табличка: `rows` строк по `columns`
+/// знаков (ширина нужна только полоскам заполнения). `refuse` — почему сейчас писать нельзя, ключ
+/// перевода: его покажет окно передатчика, а строки не придут. `accept` получает номер первой
+/// строки и сами строки простым текстом.
+pub fn target(
+    block: &str,
+    rows: i32,
+    columns: i32,
+    refuse: impl Fn(&dyn Host, LevelRef, [i32; 3]) -> Option<&'static str> + Send + Sync + 'static,
+    accept: impl Fn(&mut dyn ServerHost, LevelRef, [i32; 3], usize, &[String]) + Send + Sync + 'static,
+) {
+    let block: &'static str = Box::leak(block.to_owned().into_boxed_str());
+    TARGETS.set(block, Target { block, rows, columns, refuse: Box::new(refuse), accept: Box::new(accept) });
+}
+
+pub(crate) fn target_of(block: &str) -> Option<&'static Target> {
+    TARGETS.get(block)
 }
 
 fn put(block: &str, title: &str, numeric: bool, choice: Option<(&'static str, &'static [&'static str])>, text: Text) {

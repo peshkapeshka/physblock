@@ -196,6 +196,17 @@ display::choice("mymod:gauge", "mymod.display.gauge", "GaugeSelection", &["mymod
     |host, level, pos, chosen| read(host, level, pos, chosen));
 ```
 
+Блок может и принимать строки, как табло или табличка:
+
+```rust
+display::target("mymod:screen", 2, 20,
+    |host, level, pos| (!ready(host, level, pos)).then_some("mymod.display.not_ready"),
+    |host, level, pos, line, text| write(host, level, pos, line, text));
+```
+
+Числа — строк и знаков в строке. Первая функция говорит, почему писать сейчас нельзя (ключ перевода для окна
+передатчика), вторая получает номер первой строки и сами строки.
+
 `display::block_name(host, id)` — имя блока для строки табло; каждый игрок видит его на своём языке.
 
 ## Буфер обмена — `api::clipboard`

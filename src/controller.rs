@@ -543,7 +543,7 @@ fn tick_active(host: &dyn ClientHost) {
     if mode == Mode::Bind
         && let Some(&i) = new.iter().next()
     {
-        let link = player.entity().level(host).is_some_and(|l| kinetics::block_of(&crate::transport::state_at(host, l, selected)) == crate::redlink::LINK);
+        let link = player.entity().level(host).is_some_and(|l| crate::redlink::is_link(&crate::transport::state_at(host, l, selected)));
         if link {
             let mut m = UiMsg::at(UI_CONTROLLER, selected);
             m.a = OP_BIND;
@@ -681,7 +681,7 @@ impl mod_api::ItemPart for ControllerItem {
                 let sneaking = p.entity().is_shift_key_down(&*h).unwrap_or(false);
                 let level = p.entity().level(&*h)?;
                 let state = crate::transport::state_at(&*h, level, pos);
-                if !sneaking && kinetics::block_of(&state) == crate::redlink::LINK {
+                if !sneaking && crate::redlink::is_link(&state) {
                     toggle_bind(&*h, pos);
                     return Some(InteractionResult::Success);
                 }
@@ -695,7 +695,7 @@ impl mod_api::ItemPart for ControllerItem {
                 let level = p.entity().level(&*h)?;
                 let sneaking = crate::create::sneaking(&*h, e.player_entity_id);
                 let state = crate::transport::state_at(&*h, level, pos);
-                if !sneaking && kinetics::block_of(&state) == crate::redlink::LINK {
+                if !sneaking && crate::redlink::is_link(&state) {
                     return Some(InteractionResult::Success);
                 }
                 None

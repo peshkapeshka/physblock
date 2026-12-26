@@ -595,6 +595,14 @@ fn block_state_nbt(state_string: &str) -> String {
 
 /// Повернуть строку состояния блока на `turns` четвертьоборотов вокруг вертикали
 /// (против часовой, если смотреть сверху: north -> west -> south -> east).
+/// `axis_along_first` после поворота `r`: вал остаётся на своей оси, а счёт осей идёт от новой
+/// стороны (`DirectionalAxisKineticBlock.rotate`).
+fn turned_along(facing: IVec3, along: bool, r: impl Fn(IVec3) -> IVec3) -> bool {
+    let axis = |v: IVec3| (0..3).find(|&i| v[i] != 0).unwrap_or(1);
+    let shaft = axis(r(kinetics::unit(kinetics::gauge_axis(axis(facing), along))));
+    kinetics::gauge_axis(axis(r(facing)), true) == shaft
+}
+
 fn rotate_state_string(s: &str, turns: u8) -> String {
     if turns % 4 == 0 {
         return s.to_owned();
@@ -623,6 +631,8 @@ fn rotate_state_string(s: &str, turns: u8) -> String {
     for (k, v) in kv.iter_mut() {
         match k.as_str() {
             "facing" | "horizontal_facing" => *v = rot_dir(v),
+            // Четверть оборота меняет местами x и z, и первой становится другая ось.
+            "axis_along_first" if turns % 2 == 1 => *v = (v != "true").to_string(),
             "axis" if turns % 2 == 1 => {
                 *v = match v.as_str() {
                     "x" => "z".into(),
@@ -729,6 +739,9 @@ fn rotate_state_q(s: &str, q: DQuat) -> Vec<String> {
                 }
             }
         }
+    }
+    if let (Some(f), Some(a)) = (facing, get("axis_along_first")) {
+        set(&mut out, "axis_along_first", turned_along(f, a == "true", r).to_string());
     }
     if let Some(a) = get("axis")
         && let Some(k) = ["x", "y", "z"].iter().position(|x| *x == a)
@@ -5073,10 +5086,17 @@ mod tests {
         assert_eq!(rotate_state_string("minecraft:oak_stairs[facing=north,half=bottom]", 1), "minecraft:oak_stairs[facing=west,half=bottom]");
         assert_eq!(rotate_state_string("minecraft:oak_log[axis=x]", 1), "minecraft:oak_log[axis=z]");
         assert_eq!(rotate_state_string("minecraft:oak_log[axis=y]", 3), "minecraft:oak_log[axis=y]");
+        // Вал раздатчика остаётся вертикальным: у стороны z он вторая ось, у x — первая.
+        assert_eq!(rotate_state_string("a:b[axis_along_first=false,facing=north]", 1), "a:b[axis_along_first=true,facing=west]");
+        assert_eq!(rotate_state_string("a:b[axis_along_first=false,facing=north]", 2), "a:b[axis_along_first=false,facing=south]");
+        assert_eq!(rotate_state_string("a:b[axis_along_first=true,facing=up]", 1), "a:b[axis_along_first=false,facing=up]");
         // Поворот вокруг горизонтальной оси (как StructureTransform Create).
         let qx = DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2);
         assert_eq!(rotate_state_q("minecraft:oak_log[axis=y]", qx)[0], "minecraft:oak_log[axis=z]");
         assert_eq!(rotate_state_q("minecraft:piston[extended=false,facing=up]", qx)[0], "minecraft:piston[extended=false,facing=south]");
+        // Сторона вверх с валом по x легла на юг: вал по-прежнему по x; вал по z встал вертикально.
+        assert_eq!(rotate_state_q("a:b[axis_along_first=true,facing=up]", qx)[0], "a:b[axis_along_first=true,facing=south]");
+        assert_eq!(rotate_state_q("a:b[axis_along_first=false,facing=up]", qx)[0], "a:b[axis_along_first=false,facing=south]");
         let q180 = DQuat::from_rotation_x(std::f64::consts::PI);
         assert_eq!(rotate_state_q("minecraft:oak_slab[type=bottom,waterlogged=false]", q180)[0], "minecraft:oak_slab[type=top,waterlogged=false]");
         // Ступени: нижняя половина и северная — после поворота северная и верхняя.

@@ -141,13 +141,9 @@ fn gather(host: &dyn Host, level: LevelRef, glue: &[GlueBox], start: IVec3) -> R
     contraption::Search { host, level, glue, running: &|_| false, loose: true, steady: crate::stabil::NONE }.collect(&[start], &mut HashSet::new(), None)
 }
 
-/// `assembleFromSingleBlock`.
-fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, pos: IVec3, state: &str) -> Result<(), String> {
-    let start = pos + sticky(state);
-    let glue = create::glue_boxes(&*host, dim);
-    let (mut cells, mut used) = gather(&*host, level, &glue, start)?;
-    // Работающие постройки механизмов, что вошли в тело, сначала встают блоками, и блоки эти
-    // тоже едут — со своим клеем.
+/// Работающие постройки механизмов, что вошли в тело, сначала встают блоками, и блоки эти
+/// тоже едут — со своим клеем.
+pub(crate) fn settle_inner(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, glue: &[GlueBox], cells: &mut Vec<IVec3>, used: &mut Vec<GlueBox>) {
     let mut have: HashSet<IVec3> = cells.iter().copied().collect();
     let children: Vec<u64> = st
         .world(dim)
@@ -169,6 +165,14 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
             }
         }
     }
+}
+
+/// `assembleFromSingleBlock`.
+fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, pos: IVec3, state: &str) -> Result<(), String> {
+    let start = pos + sticky(state);
+    let glue = create::glue_boxes(&*host, dim);
+    let (mut cells, mut used) = gather(&*host, level, &glue, start)?;
+    settle_inner(host, st, dim, level, &glue, &mut cells, &mut used);
     if cells.is_empty() {
         return Err(String::new());
     }

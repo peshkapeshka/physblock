@@ -203,7 +203,7 @@ fn own(s: &str) -> Option<&'static crate::api::links::Strength> {
     crate::api::links::of(kinetics::block_of(s))
 }
 
-fn is_link(s: &str) -> bool {
+pub(crate) fn is_link(s: &str) -> bool {
     kinetics::block_of(s) == LINK || own(s).is_some()
 }
 

@@ -556,6 +556,7 @@ pub(crate) enum Target {
     Sign,
     Lectern,
     Nixie,
+    Addon(&'static str),
 }
 
 /// `DisplayTarget.get`.
@@ -575,7 +576,13 @@ pub(crate) fn target_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<
     if b.starts_with("minecraft:") && b.ends_with("_sign") {
         return Some(Target::Sign);
     }
-    None
+    crate::api::display::target_of(b).map(|t| Target::Addon(t.block))
+}
+
+/// Почему цель сейчас не принимает строк (`ConditionalDisplayTarget.getErrorMessage`): ключ перевода.
+fn refusal(host: &dyn Host, level: LevelRef, t: Target, pos: IVec3) -> Option<&'static str> {
+    let Target::Addon(b) = t else { return None };
+    (crate::api::display::target_of(b)?.refuse)(host, level, pos.to_array())
 }
 
 /// `provideStats`: (строк, столбцов).
@@ -585,6 +592,7 @@ fn stats(host: &dyn Host, dim: &str, level: LevelRef, t: Target, pos: IVec3) -> 
         Target::Sign => (4, 15),
         Target::Lectern => (50, 256),
         Target::Nixie => (1, 2 * crate::nixie::row_len(host, level, pos) as i32),
+        Target::Addon(b) => crate::api::display::target_of(b).map_or((0, 0), |t| (t.rows, t.columns)),
     }
 }
 
@@ -593,6 +601,7 @@ fn line_option(host: &dyn ClientHost, t: Target, line: i32) -> String {
     let (k, n) = match t {
         Target::Lectern => ("create.display_target.page", line + 1),
         Target::Nixie => return tr(host, "create.display_target.single_line"),
+        Target::Addon(b) if crate::api::display::target_of(b).is_some_and(|t| t.rows == 1) => return tr(host, "create.display_target.single_line"),
         _ => ("create.display_target.line", line + 1),
     };
     tr(host, k).replace("%1$s", &n.to_string())
@@ -1369,6 +1378,17 @@ fn accept_text(host: &mut dyn ServerHost, dim: &str, level: LevelRef, target: Ta
     match target {
         Target::Board => {}
         Target::Nixie => crate::nixie::display_row_text(host, level, pos, &text[0]),
+        Target::Addon(b) => {
+            let Some(t) = crate::api::display::target_of(b) else { return };
+            let lines: Vec<String> = text
+                .iter()
+                .map(|s| {
+                    let text = if is_json(s) { host.text_from_json(s).ok().flatten() } else { None };
+                    text.and_then(|t| host.text_string(&t).ok()).unwrap_or_else(|| s.clone())
+                })
+                .collect();
+            (t.accept)(host, level, pos.to_array(), line, &lines);
+        }
         Target::Sign => {
             let Some(be) = host.block_entity(level, pos.to_array()) else { return };
             let Some(mut data) = be.data(&*host) else { return };
@@ -1655,6 +1675,9 @@ fn update_gathered(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: I
         return true;
     }
     let Some(tk) = target_kind else { return false };
+    if refusal(&*host, level, tk, target).is_some() {
+        return false;
+    }
     let line = int(nbt, "TargetLine");
     let panels = linked_panels(nbt);
     if active==Src::StationSummary {
@@ -2140,6 +2163,8 @@ struct Screen {
     target_block: String,
     sources: Vec<Src>,
     target: Option<Target>,
+    /// Почему цель не принимает строк.
+    refusal: Option<&'static str>,
     rows: i32,
     src_state: i32,
     line_state: i32,
@@ -2230,6 +2255,7 @@ fn build(host: &dyn ClientHost, pos: IVec3, keep: Option<&Screen>) -> Option<Scr
         target_block: kinetics::block_of(&transport::state_at(host, l, target_pos)).to_owned(),
         sources,
         target,
+        refusal: target.and_then(|t| refusal(host, l, t, target_pos)),
         rows,
         src_state,
         line_state,
@@ -2423,10 +2449,10 @@ pub(crate) fn render_screen(host: &dyn ClientHost, draw: &mut dyn DrawContext, m
     }
     let size = draw.size();
     let origin = [((size[0] - W) / 2.0).floor(), ((size[1] - H) / 2.0).floor()];
-    let Some((pos, sources, target, rows, src_state, line_state, widgets, sb, tb, down)) = client(|c| {
+    let Some((pos, sources, target, refusal, rows, src_state, line_state, widgets, sb, tb, down)) = client(|c| {
         let s = c.screen.as_mut()?;
         s.origin = origin;
-        Some((s.pos, s.sources.clone(), s.target, s.rows, s.src_state, s.line_state, s.widgets.clone(), s.source_block.clone(), s.target_block.clone(), s.down))
+        Some((s.pos, s.sources.clone(), s.target, s.refusal, s.rows, s.src_state, s.line_state, s.widgets.clone(), s.source_block.clone(), s.target_block.clone(), s.down))
     }) else {
         return;
     };
@@ -2452,7 +2478,11 @@ pub(crate) fn render_screen(host: &dyn ClientHost, draw: &mut dyn DrawContext, m
     match target {
         None => draw.text(&ctr(host, "display_link.no_target"), [x + 65.0, y + 109.0], 0xFF_D3D3D3, true),
         Some(t) => {
-            draw.text(&line_option(host, t, line_state), [x + 65.0, y + 109.0], 0xFFFFFFFF, true);
+            let (line, color) = match refusal {
+                Some(key) => (tr(host, key), 0xFF_FF5D6C),
+                None => (line_option(host, t, line_state), 0xFFFFFFFF),
+            };
+            draw.text(&line, [x + 65.0, y + 109.0], color, true);
             if rows > 1 && over(m, x + 61.0, y + 105.0, 135.0, 16.0) {
                 let multi = sources.get(src_state as usize).is_some_and(|s| !s.single_line());
                 tip = vec![

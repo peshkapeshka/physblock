@@ -535,7 +535,7 @@ pub(crate) fn sources_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Vec<Sr
         "minecraft:enchanting_table" => vec![Src::EnchantPower],
         "minecraft:target" => vec![Src::Redstone],
         "create:belt" | crate::logistics::DEPOT | crate::ejector::EJECTOR => vec![Src::ItemNames],
-        "create:fluid_tank" => vec![Src::Boiler],
+        b if crate::fluids::boils(b) => vec![Src::Boiler],
         crate::railway::operations::OBSERVER => vec![Src::ObservedTrain],
         "create:track_station" => vec![Src::StationSummary,Src::TrainStatus],
         crate::elevator::ELEVATOR_CONTACT => vec![Src::CurrentFloor],

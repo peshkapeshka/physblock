@@ -30,6 +30,7 @@
 //! неподвижный насос совершает атомарный обмен между реальными FLUIDS-хранилищами.
 
 use crate::cfg;
+use crate::api::fluids::lying;
 use super::*;
 use kinetics::{Kind, Node};
 use crate::material_potions::{self,Kind as FluidKind};
@@ -370,7 +371,7 @@ pub(crate) fn client_contents(host: &dyn ClientHost, p: IVec3, state: &str) -> O
     match kinetics::block_of(state) {
         SPOUT => Some((shown(p), SPOUT_CAP)),
         DRAIN => Some((shown(p), DRAIN_CAP)),
-        TANK => {
+        b if boils(b) => {
             let cells = tank_cells_at(host, level, p);
             let mut sum: Option<(FluidKind, u32)> = None;
             for (kind, n) in cells.iter().filter_map(|c| shown(*c)) {
@@ -391,7 +392,7 @@ pub(crate) fn mounted_tank(host:&dyn Host,level:LevelRef,dim:&str,p:IVec3)->Opti
 }
 pub(crate) fn observed_tanks(host: &dyn Host, level: LevelRef, dim: &str, p: IVec3, block: &str) -> Vec<(Option<(String, u32)>, u32)> {
     match block {
-        TANK | CREATIVE_TANK => {
+        b if is_tank(b) => {
             let cells = tank_cells_at(host, level, p);
             if crate::steam::active(dim, &cells) { return vec![(None, 10000)]; }
             tank_total(host, level, &cells).map(|t| vec![(t.map(|(f,a)|(f.id().into(),a)), cells.len() as u32 * tank_cap())]).unwrap_or_default()
@@ -445,6 +446,8 @@ pub(crate) fn clear_server() {
     crate::hose::clear_server();
     crate::steam::clear();
     REFORM.lock().unwrap_or_else(|e|e.into_inner()).clear();
+    FILLED.lock().unwrap_or_else(|e|e.into_inner()).clear();
+    *SIGNALS.lock().unwrap_or_else(|e|e.into_inner())=None;
     FLOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     CLASHES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *STORES.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -547,9 +550,55 @@ fn show(host: &dyn Host, s: &Store) -> Compound {
 
 // ───────────────────────── бак: конструкция ─────────────────────────
 
-/// Бак или творческий бак (`FluidTankBlock`, `creative`).
+/// Бак, творческий бак (`FluidTankBlock`, `creative`) или лежачий бак аддона (`api::fluids::lying_tank`).
 pub(crate) fn is_tank(b: &str) -> bool {
-    b == TANK || b == CREATIVE_TANK
+    b == TANK || b == CREATIVE_TANK || lying(b).is_some()
+}
+
+fn is_creative(b: &str) -> bool {
+    b == CREATIVE_TANK || lying(b).is_some_and(|l| l.creative)
+}
+
+/// Из такого бака получается котёл с двигателями.
+pub(crate) fn boils(b: &str) -> bool {
+    is_tank(b) && !is_creative(b)
+}
+
+fn key_of(b: &str) -> Option<mod_api::BlockKey> {
+    match b {
+        TANK => TANK_KEY.get().cloned(),
+        CREATIVE_TANK => CREATIVE_KEY.get().cloned(),
+        _ => lying(b).map(|l| l.key.clone()),
+    }
+}
+
+/// Как стоит бак: куда идёт его длина, столбцы (`col`) и ряды (`row`) и какие свойства отмечают концы.
+/// У стоячего бака длина — вверх, у лежачего — по `axis`, а ряды — вверх.
+pub(crate) struct Frame {
+    pub along: IVec3,
+    pub across: IVec3,
+    pub up: IVec3,
+    pub start: &'static str,
+    pub end: &'static str,
+}
+
+pub(crate) fn frame(s: &str) -> Frame {
+    let (along, across) = match kinetics::prop(s, "axis") {
+        Some("x") => (IVec3::X, IVec3::Z),
+        Some("z") => (IVec3::Z, IVec3::X),
+        _ => return Frame { along: IVec3::Y, across: IVec3::X, up: IVec3::Z, start: "bottom", end: "top" },
+    };
+    Frame { along, across, up: IVec3::Y, start: "negative", end: "positive" }
+}
+
+/// Клетка, которая держит данные всего бака.
+pub(crate) fn is_base(s: &str) -> bool {
+    is_tank(kinetics::block_of(s)) && flag(s, frame(s).start) && num(s, "col") == 0 && num(s, "row") == 0
+}
+
+/// Клетки одного бака: тот же блок с той же осью.
+fn alike(a: &str, b: &str) -> bool {
+    kinetics::block_of(a) == kinetics::block_of(b) && kinetics::prop(a, "axis") == kinetics::prop(b, "axis")
 }
 
 /// FluidTankBlockEntity.getControllerBE. Свисткам нужен только контроллер,
@@ -559,19 +608,17 @@ fn tank_base(read: &dyn Fn(IVec3) -> String, p: IVec3) -> Option<(String, IVec3,
     if !is_tank(kinetics::block_of(&s)) {
         return None;
     }
-    let block = kinetics::block_of(&s).to_owned();
+    let f = frame(&s);
     let w = num(&s, "width").clamp(1, 3);
-    let origin = p - IVec3::X * num(&s, "col").min(w - 1) - IVec3::Z * num(&s, "row").min(w - 1);
-    let is_tank = |q: IVec3| kinetics::block_of(&read(q)) == block;
-    let mut base = origin;
+    let mut base = p - f.across * num(&s, "col").min(w - 1) - f.up * num(&s, "row").min(w - 1);
     for _ in 0..cfg::FLUID_TANK_MAX_HEIGHT.get() {
-        if !flag(&read(base), "bottom") && is_tank(base - IVec3::Y) {
-            base -= IVec3::Y;
+        if !flag(&read(base), f.start) && alike(&read(base - f.along), &s) {
+            base -= f.along;
         } else {
             break;
         }
     }
-    Some((block, base, w))
+    Some((s, base, w))
 }
 
 pub(crate) fn tank_base_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Option<IVec3> {
@@ -580,17 +627,18 @@ pub(crate) fn tank_base_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Option
 
 /// Блоки бака с `p`, снизу вверх (по свойствам блоков).
 fn tank_cells(read: &dyn Fn(IVec3) -> String, p: IVec3) -> Vec<IVec3> {
-    let Some((block, base, w)) = tank_base(read, p) else { return Vec::new() };
-    let is_tank = |q: IVec3| kinetics::block_of(&read(q)) == block;
+    let Some((own, base, w)) = tank_base(read, p) else { return Vec::new() };
+    let f = frame(&own);
+    let is_tank = |q: IVec3| alike(&read(q), &own);
     let mut h = 1;
-    while h < cfg::FLUID_TANK_MAX_HEIGHT.get() && !flag(&read(base + IVec3::Y * (h - 1)), "top") && is_tank(base + IVec3::Y * h) {
+    while h < cfg::FLUID_TANK_MAX_HEIGHT.get() && !flag(&read(base + f.along * (h - 1)), f.end) && is_tank(base + f.along * h) {
         h += 1;
     }
     let mut cells = Vec::new();
     for y in 0..h {
         for z in 0..w {
             for x in 0..w {
-                let q = base + IVec3::new(x, y, z);
+                let q = base + f.across * x + f.along * y + f.up * z;
                 if is_tank(q) {
                     cells.push(q);
                 }
@@ -624,10 +672,110 @@ pub(crate) fn tank_shape(w: i32, col: i32, row: i32) -> &'static str {
     }
 }
 
+/// Вид окон лежачего бака (`FluidVesselBlockEntity.WindowType`): 0 — нет, 1 — во всю длину, 2 — по одному
+/// у концов, 3 — на третях, 4 — полоса посередине. Нет отметки — 1, как у нового бака.
+const WINDOW_KEY: &str = "PbWindow";
+
+fn windows_in(nbt: &Compound) -> i32 {
+    match nbt.get(&WINDOW_KEY.into()) {
+        Some(Tag::Int(v)) => *v,
+        _ => 1,
+    }
+}
+
+fn windows_at(host: &dyn Host, level: LevelRef, p: IVec3) -> i32 {
+    host.block_entity(level, p.to_array()).and_then(|b| b.data(host)).map_or(1, |n| windows_in(&n))
+}
+
+/// `FluidVesselBlockEntity.setWindows`: `l` — место по длине `len`.
+fn lying_shape(kind: i32, w: i32, len: i32, l: i32, col: i32, row: i32) -> &'static str {
+    let side = col == 0 || col == w - 1;
+    let level = if w == 1 { 0 } else if row == 0 { 1 } else if row == w - 1 { 3 } else { 2 };
+    match kind {
+        0 => "plain",
+        4 => if row == w / 2 { "window" } else { "plain" },
+        k if k == 1 || len <= 1 => if side { ["window", "window_top", "window_middle", "window_bottom"][level] } else { "plain" },
+        k => {
+            let off = if k == 2 { 0 } else { (len / 3 - 1).max(1) };
+            if side && (l == off || l == len - 1 - off) {
+                ["window_single", "window_top_single", "window_middle_single", "window_bottom_single"][level]
+            } else {
+                "plain"
+            }
+        }
+    }
+}
+
+/// Следующий вид окон от ключа (`toggleWindows`): виды, которым бак мал, пропускаются.
+fn next_windows(kind: i32, w: i32, len: i32) -> i32 {
+    (kind + 1..=4).find(|k| match k {
+        2 => len >= 2,
+        3 => len >= 3,
+        4 => w == 3,
+        _ => true,
+    }).unwrap_or(0)
+}
+
+/// Записать лежачему баку вид окон; `cells` — все его клетки, первая — угол.
+fn set_windows(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], kind: i32) {
+    let Some(&base) = cells.first() else { return };
+    let own = state_at(host, level, base);
+    let f = frame(&own);
+    let w = num(&own, "width").clamp(1, 3);
+    let len = cells.len() as i32 / (w * w);
+    for &q in cells {
+        let state = state_at(host, level, q);
+        let shape = lying_shape(kind, w, len, (q - base).dot(f.along), num(&state, "col"), num(&state, "row"));
+        if windows_at(host, level, q) != kind && let Some(be) = host.block_entity(level, q.to_array()) {
+            let mut data = Compound::new();
+            data.insert(WINDOW_KEY.into(), Tag::Int(kind));
+            let _ = be.merge_data(host, data);
+            host.block_entity_sync(q.to_array());
+        }
+        if kinetics::prop(&state, "shape") != Some(shape)
+            && let Some(id) = host.block_state_id(&plotsrv::with_prop(&state, "shape", shape))
+        {
+            let _ = level.set_block(host, q.to_array(), id, BlockUpdateFlags::CLIENTS);
+        }
+    }
+}
+
+/// Котёл заработал: стенки закрываются и сами уже не откроются.
+pub(crate) fn close_windows(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], nbt: &mut Compound) {
+    let open = cells.iter().any(|&q| kinetics::prop(&state_at(host, level, q), "shape").is_some_and(|v| v != "plain"));
+    let Some(&base) = cells.first() else { return };
+    if lying(kinetics::block_of(&state_at(host, level, base))).is_some() {
+        if open || windows_in(nbt) != 0 {
+            set_windows(host, level, cells, 0);
+            nbt.insert(WINDOW_KEY.into(), Tag::Int(0));
+        }
+    } else if open {
+        shut(host, level, cells);
+    }
+}
+
+fn shut(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3]) {
+    for &q in cells {
+        let old = state_at(host, level, q);
+        if kinetics::prop(&old, "shape") != Some("plain")
+            && let Some(id) = host.block_state_id(&plotsrv::with_prop(&old, "shape", "plain"))
+        {
+            let _ = level.set_block(host, q.to_array(), id, BlockUpdateFlags::CLIENTS);
+        }
+    }
+}
+
 /// FluidTankBlockEntity.toggleWindows: у котла стенки всегда закрыты.
 pub(crate) fn toggle_windows(host: &mut dyn ServerHost, level: LevelRef, dim: &str, p: IVec3) {
     let cells = tank_cells_at(host, level, p);
     if crate::steam::active(dim, &cells) { return; }
+    let own = state_at(host, level, p);
+    if lying(kinetics::block_of(&own)).is_some() {
+        let w = num(&own, "width").clamp(1, 3);
+        let next = next_windows(windows_at(host, level, cells[0]), w, cells.len() as i32 / (w * w));
+        set_windows(host, level, &cells, next);
+        return;
+    }
     let open = !cells.iter().any(|&q| kinetics::prop(&state_at(host, level, q), "shape").is_some_and(|v| v != "plain"));
     for q in cells {
         let state = state_at(host, level, q);
@@ -640,12 +788,13 @@ pub(crate) fn toggle_windows(host: &mut dyn ServerHost, level: LevelRef, dim: &s
     }
 }
 
-fn tank_state(w: i32, col: i32, row: i32, top: bool, bottom: bool) -> String {
-    tank_state_of(TANK, w, col, row, top, bottom)
-}
-
-fn tank_state_of(block: &str, w: i32, col: i32, row: i32, top: bool, bottom: bool) -> String {
-    format!("{block}[bottom={bottom},col={col},row={row},shape={},top={top},width={w}]", tank_shape(w, col, row))
+/// Состояние одиночного бака, каким его ставят. `axis` — у лежачего.
+pub(crate) fn fresh(block: &str, axis: &str) -> String {
+    if lying(block).is_some() {
+        format!("{block}[axis={axis},col=0,negative=true,positive=true,row=0,shape=window,width=1]")
+    } else {
+        format!("{block}[bottom=true,col=0,row=0,shape=window,top=true,width=1]")
+    }
 }
 
 /// Пересобрать баки вокруг `p` (`ConnectivityHandler.formMulti`): от нижнего угла — самый
@@ -654,9 +803,11 @@ fn reform(host: &mut dyn ServerHost,level: LevelRef,p: IVec3) {
     let initial=state_at(&*host,level,p);
     let block=kinetics::block_of(&initial);
     if !is_tank(block) {return;}
+    let f=frame(&initial);
+    let lies=lying(block).is_some();
     let at=|h:&dyn Host,q:IVec3| {
         let s=state_at(h,level,q);
-        (kinetics::block_of(&s)==block).then_some(s)
+        alike(&s,&initial).then_some(s)
     };
     let mut cells = HashSet::from([p]);
     let mut queue = std::collections::VecDeque::from([p]);
@@ -684,7 +835,7 @@ fn reform(host: &mut dyn ServerHost,level: LevelRef,p: IVec3) {
         let mut trial=existing.clone();
         for z in 0..w {
             for x in 0..w {
-                let Some(f)=filled.get(&(layer+IVec3::new(x,0,z))) else { continue };
+                let Some(f)=filled.get(&(layer+f.across*x+f.up*z)) else { continue };
                 if trial.as_ref().is_some_and(|a|a!=f) { return false }
                 trial.get_or_insert_with(||f.clone());
             }
@@ -693,44 +844,118 @@ fn reform(host: &mut dyn ServerHost,level: LevelRef,p: IVec3) {
         true
     };
     let mut order: Vec<IVec3> = cells.iter().copied().collect();
-    order.sort_by_key(|q| (q.x, q.z, q.y));
+    order.sort_by_key(|q| (q.dot(f.across), q.dot(f.up), q.dot(f.along)));
     let mut taken: HashSet<IVec3> = HashSet::new();
     let mut want: Vec<(IVec3, String)> = Vec::new();
+    let mut lying_groups: Vec<(Vec<IVec3>, i32)> = Vec::new();
     for o in order {
         if taken.contains(&o) {
             continue;
         }
         let layer_ok = |taken: &HashSet<IVec3>, base: IVec3, w: i32| {
             (0..w).all(|z| (0..w).all(|x| {
-                let q = base + IVec3::new(x, 0, z);
+                let q = base + f.across * x + f.up * z;
                 cells.contains(&q) && !taken.contains(&q)
             }))
         };
         let mut material=None;
         let w = (1..=3).rev().find(|&w| layer_ok(&taken, o, w) && material_of(o,w,&mut material)).unwrap_or(1);
         let mut h = 1;
-        while h < cfg::FLUID_TANK_MAX_HEIGHT.get() && layer_ok(&taken, o + IVec3::Y * h, w)
-            && material_of(o + IVec3::Y * h,w,&mut material) {
+        while h < cfg::FLUID_TANK_MAX_HEIGHT.get() && layer_ok(&taken, o + f.along * h, w)
+            && material_of(o + f.along * h,w,&mut material) {
             h += 1;
         }
+        let mut group = Vec::new();
         for y in 0..h {
             for z in 0..w {
                 for x in 0..w {
-                    let q = o + IVec3::new(x, y, z);
+                    let q = o + f.across * x + f.along * y + f.up * z;
                     taken.insert(q);
-                    want.push((q, tank_state_of(block, w, x, z, y == h - 1, y == 0)));
+                    group.push(q);
+                    let flags = [(f.start, y == 0), (f.end, y == h - 1)].map(|(k, v)| (k, v.to_string()));
+                    let places = [("width", w), ("col", x), ("row", z)].map(|(k, v)| (k, v.to_string()));
+                    let mut new = initial.clone();
+                    for (k, v) in flags.iter().chain(&places) {
+                        new = plotsrv::with_prop(&new, k, v);
+                    }
+                    if !lies {
+                        new = plotsrv::with_prop(&new, "shape", tank_shape(w, x, z));
+                    }
+                    want.push((q, new));
                 }
             }
+        }
+        if lies {
+            // `modifyExtraData`: окна есть хоть у кого-то — будут у всех; вид важнее у того, кто уже был частью бака.
+            let kinds = group.iter().filter_map(|&q| {
+                let s = at(&*host, q)?;
+                let joined = num(&s, "width") > 1 || !(flag(&s, f.start) && flag(&s, f.end));
+                Some((joined, windows_at(&*host, level, q)))
+            });
+            let kind = kinds.filter(|k| k.1 != 0).max_by_key(|k| k.0).map_or(0, |k| k.1);
+            lying_groups.push((group, kind));
         }
     }
     for (q, new) in want {
         let Some(old) = at(&*host, q) else { continue };
-        if ["width", "col", "row", "top", "bottom"].iter().all(|k| kinetics::prop(&old, k) == kinetics::prop(&new, k)) {
+        if ["width", "col", "row", f.start, f.end].iter().all(|k| kinetics::prop(&old, k) == kinetics::prop(&new, k)) {
             continue;
         }
         if let Some(id)=host.block_state_id(&new) {
             // Только клиентам: без обновлений соседей (иначе снова пересборка).
             let _=level.set_block(host,q.to_array(),id,BlockUpdateFlags::CLIENTS);
+        }
+    }
+    let dim=level.dimension().id(&*host).unwrap_or_default();
+    for (group,kind) in lying_groups {
+        if !crate::steam::active(&dim,&group) {set_windows(host,level,&group,kind);}
+    }
+    for q in cells {filled_changed(&*host,level,q);}
+}
+
+/// Баки, у которых могла смениться заполненность: их компараторы проверит тик.
+static FILLED: Mutex<Vec<(String, IVec3)>> = Mutex::new(Vec::new());
+/// Последний объявленный сигнал бака по его первой клетке.
+static SIGNALS: Mutex<Option<HashMap<(String, IVec3), (usize, i32)>>> = Mutex::new(None);
+
+fn filled_changed(host: &dyn Host, level: LevelRef, p: IVec3) {
+    let Some(dim) = level.dimension().id(host) else { return };
+    let mut list = FILLED.lock().unwrap_or_else(|e| e.into_inner());
+    if !list.iter().any(|(d, q)| *q == p && *d == dim) {
+        list.push((dim, p));
+    }
+}
+
+/// `ComparatorUtil.fractionToRedstoneLevel`.
+fn redstone(amount: u32, capacity: u32) -> i32 {
+    if amount == 0 { 0 } else { (amount as f32 / capacity.max(1) as f32 * 14.0).floor() as i32 + 1 }
+}
+
+/// `onFluidStackChanged`: сигнал бака сменился — сказать у каждой его клетки.
+fn announce(host: &mut dyn ServerHost, dim: &str, level: LevelRef) {
+    let mine: Vec<IVec3> = {
+        let mut list = FILLED.lock().unwrap_or_else(|e| e.into_inner());
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *list).into_iter().partition(|(d, _)| d == dim);
+        *list = rest;
+        mine.into_iter().map(|(_, p)| p).collect()
+    };
+    let mut seen: HashSet<IVec3> = HashSet::new();
+    for p in mine {
+        if seen.contains(&p) {
+            continue;
+        }
+        let cells = tank_cells_at(&*host, level, p);
+        seen.extend(cells.iter().copied());
+        let Some(&first) = cells.first() else { continue };
+        let amount = tank_total(&*host, level, &cells).flatten().map_or(0, |(_, n)| n);
+        let now = (cells.len(), redstone(amount, cells.len() as u32 * tank_cap()));
+        if SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert((dim.to_owned(), first), now) == Some(now) {
+            continue;
+        }
+        for q in cells {
+            if let Some(state) = level.block_state(&*host, q.to_array()) {
+                let _ = level.update_neighbors(host, q.to_array(), state, mod_api::NeighbourUpdate::OutputSignal);
+            }
         }
     }
 }
@@ -816,6 +1041,7 @@ fn tank_set_in(host: &mut dyn ServerHost, tx: &Transaction, level: LevelRef, cel
         // set_changed/sync, authority is only the saved compound.
         if be.replace_data(host,nbt)!=Ok(true) { return Err(()); }
     }
+    if let Some(&p)=cells.first() {filled_changed(&*host,level,p);}
     Ok(())
 }
 
@@ -830,19 +1056,20 @@ pub(crate) fn tank_cells_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Vec<I
 /// Never expose a supposedly mounted group assembled from only the loaded
 /// corner of a larger tank. Every reported cell must have consistent geometry.
 fn strict_tank_cells(read:&dyn Fn(IVec3)->String,pos:IVec3)->Option<Vec<IVec3>> {
-    let (block,base,width)=tank_base(read,pos)?;
-    if !flag(&read(base),"bottom"){return None;}
+    let (own,base,width)=tank_base(read,pos)?;
+    let f=frame(&own);
+    if !flag(&read(base),f.start){return None;}
     let mut result=Vec::new();
     for y in 0..cfg::FLUID_TANK_MAX_HEIGHT.get() {
-        let row_base=base+IVec3::Y*y;
-        let top=flag(&read(row_base),"top");
+        let row_base=base+f.along*y;
+        let top=flag(&read(row_base),f.end);
         for z in 0..width {
             for x in 0..width {
-                let p=row_base+IVec3::new(x,0,z);
+                let p=row_base+f.across*x+f.up*z;
                 let s=read(p);
-                if kinetics::block_of(&s)!=block || num(&s,"width")!=width
+                if !alike(&s,&own) || num(&s,"width")!=width
                     || num(&s,"col")!=x || num(&s,"row")!=z
-                    || flag(&s,"bottom")!=(y==0) || flag(&s,"top")!=top
+                    || flag(&s,f.start)!=(y==0) || flag(&s,f.end)!=top
                 {return None;}
                 result.push(p);
             }
@@ -871,7 +1098,7 @@ impl TankHandle {
             || allowed.is_some_and(|known|cells.iter().any(|p|!known.contains(p)))
         {return None;}
         let cells=cells.into_iter().map(|p|Some((p,host.block_entity(level,p.to_array())?))).collect::<Option<Vec<_>>>()?;
-        Some(Self{level,cells,creative:b==CREATIVE_TANK})
+        Some(Self{level,cells,creative:is_creative(b)})
     }
     fn current(&self,host:&dyn Host)->Option<(Vec<IVec3>,Option<(FluidKind,u32)>)> {
         let dim=self.level.dimension().id(host)?;
@@ -965,7 +1192,7 @@ pub(crate) fn open_space(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
 fn end_at(host: &mut dyn ServerHost, level: LevelRef, n: IVec3, d: IVec3) -> Option<End> {
     let s = state_at(&*host, level, n);
     match kinetics::block_of(&s) {
-        TANK | CREATIVE_TANK => return Some(End::Tank(n)),
+        b if is_tank(b) => return Some(End::Tank(n)),
         crate::processing::BASIN => return (d != IVec3::Y).then_some(End::Basin(n)),
         SPOUT => return (d != IVec3::Y).then_some(End::Spout(n)),
         DRAIN => return (d != IVec3::NEG_Y).then_some(End::Drain(n)),
@@ -1389,6 +1616,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
         selected
     };
     for (_,p) in reforming {reform(host,level,p);}
+    if level.game_time(&*host).unwrap_or(0)%4==0 {announce(host,dim,level);}
     crate::material_fluids::react(host,level,dim);
     let mut flows = HashMap::<IVec3, Vec<FluidKind>>::new();
     let mut fronts = HashMap::<IVec3, Vec<Front>>::new();
@@ -1665,7 +1893,7 @@ impl BlockEntityPart for FluidBlock {
         let block = kinetics::block_of(&s).to_owned();
         let now = level.game_time(&*host).unwrap_or(0);
         if is_tank(&block) {
-            if flag(&s, "bottom") && num(&s, "col") == 0 && num(&s, "row") == 0
+            if is_base(&s)
                 && crate::steam::tick(host, &dim, level, pos, now, &mut e.entity.nbt)
             {
                 *e.reply=BlockEntityTickReply::Changed;
@@ -1713,12 +1941,17 @@ impl BlockEntityPart for FluidBlock {
         let t = e.entity.nbt.get(&SHOW_KEY.into())?.clone();
         let mut c = Compound::new();
         c.insert(SHOW_KEY.into(), t);
-        if let Some(tag) = e.entity.nbt.get(&crate::steam::KEY.into()) { c.insert(crate::steam::KEY.into(), tag.clone()); }
+        for key in [crate::steam::KEY, WINDOW_KEY] {
+            if let Some(tag) = e.entity.nbt.get(&key.into()) { c.insert(key.into(), tag.clone()); }
+        }
         Some(c)
     }
 
     fn block_entity_render_bounding_box(&self, _host: &dyn ClientHost, e: &mut BlockEntityRenderBoundingBoxEvent<'_>) {
-        if e.block!=PIPE{*e.bounds = [-1.0, -2.0, -1.0, 4.0, 2.0, 4.0];}
+        if lying(e.block).is_some() {
+            let far = cfg::FLUID_TANK_MAX_HEIGHT.get() as f32 + 1.0;
+            *e.bounds = [-1.0, -1.0, -1.0, far, 4.0, far];
+        } else if e.block!=PIPE{*e.bounds = [-1.0, -2.0, -1.0, 4.0, 2.0, 4.0];}
     }
 
     fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
@@ -1732,8 +1965,19 @@ impl BlockEntityPart for FluidBlock {
             Some(Tag::Compound(c)) => c.clone(),
             _ => Compound::new(),
         };
+        if lying(kinetics::block_of(&s)).is_some() {
+            if !is_base(&s) {
+                return;
+            }
+            if windows_in(&e.entity.nbt) == 0 {
+                crate::steam::render(host, e);
+            } else {
+                render_lying(host, &mut *e.draw, &s, &c, IVec3::from_array(e.pos));
+            }
+            return;
+        }
         if is_tank(kinetics::block_of(&s)) && kinetics::prop(&s, "shape") == Some("plain") {
-            if flag(&s, "bottom") && num(&s, "col") == 0 && num(&s, "row") == 0 {
+            if is_base(&s) {
                 crate::steam::render(host, e);
             }
             return;
@@ -2232,7 +2476,7 @@ pub(crate) fn drain_takes(host: &dyn Host, state: &str, held: Option<&ItemStack>
 }
 
 fn is_creative_tank(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
-    kinetics::block_of(&state_at(host, level, p)) == CREATIVE_TANK
+    is_creative(kinetics::block_of(&state_at(host, level, p)))
 }
 
 /// Творческий бак: задать жидкость (`setContainedFluid`) — полный бак этой жидкости или пусто.
@@ -2356,8 +2600,17 @@ impl BlockPart for FluidBlock {
                 }
                 level.block_state_id(&s).map(Some)
             }
-            TANK => level.block_state_id(&tank_state(1, 0, 0, true, true)).map(Some),
-            CREATIVE_TANK => level.block_state_id(&tank_state_of(CREATIVE_TANK, 1, 0, 0, true, true)).map(Some),
+            b if is_tank(b) => {
+                // `FluidVesselBlock.getStateForPlacement`: ось блока, по которому кликнули, если она бывает
+                // только лежачей; с Shift — по взгляду.
+                let clicked = IVec3::from_array([c.hit_pos.x, c.hit_pos.y, c.hit_pos.z]);
+                let taken = (!c.sneaking).then(|| read(clicked)).and_then(|s| {
+                    let axis = kinetics::prop(&s, "axis").filter(|a| *a != "y")?.to_owned();
+                    level.block_state_id(&plotsrv::with_prop(&s, "axis", "y")).is_none().then_some(axis)
+                });
+                let axis = taken.unwrap_or_else(|| if crate::packager::ordered_by_nearest(c.yaw, 0.)[0].x != 0 { "x" } else { "z" }.to_owned());
+                level.block_state_id(&fresh(b, &axis)).map(Some)
+            }
             _ => None,
         }
     }
@@ -2376,10 +2629,9 @@ impl BlockPart for FluidBlock {
                 }
                 Some(e.state)
             }
-            b @ (TANK | CREATIVE_TANK) => {
-                let key = if b == TANK { TANK_KEY.get() } else { CREATIVE_KEY.get() };
-                if let Some(key) = key {
-                    level.schedule_block_tick([e.pos.x, e.pos.y, e.pos.z], key.clone(), 1);
+            b if is_tank(b) => {
+                if let Some(key) = key_of(b) {
+                    level.schedule_block_tick([e.pos.x, e.pos.y, e.pos.z], key, 1);
                 }
                 None
             }
@@ -2396,6 +2648,24 @@ impl BlockPart for FluidBlock {
         }
         REFORM.lock().unwrap_or_else(|e|e.into_inner()).insert((e.dimension.key().id().to_owned(),p));
         mod_api::Flow::Cancel
+    }
+
+    fn has_analog_output(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::HasAnalogOutputEvent) {
+        if level.state_string(e.state).is_some_and(|s| is_tank(kinetics::block_of(&s))) {
+            e.output = true;
+        }
+    }
+
+    /// `FluidTankBlock.getAnalogOutputSignal`: заполненность всего бака.
+    fn analog_output(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::AnalogOutputEvent) {
+        let read = |q: IVec3| level.block_state(q.to_array()).and_then(|b| level.state_string(b)).unwrap_or_default();
+        let p = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
+        if !is_tank(kinetics::block_of(&read(p))) {
+            return;
+        }
+        let cells = tank_cells(&read, p);
+        let amount = cells.iter().filter_map(|q| tank_cell(&level.block_entity_data_at(q.to_array())?)?).map(|(_, n)| n).sum();
+        e.output = redstone(amount, cells.len() as u32 * tank_cap());
     }
 
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
@@ -2544,11 +2814,51 @@ pub(crate) fn client_clear() {
     *DRAIN_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, s: &str, c: &Compound, pos: IVec3) {
-    let fluid = match (c.get(&"F".into()), c.get(&"A".into())) {
+/// Жидкость, которую показывает клетка.
+fn shown_fluid(c: &Compound) -> Option<(FluidKind, u32)> {
+    match (c.get(&"F".into()), c.get(&"A".into())) {
         (Some(Tag::String(f)), Some(Tag::Int(a))) => FluidKind::from_tag(f.to_string_lossy(),c.get(&"FC".into())).map(|f|(f,(*a).max(0) as u32)),
         _ => None,
+    }
+}
+
+/// `FluidVesselRenderer`: жидкость лежачего бака — одна коробка на весь бак, рисует её угол.
+fn render_lying(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, s: &str, c: &Compound, pos: IVec3) {
+    let Some((fluid, own)) = shown_fluid(c) else { return };
+    let f = frame(s);
+    let w = num(s, "width").clamp(1, 3);
+    let level = host.local_player().and_then(|u| u.entity().level(host));
+    // Ряды наполняются снизу вверх: хватает по одной клетке из каждого.
+    let above = |i: i32| {
+        let data = host.block_entity(level?, (pos + IVec3::Y * i).to_array())?.data(host)?;
+        let Some(Tag::Compound(c)) = data.get(&SHOW_KEY.into()) else { return None };
+        shown_fluid(c).map(|(_, a)| a)
     };
+    let amount = own + (1..w).filter_map(above).sum::<u32>();
+    let read = |q: IVec3| level.map(|l| state_at(host, l, q)).unwrap_or_default();
+    let mut len = 1;
+    let mut end = flag(s, f.end);
+    while !end && len < cfg::FLUID_TANK_MAX_HEIGHT.get() {
+        let next = read(pos + f.along * len);
+        if !alike(&next, s) {
+            break;
+        }
+        end = flag(&next, f.end);
+        len += 1;
+    }
+    let (cap, hull, puddle) = (0.25, 1.0 / 16.0 + 1.0 / 128.0, 1.0 / 16.0);
+    let total = w as f32 - 2.0 * hull - puddle;
+    let height = (amount as f32 / (w as u32 * tank_cap()) as f32).clamp(0.0, 1.0) * total;
+    if height < 1.0 / 512.0 {
+        return;
+    }
+    let (long, wide) = ((cap, len as f32 - cap), (hull, w as f32 - hull));
+    let (x, z) = if f.along == IVec3::X { (long, wide) } else { (wide, long) };
+    draw_rich(host, draw, &fluid, amount, [x.0, hull + puddle, z.0, x.1, hull + puddle + height, z.1]);
+}
+
+fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, s: &str, c: &Compound, pos: IVec3) {
+    let fluid = shown_fluid(c);
     let int = |k: &str| match c.get(&k.into()) {
         Some(Tag::Int(v)) => *v,
         _ => -1,
@@ -2642,6 +2952,26 @@ fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext,
     }
 }
 
+/// Общая ёмкость бака для труб и других модов и укладка слоем.
+fn connect(r: &mut dyn Registrar, name: &str) {
+    let key=r.block_key(name);
+    r.block_capability_before_game(&FLUIDS,&key,|host,side,_state,_be|{
+        let h=TankHandle::at(&*host,side.level,IVec3::from_array(side.pos),None)?;
+        Some(Box::new(h) as Box<dyn ResourceHandler<FluidResource>>)
+    });
+    let item=r.item_key(name);
+    r.item_part(item,crate::vault::LayerItem);
+}
+
+/// Лежачий бак аддона.
+pub(crate) fn add_lying(r: &mut dyn Registrar, id: &str) {
+    let ty=r.block_entity_type(id).blocks(&[id]).build();
+    if let Err(e)=r.block_entity_part(&ty,FluidBlock) {
+        eprintln!("physblock: бак {id} не подключён: {e:?}");
+    }
+    connect(r,id);
+}
+
 pub(crate) fn register(r: &mut dyn Registrar) {
     for kind in ["create:filling", "create:emptying"] {
         r.register_recipe_type(kind);
@@ -2657,11 +2987,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let _ = TANK_KEY.set(r.block_key(TANK));
     let _ = CREATIVE_KEY.set(r.block_key(CREATIVE_TANK));
     for name in [TANK,CREATIVE_TANK] {
-        let key=r.block_key(name);
-        r.block_capability_before_game(&FLUIDS,&key,|host,side,_state,_be|{
-            let h=TankHandle::at(&*host,side.level,IVec3::from_array(side.pos),None)?;
-            Some(Box::new(h) as Box<dyn ResourceHandler<FluidResource>>)
-        });
+        connect(r,name);
     }
     let pipe=r.block_entity_type(PIPE).blocks(&[PIPE]).build();
     if let Err(e)=r.block_entity_part(&pipe,FluidBlock){
@@ -2679,6 +3005,32 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn tank_state(w: i32, col: i32, row: i32, top: bool, bottom: bool) -> String {
+        format!("{TANK}[bottom={bottom},col={col},row={row},shape={},top={top},width={w}]", tank_shape(w, col, row))
+    }
+
+    #[test]
+    fn lying_tank_windows_follow_the_original() {
+        // Во всю длину: окна только по бокам, у нижнего ряда — вверху блока.
+        assert_eq!(lying_shape(1, 1, 5, 2, 0, 0), "window");
+        assert_eq!([0, 1, 2].map(|r| lying_shape(1, 3, 5, 2, 0, r)), ["window_top", "window_middle", "window_bottom"]);
+        assert_eq!(lying_shape(1, 3, 5, 2, 1, 0), "plain");
+        // У концов и на третях — по два коротких окна.
+        assert_eq!([0, 1, 2, 3].map(|l| lying_shape(2, 1, 4, l, 0, 0)), ["window_single", "plain", "plain", "window_single"]);
+        assert_eq!((0..9).filter(|&l| lying_shape(3, 2, 9, l, 1, 1) == "window_bottom_single").collect::<Vec<_>>(), [2, 6]);
+        // Полоса — средний ряд целиком.
+        assert_eq!([0, 1, 2].map(|r| lying_shape(4, 3, 2, 0, 1, r)), ["plain", "window", "plain"]);
+        // Ключ пропускает виды, которым бак мал.
+        assert_eq!([0, 1].map(|k| next_windows(k, 1, 1)), [1, 0]);
+        assert_eq!([0, 1, 2, 3, 4].map(|k| next_windows(k, 3, 3)), [1, 2, 3, 4, 0]);
+        assert_eq!([1, 2].map(|k| next_windows(k, 3, 2)), [2, 4]);
+        // Сигнал: пустой бак молчит, полный — 15.
+        assert_eq!([0, 1, 4000, 8000].map(|n| redstone(n, 8000)), [0, 1, 8, 15]);
+        let f = frame("mymod:tank[axis=z,col=0]");
+        assert_eq!((f.along, f.across, f.up, f.start), (IVec3::Z, IVec3::X, IVec3::Y, "negative"));
+        assert_eq!(frame("create:fluid_tank[bottom=true]").along, IVec3::Y);
+    }
+
     #[test]
     fn different_fluids_meet_where_the_later_one_arrives_first() {
         let c = |x: i32| IVec3::new(x, 0, 0);

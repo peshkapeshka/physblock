@@ -27,6 +27,9 @@ let fits = storage::room(host, level, pos, None, &stack);                     //
 let got = storage::extract(host, level, pos, None, 16, |host, s| s.item().id(host).as_str() == "minecraft:coal");
 ```
 
+Лежачий жидкостный бак — `api::fluids::lying_tank(r, "mymod:tank", LyingTank::default())`: трубы, ведро, ключ,
+компаратор и паровой котёл работают как у `create:fluid_tank`. `heat` и `power` ослабляют котёл из такого бака.
+
 Стоячее хранилище (как `create:item_vault`, но вверх) — `storage::silo(r, "mymod:silo")`. Состояния: `width`, `col`, `row`,
 `part`, `large`; какие у них значения, написано у функции. Жёлоб со своей обшивкой и порцией —
 `api::chutes::register(r, "mymod:chute", 64, "mymod:casing")`; свойства и формы блока возьмите из

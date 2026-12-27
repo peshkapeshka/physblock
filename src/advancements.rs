@@ -199,7 +199,8 @@ impl mod_api::ItemPart for PlacementOwner {
         let Some(state) = host.block_state_string(e.state) else {
             return;
         };
-        if !OWNED_PLACEMENTS.contains(&crate::kinetics::block_of(&state))
+        let block = crate::kinetics::block_of(&state);
+        if !(OWNED_PLACEMENTS.contains(&block) || crate::fluids::is_tank(block))
             || crate::plot::in_area(e.pos[0], e.pos[2])
         {
             return;

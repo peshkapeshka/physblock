@@ -585,7 +585,7 @@ impl mod_api::ItemPart for DetectorItem {
             if obs
                 && (matches!(b, "create:belt" | fluids::PIPE | fluids::PUMP | logistics::DEPOT | ejector::EJECTOR)
                     || transport::is_funnel(b))
-                || matches!(b, fluids::TANK | fluids::DRAIN | fluids::SPOUT | processing::BASIN)
+                || fluids::boils(b) || matches!(b, fluids::DRAIN | fluids::SPOUT | processing::BASIN)
                 || l.capability(host, &ITEMS, p.to_array(), None).is_some()
                 || l.capability(host, &FLUIDS, p.to_array(), None).is_some()
             {

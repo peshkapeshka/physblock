@@ -455,8 +455,23 @@ impl BlockPart for Vault {
     }
 }
 
-/// Хранилищем по торцу конструкции шириной 2–3 — сразу целый слой (`ItemVaultItem.tryMultiPlace`).
-struct VaultItem;
+/// Хранилищем или баком по торцу конструкции шириной 2–3 — сразу целый слой (`tryMultiPlace` у
+/// `ItemVaultItem`, `FluidTankItem`).
+pub(crate) struct LayerItem;
+
+/// Стороны конструкции — вдоль, по столбцам, по рядам — и её концы в этой клетке: начало и конец.
+fn section(state: &str) -> Option<([IVec3; 3], bool, bool)> {
+    let block = kinetics::block_of(state);
+    if is_vault(block) {
+        let part = kinetics::prop(state, "part");
+        return Some((dirs(axis_of(state)), matches!(part, Some("single" | "start")), matches!(part, Some("single" | "end"))));
+    }
+    crate::fluids::is_tank(block).then(|| {
+        let f = crate::fluids::frame(state);
+        let on = |k| kinetics::prop(state, k) == Some("true");
+        ([f.along, f.across, f.up], on(f.start), on(f.end))
+    })
+}
 
 fn replaceable(s: &str) -> bool {
     matches!(
@@ -467,22 +482,16 @@ fn replaceable(s: &str) -> bool {
 
 /// Подбирает клетки слоя, если клик пришёлся именно на торец конструкции.
 pub(crate) fn end_click(state: &str, held: &str, sneaking: bool, face: IVec3) -> bool {
-    if sneaking || !is_vault(held) || kinetics::block_of(state) != held || num(state, "width") <= 1 {
+    if sneaking || kinetics::block_of(state) != held || num(state, "width") <= 1 {
         return false;
     }
-    let [axis, ..] = dirs(axis_of(state));
-    match kinetics::prop(state, "part") {
-        Some("single") => face == axis || face == -axis,
-        Some("end") => face == axis,
-        Some("start") => face == -axis,
-        _ => false,
-    }
+    section(state).is_some_and(|([along, ..], start, end)| end && face == along || start && face == -along)
 }
 
 pub(crate) fn placement_layer(
     host: &dyn Host, level: LevelRef, pos: IVec3, state: &str, face: IVec3, available: u32,
 ) -> Option<(IVec3, Vec<IVec3>)> {
-    let [_, across, up] = dirs(axis_of(state));
+    let ([_, across, up], ..) = section(state)?;
     let w = num(state, "width").clamp(1, 3);
     let plane = pos + face - across * num(state, "col") - up * num(state, "row");
     let clicked_target = pos + face;
@@ -504,14 +513,14 @@ pub(crate) fn placement_layer(
 }
 
 #[mod_api::horizon_part]
-impl ItemPart for VaultItem {
+impl ItemPart for LayerItem {
     fn use_on(&self, host: HostSide, e: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = host else { return None };
         let player = host.player(e.player)?;
         let ent = player.entity();
         let level = ent.level(host)?;
         let pos = IVec3::from_array(e.pos);
-        let state = state_at(host, level, pos)?;
+        let state = level.block_state(host, e.pos).and_then(|b| host.block_state_string(b))?;
         let face = IVec3::from_array(e.face);
         let held = e.stack.item().id(host).to_string();
         if !end_click(&state, &held, create::sneaking(host, e.player_entity_id), face) || player.may_build(host) == Some(false) {
@@ -520,7 +529,13 @@ impl ItemPart for VaultItem {
         let creative = player.is_creative(host) == Some(true);
         let available = if creative { u32::MAX } else { e.stack.count() };
         let (plane, todo) = placement_layer(host, level, pos, &state, face, available)?;
-        let id = host.block_state_id(&placed(&held, axis_of(&state), 0, 0, 1, "single"))?;
+        let tank = crate::fluids::is_tank(&held);
+        let one = if tank {
+            crate::fluids::fresh(&held, kinetics::prop(&state, "axis").unwrap_or("y"))
+        } else {
+            placed(&held, axis_of(&state), 0, 0, 1, "single")
+        };
+        let id = host.block_state_id(&one)?;
         let clicked_target = pos + face;
         if !matches!(level.set_block(host, clicked_target.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS), Ok(true)) {
             return None;
@@ -535,7 +550,8 @@ impl ItemPart for VaultItem {
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, e.hand, e.stack.clone().shrink(placed));
         }
         let at = (plane.as_dvec3() + 0.5).to_array();
-        let _ = level.play_sound(host, "minecraft:block.netherite_block.place", at, mod_api::SoundSource::Blocks, 1.0, 0.8);
+        let sound = if tank { "minecraft:block.copper.place" } else { "minecraft:block.netherite_block.place" };
+        let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 0.8);
         Some(InteractionResult::SuccessServer)
     }
 }
@@ -584,7 +600,7 @@ pub(crate) fn add(r: &mut dyn Registrar, id: &str) {
     });
     let _ = r.block_part(key, Vault);
     let item = r.item_key(id);
-    r.item_part(item, VaultItem);
+    r.item_part(item, LayerItem);
 }
 
 #[cfg(test)]

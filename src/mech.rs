@@ -1074,7 +1074,7 @@ pub(crate) fn wrench_use(
         }
         Some(InteractionResult::SuccessServer)
     };
-    if block == crate::fluids::TANK && !sneaking && body_at.is_none() {
+    if crate::fluids::is_tank(&block) && !sneaking {
         crate::fluids::toggle_windows(host, level, &dim, pos);
         return done(host);
     }

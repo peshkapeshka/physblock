@@ -1,8 +1,9 @@
 //! Механическая рука: блок аддона как точка, откуда она берёт и куда кладёт.
 //!
-//! Сами предметы рука передаёт через хранилище `ITEMS` блока (кладёт сверху).
+//! Сами предметы рука передаёт через хранилище `ITEMS` блока (кладёт сверху) либо через [`feed`].
 
 use super::{State, Table};
+use mod_api::{ItemStack, LevelRef, ServerHost};
 use rapier3d_f64::glamx::DVec3;
 
 /// Точка для руки.
@@ -43,6 +44,27 @@ static BLOCKS: Table<Box<dyn Fn(&State<'_>) -> Option<ArmPoint> + Send + Sync>> 
 /// Руку можно нацелить на этот блок. None — в таком состоянии нельзя.
 pub fn point(block: &str, point: impl Fn(&State<'_>) -> Option<ArmPoint> + Send + Sync + 'static) {
     BLOCKS.set(block, Box::new(point));
+}
+
+/// Приём одного предмета: клетка, предмет, `true` — только проверить. Ответ — не взят (`None`) или что
+/// осталось в клешне.
+type Feed = Box<dyn Fn(&mut dyn ServerHost, LevelRef, [i32; 3], &ItemStack, bool) -> Option<Option<ItemStack>> + Send + Sync>;
+
+static FEEDS: Table<Feed> = Table::new();
+
+/// Рука отдаёт предмет блоку, у которого нет хранилища, — как клик этим предметом. Берёт по одной штуке;
+/// остаток, который вернёт функция, рука понесёт дальше.
+pub fn feed(
+    block: &str,
+    take: impl Fn(&mut dyn ServerHost, LevelRef, [i32; 3], &ItemStack, bool) -> Option<Option<ItemStack>> + Send + Sync + 'static,
+) {
+    FEEDS.set(block, Box::new(take));
+}
+
+/// None — у блока нет своего приёма.
+pub(crate) fn fed(host: &mut dyn ServerHost, level: LevelRef, block: &str, pos: [i32; 3], stack: &ItemStack, simulate: bool) -> Option<Option<Option<ItemStack>>> {
+    let take = FEEDS.get(block)?;
+    Some(take(host, level, pos, stack, simulate))
 }
 
 pub(crate) fn of(state: &str) -> Option<(bool, DVec3, DVec3)> {

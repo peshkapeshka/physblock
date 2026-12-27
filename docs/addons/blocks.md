@@ -44,6 +44,24 @@ arm::point("mymod:furnace", |s| (!s.is("closed")).then(|| ArmPoint::top().deposi
 ```rust
 wrench::on_use("mymod:valve", |host, click| {
     let next = click.state.with("open", if click.state.is("open") { "false" } else { "true" });
+Если хранилища у блока нет, а рука должна отдавать ему предмет, как игрок кликом, — `arm::feed`. Последний параметр
+`true` значит «только проверить». Ответ: `None` — не взял, `Some(остаток)` — взял, остаток рука понесёт дальше:
+
+```rust
+arm::feed("mymod:furnace", |host, level, pos, stack, simulate| fuel(host, level, pos, stack, simulate).then(|| stack.clone().shrink(1)));
+```
+
+## Пороговый переключатель — `api::threshold`
+
+За хранилищами предметов и жидкостей переключатель следит сам. Блоку с другим показанием нужна запись; второй
+аргумент — ключ перевода единицы измерения:
+
+```rust
+threshold::observable("mymod:boiler", "mymod.unit.bar", |host, level, pos| {
+    Some(threshold::Reading { min: 0, value: pressure(host, level, pos)?, max: 100 })
+});
+```
+
     let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
     host.block_state_id(&next).is_some_and(|s| click.level.set_block(host, click.pos, s, flags).is_ok())
 });

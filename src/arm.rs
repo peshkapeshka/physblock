@@ -347,6 +347,9 @@ fn accepts(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, stack: &ItemS
         return anchor_charge(host, level, pos, &state, stack, true) as u32;
     }
     crate::transport::accepts(host, level, pos, Some(Direction::Up), stack)
+    if let Some(taken) = crate::api::arm::fed(host, level, kinetics::block_of(&state), pos.to_array(), stack, true) {
+        return taken.is_some() as u32;
+    }
 }
 
 /// `getDistributableAmount`: сколько из `stack` примут точки вывода.
@@ -513,6 +516,8 @@ fn deposit(host: &mut dyn ServerHost, level: LevelRef, a: &mut Arm) -> bool {
             };
             if placed { s.shrink(1) } else { Some(s) }
         } else if target != crate::burner::BURNER {
+        } else if let Some(taken) = crate::api::arm::fed(host, level, target, pt.pos.to_array(), &s, false) {
+            taken.unwrap_or(Some(s))
             crate::transport::insert_at(host, level, pt.pos, Some(Direction::Up), s)
         } else if crate::burner::arm_feed(host, level, pt.pos, &state, &s, false) {
             let remainder = host.item_crafting_remainder(&s).filter(|r| r.count() > 0);

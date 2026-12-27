@@ -1192,7 +1192,8 @@ pub(crate) fn wrench_use(
         return done(host);
     }
     let face_axis = kinetics::axis_sign(face).0;
-    let mut rotated = if matches!(block.as_str(), crate::detector::OBS | crate::detector::SWITCH) {
+    // `DirectedDirectionalBlock`: наблюдатель, порог и такие же блоки аддонов.
+    let mut rotated = if matches!(kinetics::prop(&state, "target"), Some("floor" | "wall" | "ceiling")) {
         crate::detector::rotate(&state, face)
     } else { wrench_rotated(&state, face_axis) };
     // Выдвинуть шлюз над наклонным ремнём нельзя.

@@ -16,7 +16,7 @@ pub struct WrenchUse<'a> {
     pub state: State<'a>,
 }
 
-/// Ключ крутит блок (свойства `axis` и `facing`), а с Shift снимает его в инвентарь.
+/// Ключ крутит блок (свойства `axis` и `facing`, у блоков с `target` — `floor`, `wall`, `ceiling` — и его), а с Shift снимает его в инвентарь.
 /// `KineticBlock` включает это сам.
 pub fn allow(block: &str) {
     if BLOCKS.get(block).is_none() {

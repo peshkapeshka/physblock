@@ -755,7 +755,13 @@ pub fn link(pa: IVec3, a: &Node, pb: IVec3, b: &Node) -> Option<f64> {
     }
     // Цепной привод: связанные цепью крутятся в одну сторону, регулируемый меняет скорость.
     if chain_of(a.kind).is_some() && chain_of(b.kind).is_some() {
-        return (l1 == 1 && chain_connected(a, b, d)).then(|| chain_modifier(a) / chain_modifier(b));
+        if l1 == 1 && chain_connected(a, b, d) {
+            return Some(chain_modifier(a) / chain_modifier(b));
+        }
+        // Два блока с цепью и зубьями без общей цепи сцепляются зубьями.
+        if !(small_cog(a.kind) && small_cog(b.kind)) {
+            return None;
+        }
     }
     let same_axis = a.axis == b.axis;
     let in_plane = same_axis && d[a.axis] == 0;

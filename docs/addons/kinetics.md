@@ -68,6 +68,9 @@ kinetics::set_stress_capacity(&*host, e.pos, 32.0);
 kinetics::set_stress_impact(&*host, e.pos, 2.0);
 ```
 
+`.hand_crank()` — рукоятка: ПКМ полсекунды крутит сеть со скоростью 32 вокруг `facing`, с Shift — обратно, со звуком и
+голодом, как у Create.
+
 Эти значения не сохраняются в мире: после загрузки задайте их снова, проще всего — каждый тик.
 
 Два источника в одной сети: ведёт быстрейший, остальные добавляют мощность. Встречное вращение ломает
@@ -118,6 +121,8 @@ let _ = r.block_entity_part(&kind, Sifter);
 `api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`,
 `tinted` — модель с цветом, `flat` — то же без затенения (лампочки, линзы).
 
+`kinetics::cog_at(level, pos)` — есть ли у соседа зубья, большие или малые, и вокруг какой оси.
+
 `kinetics::shaft_towards(level, pos, side)` — выходит ли у соседа вал на эту сторону: пригодится при установке блока.
 
 ## Второй вал
@@ -137,7 +142,8 @@ KineticBlock::new("mymod:cross").shape(|_| Shape::through(Axis::X)).second_shaft
 
 `.chain()` — блок сцепляется цепью, как цепной привод, со своими и с приводами Create. Ему нужны свойства `axis`,
 `axis_along_first` и `part` (`none`, `start`, `middle`, `end`). Состояние для установки даёт
-`kinetics::chain_placement(level, pos, state)`, а в `update_shape` верните `kinetics::chain_update(level, e)`.
+`kinetics::chain_placement(level, pos, state)`, а в `update_shape` верните `kinetics::chain_update(level, e)`. С `.cog(…)`
+соседи, не связанные цепью, сцепляются зубьями.
 
 ## Следящий подшипник
 

@@ -191,6 +191,7 @@ pub(crate) struct Def {
     /// Второй вал и его мощность за 1 об/мин.
     second: Option<(OfState<Shape>, f64)>,
     chain: bool,
+    crank: bool,
     impact: f64,
     capacity: f64,
     generated: Option<OfState<f32>>,
@@ -215,6 +216,7 @@ impl KineticBlock {
             outer: None,
             second: None,
             chain: false,
+            crank: false,
             impact: 0.0,
             capacity: 0.0,
             generated: None,
@@ -284,6 +286,14 @@ impl KineticBlock {
     /// ставят его с [`chain_placement`], а в `update_shape` зовут [`chain_update`].
     pub fn chain(mut self) -> Self {
         self.def.chain = true;
+        self
+    }
+
+    /// Рукоятка, как у Create: ПКМ (кроме ключа) полсекунды крутит сеть со скоростью 32, с Shift —
+    /// обратно, и утомляет игрока. Нужно свойство `facing`; мощность задаёт
+    /// [`KineticBlock::stress_capacity`].
+    pub fn hand_crank(mut self) -> Self {
+        self.def.crank = true;
         self
     }
 
@@ -389,6 +399,13 @@ pub fn preferred_axis(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> Option<A
         }
     }
     found
+}
+
+/// Зубья блока в клетке `pos` — своего, Create или другого аддона — и их ось.
+pub fn cog_at(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> Option<(Cog, Axis)> {
+    let node = level.block_state(pos).and_then(|b| level.state_string(b)).and_then(|s| net::parse(&s))?;
+    let cog = if net::large_cog(node.kind) { Cog::Large } else if net::small_cog(node.kind) { Cog::Small } else { return None };
+    Some((cog, [Axis::X, Axis::Y, Axis::Z][node.axis]))
 }
 
 /// Выходит ли у блока в клетке `pos` вал на сторону `side`.
@@ -614,6 +631,14 @@ impl Addon {
         f32::from_bits(self.impact) as f64
     }
 
+    pub(crate) fn cranked(&self) -> bool {
+        self.def().is_some_and(|d| d.crank)
+    }
+
+    pub(crate) fn set_rpm(&mut self, rpm: i32) {
+        self.rpm = (rpm as f32).to_bits();
+    }
+
     pub(crate) fn capacity(&self) -> f64 {
         f32::from_bits(self.capacity) as f64
     }
@@ -701,6 +726,12 @@ impl BlockEntityPart for Joined {
 impl BlockPart for Joined {
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<mod_api::InteractionResult> {
         let s = host.block_state_string(e.state)?;
+        if let Some(Node { kind: Kind::Addon(a), .. }) = parse(&s)
+            && a.cranked()
+            && e.click.stack.is_none_or(|st| st.item().id(&*host) != "create:wrench")
+        {
+            return crate::create::crank_use(host, e.click);
+        }
         crate::create::case_click(host, e.click, &s)
     }
 }
@@ -858,6 +889,12 @@ mod tests {
             [IVec3::X, IVec3::new(1, 0, 1)].map(|p| v.get(&p).copied())
         };
         assert_eq!(run("end"), [Some(32.0), Some(-32.0)]);
+        let pair = |ends: [&str; 2]| {
+            let own = ends.map(|part| format!("apitest:chain[axis=y,axis_along_first=true,part={part}]"));
+            let n = nodes(&[(IVec3::NEG_Y, "create:creative_motor[facing=up,rpm=p32]"), (IVec3::ZERO, &own[0]), (IVec3::X, &own[1])]);
+            net::solve(&n).get(&IVec3::X).copied()
+        };
+        assert_eq!((pair(["start", "end"]), pair(["none", "none"])), (Some(32.0), Some(-32.0)));
     }
 
     #[test]

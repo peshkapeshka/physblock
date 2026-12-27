@@ -278,7 +278,7 @@ pub(crate) fn case_click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<
 }
 
 /// ПКМ по ручке (любой рукой): крутить; Shift — в обратную сторону.
-fn crank_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
+pub(crate) fn crank_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let dim = click.dimension.key().id().to_owned();
     let back = sneaking(&*host, click.player_entity_id);
     machines::crank_turn(host, &dim, IVec3::from_array(click.pos), back, click.player);

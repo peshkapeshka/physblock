@@ -1703,6 +1703,12 @@ pub(crate) fn plotted() -> Vec<(u64, BodyPose, IVec3, [IVec3; 2])> {
     bodies.into_iter().filter_map(|(id, pose, cells)| Some((id, pose, crate::kinetics::client_plot(id)?, cells))).collect()
 }
 
+/// Клетка участка, на сиденье в которой сидит местный игрок.
+pub(crate) fn seat_cell() -> Option<IVec3> {
+    let seat = with(|st| st.seat)?;
+    Some(crate::kinetics::client_plot(u64::try_from(seat.body).ok()?)? + IVec3::new(seat.x, seat.y, seat.z))
+}
+
 pub fn frame_pose(id: u64, partial: f64) -> Option<BodyPose> {
     with(|st| st.bodies.get(&id).and_then(|b| frame_pose_of(b, partial)))
 }

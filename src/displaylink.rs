@@ -1385,13 +1385,26 @@ fn accept_text(host: &mut dyn ServerHost, dim: &str, level: LevelRef, target: Ta
         Target::Nixie => crate::nixie::display_row_text(host, level, pos, &text[0]),
         Target::Addon(b) => {
             let Some(t) = crate::api::display::target_of(b) else { return };
-            let lines: Vec<String> = text
+            let mut lines: Vec<String> = text
                 .iter()
                 .map(|s| {
                     let text = if is_json(s) { host.text_from_json(s).ok().flatten() } else { None };
                     text.and_then(|t| host.text_string(&t).ok()).unwrap_or_else(|| s.clone())
                 })
                 .collect();
+            // Свою первую строку передатчик занимает, до чужой — останавливается.
+            if t.rows > 1 {
+                if (line as i32) < t.rows {
+                    flapdisplay::reserve(dim, pos, line, link);
+                }
+                let fits = (0..lines.len())
+                    .take_while(|i| ((line + i) as i32) < t.rows && (*i == 0 || !flapdisplay::is_reserved(&*host, dim, level, pos, line + i, link)))
+                    .count();
+                lines.truncate(fits);
+                if lines.is_empty() {
+                    return;
+                }
+            }
             (t.accept)(host, level, pos.to_array(), line, &lines);
         }
         Target::Sign => {

@@ -197,6 +197,8 @@ pub(crate) enum Kind {
     Items,
     Fluid,
     Pulley,
+    /// Блок аддона (`api::threshold`).
+    Addon,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -219,6 +221,9 @@ fn measure(host: &mut dyn ServerHost, l: LevelRef, dim: &str, p: IVec3, filter: 
         let min = l.height(host).map_or(-64, |v| v.0);
         let y = bearing::pulley_y(host, l, dim, p);
         return Reading { kind: Kind::Pulley, min, count: y, max: p.y };
+    }
+    if let Some(r) = crate::api::threshold::read(host, l, p.to_array(), b) {
+        return Reading { kind: Kind::Addon, min: r.min, count: r.value, max: r.max };
     }
     let mut kind = Kind::Unsupported;
     let (mut count, mut max) = (0u32, 0u32);
@@ -290,6 +295,7 @@ impl Switch {
             1 => Kind::Items,
             2 => Kind::Fluid,
             3 => Kind::Pulley,
+            4 => Kind::Addon,
             _ => Kind::Unsupported,
         };
         Self {

@@ -386,6 +386,10 @@ impl Src {
         match self {
             Src::Redstone | Src::FillLevel => int(cfg, "Mode") != 0,
             Src::KineticStress => int(cfg, "Mode") == 0,
+            Src::Addon(block) => crate::api::display::of(block).is_some_and(|s| match (&s.bar, s.choice) {
+                (Some((bar, _)), Some((key, _))) => int(cfg, key) == *bar as i32,
+                _ => false,
+            }),
             _ => false,
         }
     }
@@ -637,6 +641,7 @@ fn number(v: f64) -> String {
 /// `PercentOrProgressBarDisplaySource.getProgress`; None — пустая строка.
 fn progress(ctx: &mut Ctx<'_>, src: Src) -> Option<f32> {
     match src {
+        Src::Addon(block) => (crate::api::display::of(block)?.bar.as_ref()?.1)(ctx.host, ctx.level, ctx.source.to_array()),
         Src::Redstone => {
             let s = transport::state_at(&*ctx.host, ctx.level, ctx.source);
             let direct = ctx.level.direct_signal_to(&*ctx.host, ctx.source.to_array()).unwrap_or(0);
@@ -768,12 +773,12 @@ fn source_name(host: &dyn ClientHost, s: Src) -> String {
 
 fn provide_line(ctx: &mut Ctx<'_>, src: Src, cols: i32) -> Option<String> {
     match src {
-        Src::Addon(block) => {
+        Src::Addon(block) if !src.progress_bar(ctx.cfg) => {
             let source = crate::api::display::of(block)?;
             let chosen = source.choice.map_or(0, |(key, _)| int(ctx.cfg, key).max(0) as usize);
             (source.text)(ctx.host, ctx.level, ctx.source.to_array(), chosen)
         }
-        Src::Redstone | Src::KineticStress | Src::FillLevel => {
+        Src::Addon(_) | Src::Redstone | Src::KineticStress | Src::FillLevel => {
             let raw = progress(ctx, src)?;
             if !src.progress_bar(ctx.cfg) {
                 return Some(format_numeric(ctx, src, raw));

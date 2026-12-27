@@ -238,6 +238,14 @@ display::target("mymod:screen", 2, 20,
 
 `display::block_name(host, id)` — имя блока для строки табло; каждый игрок видит его на своём языке.
 
+`display::gauge` — то же, но один из вариантов рисует полоску заполнения. Его номер и доля 0…1 идут перед функцией
+строки:
+
+```rust
+display::gauge("mymod:tank", "mymod.display.tank", "Mode", &["mymod.display.number", "mymod.display.bar"], 1,
+    |host, level, pos| fill(host, level, pos), |host, level, pos, _| number(host, level, pos));
+```
+
 ## Буфер обмена — `api::clipboard`
 
 ```rust

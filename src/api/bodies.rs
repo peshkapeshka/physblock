@@ -147,7 +147,25 @@ impl Bodies<'_> {
         let now = p.to_local(c.to_world(point));
         let spin = p.rotation.inverse() * c.rotation;
         let turn = rapier3d_f64::glamx::DQuat::from_array(turn);
-        scene.hold(parent, child, now.lerp(DVec3::from_array(to) - home, share), point, spin.slerp(turn, share).normalize(), TICK)
+        if share >= 1.0 {
+            return scene.hold(Some(parent), child, DVec3::from_array(to) - home, point, turn.normalize());
+        }
+        scene.hold(Some(parent), child, now.lerp(DVec3::from_array(to) - home, share), point, spin.slerp(turn, share).normalize())
+    }
+
+    /// То же с местом в мире: точка участка `at` идёт в точку мира `to`, `turn` — поворот тела в мире.
+    /// Пока тело так держат, ни силы, ни касания его не сдвинут, а с блоками мира оно не сталкивается.
+    pub fn moor(&mut self, body: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4], share: f64) -> bool {
+        let (Some(pose), Some(base)) = (self.world.scene.pose(body), self.base(body)) else { return false };
+        let point = DVec3::from_array(at) - base;
+        let turn = rapier3d_f64::glamx::DQuat::from_array(turn);
+        // Готовая сцепка от положения тела не зависит: иначе она никогда не уснула бы.
+        let (goal, turn) = if share >= 1.0 {
+            (DVec3::from_array(to), turn.normalize())
+        } else {
+            (pose.to_world(point).lerp(DVec3::from_array(to), share), pose.rotation.slerp(turn, share).normalize())
+        };
+        self.world.scene.hold(None, body, goal, point, turn)
     }
 
     fn docked(&self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> Option<(DVec3, rapier3d_f64::glamx::DQuat)> {

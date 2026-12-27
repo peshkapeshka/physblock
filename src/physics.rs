@@ -178,6 +178,8 @@ pub struct Body {
     pub carried: bool,
     /// Постройка механизма Create (подшипник, поршень, шкив…): сквозь блоки мира, как в Create.
     pub no_world: bool,
+    /// Сцеплено с местом в мире (`hold`): блоки мира его не толкают.
+    moored: bool,
     // Rapier ignores impulses on kinematic bodies. The rail solver consumes
     // them once per tick and supplies the actual velocity for airflow.
     track: Option<TrackMotion>,
@@ -235,7 +237,7 @@ fn rail_groups() -> InteractionGroups {
 
 impl Body {
     fn groups(&self) -> InteractionGroups {
-        if self.track.is_some() { rail_groups() } else { body_groups(self.carried || self.no_world) }
+        if self.track.is_some() { rail_groups() } else { body_groups(self.carried || self.no_world || self.moored) }
     }
 }
 
@@ -309,8 +311,8 @@ pub struct Scene {
     pub kill_y: f64,
     /// Шарниры подшипников: ключ → шарнир.
     hinges: HashMap<u64, Hinge>,
-    /// Пары без столкновений на один шаг (`hold`).
-    holds: Vec<ImpulseJointHandle>,
+    /// Жёсткие сцепки (`hold`).
+    holds: HashMap<HoldKey, Hold>,
     /// Клетки мира без коллизии для тел (подшипники: к ним вплотную крутится постройка).
     pub ignore_cells: HashSet<IVec3>,
     /// Верёвки: ключ → верёвка.
@@ -392,6 +394,20 @@ fn bodies_only() -> QueryFilter<'static> {
     QueryFilter::only_dynamic().groups(InteractionGroups::new(Group::ALL.difference(ROPE_GROUP), Group::ALL.difference(ROPE_GROUP), InteractionTestMode::And))
 }
 
+/// Сцепка: тело `child`, его точка в 1/4096 блока и к чему — к телу или к миру.
+type HoldKey = (u64, [i64; 3], Option<u64>);
+
+/// Жёсткий сустав сцепки. Живёт, пока `hold` зовут каждый тик.
+struct Hold {
+    joint: ImpulseJointHandle,
+    /// Неподвижное тело без коллайдеров, если сцеплено с миром.
+    anchor: Option<RigidBodyHandle>,
+    p1: DVec3,
+    turn: DQuat,
+    /// Звали ли его с прошлого шага.
+    fresh: bool,
+}
+
 /// Шарнир подшипника: тело `child` вращается вокруг оси относительно тела `parent`
 /// (или неподвижной точки мира — тогда `anchor`, его неподвижное тело без коллайдеров).
 struct Hinge {
@@ -455,7 +471,7 @@ impl Scene {
             tick: 0,
             kill_y: -200.0,
             hinges: HashMap::new(),
-            holds: Vec::new(),
+            holds: HashMap::new(),
             ignore_cells: HashSet::new(),
             ropes: HashMap::new(),
             aligns: HashMap::new(),
@@ -539,6 +555,7 @@ impl Scene {
                 asleep_ticks: 0,
                 carried: false,
                 no_world: false,
+                moored: false,
                 track: None,
             },
         );
@@ -756,6 +773,10 @@ impl Scene {
 
     pub fn remove_body(&mut self, id: u64) -> Option<Body> {
         self.stop_align(id);
+        let dead: Vec<HoldKey> = self.holds.keys().filter(|k| k.0 == id || k.2 == Some(id)).copied().collect();
+        for k in dead {
+            self.drop_hold(k);
+        }
         let dead: Vec<u64> = self.hinges.iter().filter(|(_, h)| h.child == id || h.parent == Some(id)).map(|(k, _)| *k).collect();
         for k in dead {
             self.remove_hinge(k);
@@ -858,7 +879,7 @@ impl Scene {
         rb.set_gravity_scale(if carried { 0.0 } else { 1.0 }, true);
         // Части на шарнирах постройку не сдвинут: её ведёт только вагонетка.
         rb.set_body_type(if carried { RigidBodyType::KinematicVelocityBased } else { RigidBodyType::Dynamic }, true);
-        let groups = body_groups(carried || body.no_world);
+        let groups = body_groups(carried || body.no_world || body.moored);
         for c in rb.colliders().to_vec() {
             if let Some(col) = self.world.colliders.get_mut(c) {
                 col.set_collision_groups(groups);
@@ -970,7 +991,7 @@ impl Scene {
             return;
         }
         body.no_world = no_world;
-        let groups = body_groups(no_world || body.carried);
+        let groups = body_groups(no_world || body.carried || body.moored);
         let Some(rb) = self.world.bodies.get_mut(body.handle) else { return };
         for c in rb.colliders().to_vec() {
             if let Some(col) = self.world.colliders.get_mut(c) {
@@ -1398,31 +1419,74 @@ impl Scene {
         true
     }
 
-    /// Сводить два тела один шаг: за `dt` точка `p2` тела `child` приходит в точку `p1` тела `parent`,
-    /// а поворот `child` относительно `parent` становится `turn`. Скорость делится по массам, поэтому
-    /// общий импульс пары не меняется; друг с другом тела в это время не сталкиваются.
-    pub fn hold(&mut self, parent: u64, child: u64, p1: DVec3, p2: DVec3, turn: DQuat, dt: f64) -> bool {
-        let (Some(p), Some(c)) = (self.pose(parent), self.pose(child)) else { return false };
-        let (Some(a), Some(b)) = (self.bodies.get(&parent).map(|b| b.handle), self.bodies.get(&child).map(|b| b.handle)) else { return false };
-        let com = c.com_world();
-        let rotation = p.rotation * turn;
-        let goal = p.to_world(p1) + rotation * (c.com_local - p2);
-        let mut spin = rotation * c.rotation.inverse();
-        if spin.w < 0.0 {
-            spin = -spin;
+    /// Жёстко сцепить на один шаг: точка `p2` тела `child` — в точке `p1` тела `parent` (None — мира),
+    /// поворот `child` относительно `parent` — `turn`. Сцепленные тела друг с другом не сталкиваются, а
+    /// сцепленное с миром — с его блоками. Пока зовут каждый тик, сустав один и тот же: заданный
+    /// каждый тик заново спорил бы с касаниями и силами, и тело раскачивалось бы. Мягкость — как у
+    /// суставов Sable (`addFixedConstraint`).
+    pub fn hold(&mut self, parent: Option<u64>, child: u64, p1: DVec3, p2: DVec3, turn: DQuat) -> bool {
+        let Some(own) = self.bodies.get(&child).map(|b| b.handle) else { return false };
+        let key = (child, (p2 * 4096.0).round().to_array().map(|v| v as i64), parent);
+        let place = Pose::from_parts(p1, turn);
+        if let Some(h) = self.holds.get_mut(&key) {
+            h.fresh = true;
+            // Стоящую сцепку не будить.
+            if h.p1.distance_squared(p1) > 1e-16 || h.turn.dot(turn).abs() < 1.0 - 1e-15 {
+                (h.p1, h.turn) = (p1, turn);
+                if let Some(j) = self.world.impulse_joints.get_mut(h.joint, true) {
+                    j.data.local_frame1 = place;
+                }
+            }
+            return true;
         }
-        let ang = self.angvel(parent);
-        let slow = (goal - com) / dt - (self.point_velocity(child, com) - self.point_velocity(parent, com));
-        let (mp, mc) = (self.mass(parent), self.mass(child));
-        let all = (mp + mc).max(1e-9);
-        let own = self.point_velocity(parent, p.com_world()) - slow * (mc / all);
-        let other = self.point_velocity(child, com) + slow * (mp / all);
-        self.set_velocity(parent, own, ang);
-        self.set_velocity(child, other, ang + spin.to_scaled_axis() / dt);
-        let joint = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
-        let joint = self.world.insert_impulse_joint(a, b, joint);
-        self.holds.push(joint);
+        let (home, anchor) = match parent {
+            Some(p) => {
+                let Some(b) = self.bodies.get(&p) else { return false };
+                (b.handle, None)
+            }
+            None => {
+                let h = self.world.insert_body(RigidBodyBuilder::fixed().build());
+                (h, Some(h))
+            }
+        };
+        let mut joint = GenericJointBuilder::new(JointAxesMask::LOCKED_FIXED_AXES).contacts_enabled(false).softness(Self::rope_softness()).build();
+        joint.local_frame1 = place;
+        joint.local_frame2 = Pose::from_parts(p2, DQuat::IDENTITY);
+        let joint = self.world.insert_impulse_joint(home, own, joint);
+        self.holds.insert(key, Hold { joint, anchor, p1, turn, fresh: true });
+        if parent.is_none() {
+            self.set_moored(child, true);
+        }
+        self.wake(child);
         true
+    }
+
+    fn drop_hold(&mut self, key: HoldKey) {
+        let Some(h) = self.holds.remove(&key) else { return };
+        self.world.remove_impulse_joint(h.joint);
+        if let Some(a) = h.anchor {
+            self.world.remove_body_with_colliders(a, true);
+            if !self.holds.keys().any(|k| k.0 == key.0 && k.2.is_none()) {
+                self.set_moored(key.0, false);
+            }
+        }
+        self.wake(key.0);
+        if let Some(p) = key.2 {
+            self.wake(p);
+        }
+    }
+
+    fn set_moored(&mut self, id: u64, moored: bool) {
+        let Some(body) = self.bodies.get_mut(&id).filter(|b| b.moored != moored) else { return };
+        body.moored = moored;
+        let groups = body.groups();
+        let Some(rb) = self.world.bodies.get(body.handle) else { return };
+        for c in rb.colliders().to_vec() {
+            // Проходимые клетки (`pass_through`) такими и остаются.
+            if let Some(col) = self.world.colliders.get_mut(c).filter(|c| c.collision_groups() != InteractionGroups::none()) {
+                col.set_collision_groups(groups);
+            }
+        }
     }
 
     /// Шарнир с ключом жив (оба тела на месте)?
@@ -1834,6 +1898,11 @@ impl Scene {
     /// посчитанная раз в тик по позе начала тика, раскачивала плот на воде без конца.
     pub fn step_with(&mut self, dt: f64, substeps: u32, mut pre: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
         self.tick += 1;
+        // `hold` зовут до шага: кого не звали, того больше не держат.
+        let loose: Vec<HoldKey> = self.holds.iter_mut().filter_map(|(k, h)| (!std::mem::take(&mut h.fresh)).then_some(*k)).collect();
+        for k in loose {
+            self.drop_hold(k);
+        }
         let mut n = substeps.max(1);
         // Voxel/voxel CCD can miss two opposing thin features when their
         // relative travel exceeds one voxel per substep. The ordinary shared
@@ -1862,9 +1931,6 @@ impl Scene {
             pre(self, sub);
             self.world.integration_parameters.dt = sub;
             self.world.step_with_events(&self.hooks, &());
-        }
-        for joint in std::mem::take(&mut self.holds) {
-            self.world.remove_impulse_joint(joint);
         }
         let mut fell = Vec::new();
         let ids: Vec<u64> = self.bodies.keys().copied().collect();
@@ -2378,7 +2444,7 @@ mod tests {
             let (a, b) = (scene.pose(one).unwrap(), scene.pose(two).unwrap());
             let now = a.to_local(b.to_world(own));
             let share = if t < 9 { 0.3 } else { 1.0 };
-            assert!(scene.hold(one, two, now.lerp(goal, share), own, DQuat::IDENTITY, 0.05));
+            assert!(scene.hold(Some(one), two, now.lerp(goal, share), own, DQuat::IDENTITY));
             scene.step(0.05, crate::SUBSTEPS);
         }
         let (a, b) = (scene.pose(one).unwrap(), scene.pose(two).unwrap());
@@ -2387,6 +2453,41 @@ mod tests {
         assert!(scene.point_velocity(one, a.com_world()).x.abs() < 0.2);
         scene.step(0.05, crate::SUBSTEPS);
         assert!(scene.holds.is_empty() && scene.world.impulse_joints.is_empty());
+    }
+
+    /// Постройка, сцепленная с местом в мире вплотную к блоку, стоит неподвижно, не бьётся о него и
+    /// не чувствует толчков, а отпущенная снова сталкивается.
+    #[test]
+    fn a_body_held_against_the_ground_stays_still() {
+        let mut scene = Scene::new();
+        scene.set_section(IVec3::ZERO, &[[4.0, 1.0, 4.0, 5.0, 3.0, 5.0]]);
+        // Плита с перевесом на одну сторону на ножке; торец ножки — на блоке мира.
+        let mut cells: Vec<IVec3> = (0..7).flat_map(|x| (0..7).map(move |z| IVec3::new(x, 1, z))).collect();
+        cells.extend([IVec3::new(5, 2, 0), IVec3::new(6, 2, 0), IVec3::new(6, 2, 1), IVec3::new(3, 0, 3)]);
+        let specs: Vec<BlockSpec> = cells.iter().map(|c| BlockSpec::full(*c, Material::DEFAULT)).collect();
+        let id = scene.add_body(&specs, DVec3::new(1.05, 3.2, 0.9), DQuat::from_rotation_y(0.1), DVec3::ZERO, DVec3::ZERO).unwrap();
+        let (own, goal) = (DVec3::new(3.5, 0.0, 3.5), DVec3::new(4.5, 3.0, 4.5));
+        let mut last = scene.pose(id).unwrap();
+        for t in 0..300 {
+            let now = scene.pose(id).unwrap();
+            let share = if t < 7 { 0.3 } else { 1.0 };
+            assert!(scene.hold(None, id, now.to_world(own).lerp(goal, share), own, now.rotation.slerp(DQuat::IDENTITY, share)));
+            if t > 100 {
+                scene.apply_impulse(id, DVec3::new(20.0, 60.0, 0.0), now.com_world() + DVec3::X);
+            }
+            scene.step(0.05, crate::SUBSTEPS);
+            let now = scene.pose(id).unwrap();
+            if t > 10 {
+                assert!(now.to_world(own).distance(goal) < 1e-3, "{t}: {:?}", now.to_world(own));
+                assert!(now.origin.distance(last.origin) < 1e-3, "{t}: {:?} {:?}", now.origin, last.origin);
+            }
+            last = now;
+        }
+        assert!(scene.take_impacts().is_empty());
+        for _ in 0..100 {
+            scene.step(0.05, crate::SUBSTEPS);
+        }
+        assert!(scene.holds.is_empty() && scene.world.impulse_joints.is_empty() && !scene.bodies[&id].moored);
     }
 
     /// Подшипник: крест из блоков на горизонтальной оси крутится мотором шарнира, не падает

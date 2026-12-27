@@ -114,7 +114,8 @@ tools/addon.sh pack путь/к/аддону mymod.hmod
 * **Трубы, насосы, шланговый шкив** видят возможность `FLUIDS`.
 * **Рецепты** всех машин — обычные датапаки: `data/mymod/recipe/*.json` с типами `create:crushing`, `create:milling`,
   `create:pressing`, `create:mixing`, `create:splashing`, `create:filling`, `create:sequenced_assembly` и прочими, в формате Create.
-* **Теги** Create (`create:brittle`, `create:fan_transparent`, `create:wrench_pickup`…) действуют и на ваши блоки.
+* **Теги**: в пакет аддона нельзя положить файл из чужого пространства, в том числе `data/create/tags`. Для ключа, потока
+  вентилятора и хрупких блоков есть функции: `wrench::allow`, `airflow::transparent`, `BlockRules::brittle`.
 * **Постройки** возят любые блоки вместе с их данными.
 * **Сцены Ponder** — только json, см. [ponder.md](ponder.md).
 

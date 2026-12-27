@@ -1734,7 +1734,10 @@ fn fan_passes(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
         .then(|| crate::copycats::material_state(host, level, p.to_array()))
         .flatten()
         .or(Some(state))
-        .is_some_and(|s| host.block_in_tag(s.block(), "create:fan_transparent") == Some(true))
+        .is_some_and(|s| {
+            host.block_in_tag(s.block(), "create:fan_transparent") == Some(true)
+                || host.block_state_string(s).is_some_and(|t| crate::api::airflow::passes(kinetics::block_of(&t)))
+        })
 }
 
 /// `cell_boxes` для потока: проходимые для него блоки — как пустые.
@@ -1807,7 +1810,12 @@ pub fn proc_of(block: &str, fluid: Option<&str>) -> Option<Proc> {
         "minecraft:soul_fire" => Some(Proc::Haunting),
         "minecraft:campfire" if lit => Some(Proc::Smoking),
         "minecraft:soul_campfire" if lit => Some(Proc::Haunting),
-        _ => None,
+        _ => crate::api::airflow::processing(name).map(|p| match p {
+            crate::api::airflow::Processing::Blasting => Proc::Blasting,
+            crate::api::airflow::Processing::Smoking => Proc::Smoking,
+            crate::api::airflow::Processing::Haunting => Proc::Haunting,
+            crate::api::airflow::Processing::Splashing => Proc::Splashing,
+        }),
     }
 }
 
@@ -2620,6 +2628,9 @@ mod tests {
         assert_eq!(proc_of("minecraft:air", Some("minecraft:lava")), Some(Proc::Blasting));
         assert_eq!(proc_of("minecraft:campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]", None), Some(Proc::Smoking));
         assert_eq!(proc_of("minecraft:soul_campfire[facing=north,lit=false,signal_fire=false,waterlogged=false]", None), None);
+        assert_eq!(proc_of("apitest:catalyst", None), None);
+        crate::api::airflow::catalyst("apitest:catalyst", crate::api::airflow::Processing::Splashing);
+        assert_eq!(proc_of("apitest:catalyst", None), Some(Proc::Splashing));
         for (state, kind) in [
             ("create:blaze_burner[blaze=none,facing=north]", None),
             ("create:blaze_burner[blaze=smouldering,facing=north]", Some(Proc::Smoking)),

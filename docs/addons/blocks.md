@@ -148,8 +148,9 @@ filters::Slot {
 ## Корпус на вал — `api::encasing`
 
 `encasing::shaft("mymod:casing", "mymod:encased_shaft", None)` — клик предметом по валу Create ставит ваш блок с той же
-осью; ключ с Shift возвращает вал. С `Some("mymod:casing")` предмет тратится и возвращается при снятии. Имя блока должно
-кончаться на `_encased_shaft`.
+осью; ключ с Shift возвращает вал. С `Some("mymod:casing")` предмет тратится и возвращается при снятии.
+
+`encasing::block("mymod:cross", "create:brass_casing", "mymod:brass_cross")` — то же для вашего `KineticBlock` вместо вала.
 
 ## Нагрев — `api::heat`
 

@@ -257,6 +257,26 @@ fn set_state(host: &mut dyn ServerHost, dim: &str, pos: [i32; 3], state: &str) -
 
 struct Kinetic;
 
+/// Корпус аддона на вал или на его собственный блок (`EncasableBlock.tryEncase`).
+pub(crate) fn case_click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, s: &str) -> Option<InteractionResult> {
+    let held = click.stack.map(|st| st.item().id(&*host)).unwrap_or_default();
+    let casing = crate::api::encasing::of(s, &held)?;
+    let axis = kinetics::prop(s, "axis").unwrap_or("y");
+    let dim = click.dimension.key().id().to_owned();
+    if set_state(host, &dim, click.pos, &format!("{}[axis={axis}]", casing.encased)) {
+        let player = host.player(click.player)?;
+        if casing.consumed && !player.is_creative(&*host).unwrap_or(false) {
+            let rest = click.stack.and_then(|st| st.clone().shrink(1));
+            let _ = mod_api::LivingRef::new(player.entity()).set_hand_item(host, click.hand, rest);
+        }
+        if let Some(level) = level_of(&*host, &dim) {
+            let at = IVec3::from_array(click.pos).as_dvec3() + 0.5;
+            let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
+        }
+    }
+    Some(InteractionResult::Success)
+}
+
 /// ПКМ по ручке (любой рукой): крутить; Shift — в обратную сторону.
 fn crank_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let dim = click.dimension.key().id().to_owned();
@@ -363,13 +383,10 @@ impl BlockPart for WheelStructure {
 }
 
 /// Цепной привод после смены соседа (`ChainDriveBlock.updateShape`).
-fn chain_shape(level: &dyn mod_api::LevelHost, state: &str, face: (usize, i32), neighbour: &str) -> Option<String> {
+pub(crate) fn chain_shape(level: &dyn mod_api::LevelHost, state: &str, face: (usize, i32), neighbour: &str) -> Option<String> {
     let node = kinetics::parse(state)?;
-    let Kind::Chain { part, first, .. } = node.kind else { return None };
-    let nb = kinetics::parse(neighbour).and_then(|n| match n.kind {
-        Kind::Chain { part, first, .. } => Some((n.axis, part, first)),
-        _ => None,
-    });
+    let (part, first) = kinetics::chain_of(node.kind)?;
+    let nb = kinetics::parse(neighbour).and_then(|n| kinetics::chain_of(n.kind).map(|(part, first)| (n.axis, part, first)));
     let (np, nf) = kinetics::chain_update(node.axis, part, first, face, nb);
     if (np, nf) == (part, first) {
         return None;
@@ -550,24 +567,10 @@ impl BlockPart for Kinetic {
             }
             return crank_use(host, e.click);
         }
-        // EncasableBlock.tryEncase: корпус на вал (корпус не тратится, как в Create).
-        let held = e.click.stack.map(|st| st.item().id(&*host)).unwrap_or_default();
-        if let Some(casing) = crate::api::encasing::of(&s, &held) {
-            let axis = kinetics::prop(&s, "axis").unwrap_or("y");
-            let dim = e.click.dimension.key().id().to_owned();
-            if set_state(host, &dim, e.click.pos, &format!("{}[axis={axis}]", casing.encased)) {
-                let player = host.player(e.click.player)?;
-                if casing.consumed && !player.is_creative(&*host).unwrap_or(false) {
-                    let rest = e.click.stack.and_then(|st| st.clone().shrink(1));
-                    let _ = mod_api::LivingRef::new(player.entity()).set_hand_item(host, e.click.hand, rest);
-                }
-                if let Some(level) = level_of(&*host, &dim) {
-                    let at = IVec3::from_array(e.click.pos).as_dvec3() + 0.5;
-                    let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
-                }
-            }
-            return Some(InteractionResult::Success);
+        if let Some(done) = case_click(host, e.click, &s) {
+            return Some(done);
         }
+        let held = e.click.stack.map(|st| st.item().id(&*host)).unwrap_or_default();
         if kinetics::block_of(&s) == "create:shaft" {
             let Some(brass) = encases(&s, &held) else { return None };
             let encased = if brass { "create:brass_encased_shaft" } else { "create:andesite_encased_shaft" };

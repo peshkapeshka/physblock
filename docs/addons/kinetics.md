@@ -126,6 +126,19 @@ let _ = r.block_entity_part(&kind, Sifter);
 первым валом и отдаёт вторым. Скорость второго задаёт `kinetics::set_second_speed`, на первый она не влияет.
 Деталь, которая крутится со вторым валом, — `Part::south("mymod:block/shaft_end").second()`.
 
+Второй вал может идти и по другой оси. С нулевой ёмкостью он просто проходит насквозь — так два вала скрещиваются в
+одной клетке и не мешают друг другу:
+
+```rust
+KineticBlock::new("mymod:cross").shape(|_| Shape::through(Axis::X)).second_shaft(|_| Shape::through(Axis::Z), 0.0)
+```
+
+## Цепь
+
+`.chain()` — блок сцепляется цепью, как цепной привод, со своими и с приводами Create. Ему нужны свойства `axis`,
+`axis_along_first` и `part` (`none`, `start`, `middle`, `end`). Состояние для установки даёт
+`kinetics::chain_placement(level, pos, state)`, а в `update_shape` верните `kinetics::chain_update(level, e)`.
+
 ## Следящий подшипник
 
 `api::bearings::register_swivel(блок, пластина, тик)` — подшипник, который держит угол, а не крутится

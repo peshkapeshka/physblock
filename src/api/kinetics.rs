@@ -190,6 +190,7 @@ pub(crate) struct Def {
     outer: Option<OfState<f32>>,
     /// Второй вал и его мощность за 1 об/мин.
     second: Option<(OfState<Shape>, f64)>,
+    chain: bool,
     impact: f64,
     capacity: f64,
     generated: Option<OfState<f32>>,
@@ -213,6 +214,7 @@ impl KineticBlock {
             cog: Cog::None,
             outer: None,
             second: None,
+            chain: false,
             impact: 0.0,
             capacity: 0.0,
             generated: None,
@@ -269,10 +271,19 @@ impl KineticBlock {
     }
 
     /// Второй вал в той же клетке, со своей сетью: с первым не связан, крутит его
-    /// [`set_second_speed`] с мощностью `capacity` за 1 об/мин. Ось — та же, что у первого.
+    /// [`set_second_speed`] с мощностью `capacity` за 1 об/мин; без неё вал просто проходит
+    /// насквозь. Ось может быть и другой: так скрещиваются два независимых вала.
     /// С [`KineticBlock::outer_cog`] не сочетается.
     pub fn second_shaft(mut self, shape: impl Fn(&State<'_>) -> Shape + Send + Sync + 'static, capacity: f64) -> Self {
         self.def.second = Some((Box::new(shape), capacity.max(0.0)));
+        self
+    }
+
+    /// Цепь, как у цепного привода Create: блок сцепляется цепью с соседями — и своими, и Create.
+    /// Нужны свойства `axis`, `axis_along_first` и `part` (`none`, `start`, `middle`, `end`);
+    /// ставят его с [`chain_placement`], а в `update_shape` зовут [`chain_update`].
+    pub fn chain(mut self) -> Self {
+        self.def.chain = true;
         self
     }
 
@@ -345,6 +356,20 @@ pub fn directional_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateF
 /// То же для блока с валом поперёк лица (`facing` и `axis_along_first`), как рука Create.
 pub fn directional_axis_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<mod_api::BlockState> {
     crate::mech::directional_axis(level, e)
+}
+
+/// Состояние блока с цепью ([`KineticBlock::chain`]) для установки в клетку `pos`: какая он
+/// часть цепи, решают соседи.
+pub fn chain_placement(level: &dyn mod_api::LevelHost, pos: [i32; 3], state: &str) -> String {
+    let pos = IVec3::from_array(pos);
+    crate::mech::chain_refresh(state, |d| level.block_state((pos + d).to_array()).and_then(|b| level.state_string(b)))
+}
+
+/// Для `update_shape` блока с цепью: новое состояние, если сосед изменил цепь.
+pub fn chain_update(level: &dyn mod_api::LevelHost, e: &mod_api::UpdateShapeEvent) -> Option<mod_api::BlockState> {
+    let state = level.state_string(e.state)?;
+    let neighbour = level.state_string(e.neighbour).unwrap_or_default();
+    level.block_state_id(&crate::create::chain_shape(level, &state, crate::create::direction_axis(e.direction), &neighbour)?)
 }
 
 /// Ось валов, которые уже смотрят в клетку `pos`; None — их нет или оси разные
@@ -543,8 +568,9 @@ pub struct Addon {
     pub(crate) cog: Cog,
     /// Скорость наружной шестерни относительно вала; None — её нет.
     gear: Option<u32>,
-    /// Второй вал: концы, мощность, скорость.
-    second: Option<([u32; 2], u32, u32)>,
+    /// Второй вал: концы, мощность, скорость, ось.
+    second: Option<([u32; 2], u32, u32, u8)>,
+    pub(crate) chain: Option<(net::ChainPart, bool)>,
     rpm: u32,
     impact: u32,
     capacity: u32,
@@ -569,11 +595,15 @@ impl Addon {
 
     /// Узел наружной шестерни: только зубья, без нагрузки и мощности. У второго вала — его концы.
     pub(crate) fn outer(&self) -> Option<Addon> {
-        if let Some((ends, capacity, rpm)) = self.second {
-            return Some(Addon { ends, cross: [0; 4], far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
+        if let Some((ends, capacity, rpm, _)) = self.second {
+            return Some(Addon { ends, cross: [0; 4], far: 1f32.to_bits(), cog: Cog::None, gear: None, chain: None, rpm, impact: 0, capacity, ..*self });
         }
         self.gear?;
-        Some(Addon { ends: [0; 2], cross: [0; 4], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
+        Some(Addon { ends: [0; 2], cross: [0; 4], far: 1f32.to_bits(), cog: Cog::Small, chain: None, rpm: 0, impact: 0, capacity: 0, ..*self })
+    }
+
+    pub(crate) fn second_axis(&self) -> Option<usize> {
+        self.second.map(|s| s.3 as usize)
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -614,7 +644,11 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
         far: shape.far.to_bits(),
         cog: def.cog,
         gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
-        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), (*su as f32).to_bits(), 0)),
+        second: def.second.as_ref().map(|(f, su)| {
+            let s = f(&view);
+            (s.ends.map(f32::to_bits), (*su as f32).to_bits(), 0, s.axis.index() as u8)
+        }),
+        chain: def.chain.then(|| (net::CHAIN_PARTS.iter().find(|p| Some(p.0) == view.get("part")).map_or(net::ChainPart::None, |p| p.1), view.is("axis_along_first"))),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
         impact: (def.impact as f32).to_bits(),
         capacity: (def.capacity as f32).to_bits(),
@@ -664,7 +698,12 @@ impl BlockEntityPart for Joined {
 }
 
 #[mod_api::horizon_part]
-impl BlockPart for Joined {}
+impl BlockPart for Joined {
+    fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<mod_api::InteractionResult> {
+        let s = host.block_state_string(e.state)?;
+        crate::create::case_click(host, e.click, &s)
+    }
+}
 
 /// Сервер: этот блок в сети в этом тике. [`attach`] делает это сам; звать вручную нужно, только
 /// если у блока своя блок-сущность без `attach`.
@@ -781,6 +820,44 @@ mod tests {
         a.second.as_mut().unwrap().2 = (-16f32).to_bits();
         let v = run(&n);
         assert_eq!((v[&IVec3::ZERO], v[&IVec3::X]), (32.0, -16.0));
+    }
+
+    #[test]
+    fn crossed_shafts_pass_through_apart() {
+        KineticBlock::new("apitest:cross").shape(|_| Shape::through(Axis::X)).second_shaft(|_| Shape::through(Axis::Z), 0.0).define();
+        let run = |second: bool| {
+            let mut n = nodes(&[
+                (IVec3::NEG_X, "create:creative_motor[facing=east,rpm=p32]"),
+                (IVec3::ZERO, "apitest:cross"),
+                (IVec3::X, "create:shaft[axis=x]"),
+                (IVec3::Z, "create:shaft[axis=z]"),
+            ]);
+            if second {
+                n.insert(IVec3::NEG_Z, net::parse("create:creative_motor[facing=south,rpm=n16]").unwrap());
+            }
+            net::add_outer(&mut n);
+            let v = net::solve(&n);
+            [IVec3::X, IVec3::Z].map(|p| v.get(&p).copied())
+        };
+        assert_eq!(run(false), [Some(32.0), None]);
+        assert_eq!(run(true), [Some(32.0), Some(-16.0)]);
+    }
+
+    #[test]
+    fn addon_chain_joins_create_chain_drive() {
+        KineticBlock::new("apitest:chain").cog(Cog::Small).chain().define();
+        let run = |part: &str| {
+            let own = format!("apitest:chain[axis=y,axis_along_first=true,part={part}]");
+            let n = nodes(&[
+                (IVec3::NEG_Y, "create:creative_motor[facing=up,rpm=p32]"),
+                (IVec3::ZERO, "create:encased_chain_drive[axis=y,axis_along_first=true,part=start]"),
+                (IVec3::X, &own),
+                (IVec3::new(1, 0, 1), "create:cogwheel[axis=y]"),
+            ]);
+            let v = net::solve(&n);
+            [IVec3::X, IVec3::new(1, 0, 1)].map(|p| v.get(&p).copied())
+        };
+        assert_eq!(run("end"), [Some(32.0), Some(-32.0)]);
     }
 
     #[test]

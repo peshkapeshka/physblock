@@ -911,11 +911,8 @@ pub fn chain_refresh(state: &str, state_at: impl Fn(IVec3) -> Option<String>) ->
         if face.0 == node.axis {
             continue;
         }
-        let Kind::Chain { part, first, .. } = node.kind else { break };
-        let nb = state_at(d).and_then(|s| kinetics::parse(&s)).and_then(|n| match n.kind {
-            Kind::Chain { part, first, .. } => Some((n.axis, part, first)),
-            _ => None,
-        });
+        let Some((part, first)) = kinetics::chain_of(node.kind) else { break };
+        let nb = state_at(d).and_then(|s| kinetics::parse(&s)).and_then(|n| kinetics::chain_of(n.kind).map(|(part, first)| (n.axis, part, first)));
         let (np, nf) = kinetics::chain_update(node.axis, part, first, face, nb);
         let pname = kinetics::CHAIN_PARTS.iter().find(|p| p.1 == np).map_or("none", |p| p.0);
         state = plotsrv::with_prop(&plotsrv::with_prop(&state, "part", pname), "axis_along_first", if nf { "true" } else { "false" });
@@ -1100,10 +1097,11 @@ pub(crate) fn wrench_use(
         }
         return done(host);
     }
-    if sneaking && block.ends_with("_encased_shaft") {
+    let bare = crate::api::encasing::bare(&block).or_else(|| block.ends_with("_encased_shaft").then_some("create:shaft"));
+    if let Some(bare) = bare.filter(|_| sneaking) {
         // EncasedShaftBlock.onSneakWrenched: корпус снимается, остаётся вал.
         let axis = kinetics::prop(&state, "axis").unwrap_or("y");
-        create::set_state_pub(host, &dim, p, &format!("create:shaft[axis={axis}]"));
+        create::set_state_pub(host, &dim, p, &format!("{bare}[axis={axis}]"));
         if let Some(item) = crate::api::encasing::returned(&block).filter(|_| !player.is_creative(&*host).unwrap_or(false))
             && let Some(stack) = mod_api::Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|k| mod_api::ItemStack::new(k, 1))
         {
@@ -1204,7 +1202,7 @@ pub(crate) fn wrench_use(
             rotated = state.clone();
         }
     }
-    if rotated != state && matches!(block.as_str(), "create:encased_chain_drive" | "create:adjustable_chain_gearshift") {
+    if rotated != state && kinetics::parse(&rotated).is_some_and(|n| kinetics::chain_of(n.kind).is_some()) {
         let at = |d: IVec3| {
             let q = pos + d;
             level.block_state(&*host, [q.x, q.y, q.z]).and_then(|b| host.block_state_string(b))

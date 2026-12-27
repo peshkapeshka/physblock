@@ -1265,14 +1265,14 @@ pub(crate) fn machine_fixture_speed(dim: &str, p: IVec3, speed: f64) {
         .insert(p, speed);
 }
 
-static STRESS: Mutex<Option<HashMap<String, HashMap<IVec3, (f64, f64)>>>> = Mutex::new(None);
+static STRESS: Mutex<Option<HashMap<String, HashMap<IVec3, (f64, f64, usize)>>>> = Mutex::new(None);
 
-/// Сети измерения после расчёта: клетка → (нагрузка, мощность) её сети.
+/// Сети измерения после расчёта: клетка → (нагрузка, мощность, номер) её сети.
 pub(crate) fn set_stress(dim: &str, nets: &[kinetics::Net]) {
     let mut m = HashMap::new();
-    for n in nets {
+    for (i, n) in nets.iter().enumerate() {
         for p in n.cells.keys() {
-            m.insert(*p, (n.stress.stress, n.stress.capacity));
+            m.insert(*p, (n.stress.stress, n.stress.capacity, i));
         }
     }
     STRESS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(dim.to_owned(), m);
@@ -1280,7 +1280,15 @@ pub(crate) fn set_stress(dim: &str, nets: &[kinetics::Net]) {
 
 /// `KineticBlockEntity.stress`/`capacity` сети клетки `p` (`StressGaugeBlockEntity`).
 pub(crate) fn stress_at(dim: &str, p: IVec3) -> (f64, f64) {
-    STRESS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(dim)).and_then(|m| m.get(&p)).copied().unwrap_or((0.0, 0.0))
+    STRESS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(dim)).and_then(|m| m.get(&p)).map_or((0.0, 0.0), |n| (n.0, n.1))
+}
+
+/// Все клетки сети, в которой крутится клетка `p`, и она сама.
+pub(crate) fn net_cells(dim: &str, p: IVec3) -> Vec<IVec3> {
+    let guard = STRESS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(cells) = guard.as_ref().and_then(|m| m.get(dim)) else { return Vec::new() };
+    let Some(&(_, _, net)) = cells.get(&p) else { return Vec::new() };
+    cells.iter().filter(|(_, c)| c.2 == net).map(|(p, _)| *p).collect()
 }
 
 fn shaft_axis(state: &str) -> Option<usize> {

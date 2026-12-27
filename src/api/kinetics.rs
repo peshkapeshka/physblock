@@ -194,6 +194,8 @@ pub(crate) struct Def {
     crank: bool,
     impact: f64,
     capacity: f64,
+    /// Нагрузка и мощность по состоянию вместо двух постоянных.
+    stress: Option<OfState<(f64, f64)>>,
     generated: Option<OfState<f32>>,
     minimum: f32,
     parts: Vec<Part>,
@@ -219,6 +221,7 @@ impl KineticBlock {
             crank: false,
             impact: 0.0,
             capacity: 0.0,
+            stress: None,
             generated: None,
             minimum: 0.0,
             parts: Vec::new(),
@@ -306,6 +309,13 @@ impl KineticBlock {
     /// Мощность источника за 1 об/мин. У водяного колеса Create — 32, у мотора — 16384.
     pub fn stress_capacity(mut self, su: f64) -> Self {
         self.def.capacity = su.max(0.0);
+        self
+    }
+
+    /// Нагрузка и мощность за 1 об/мин по состоянию блока — если он то потребляет, то отдаёт вращение.
+    /// Заменяет [`KineticBlock::stress_impact`] и [`KineticBlock::stress_capacity`], в том числе в очках.
+    pub fn stress_by(mut self, stress: impl Fn(&State<'_>) -> (f64, f64) + Send + Sync + 'static) -> Self {
+        self.def.stress = Some(Box::new(stress));
         self
     }
 
@@ -469,6 +479,13 @@ pub fn max_speed() -> f32 {
 pub fn network(host: &dyn ServerHost, pos: [i32; 3]) -> Network {
     let (stress, capacity) = crate::mech::stress_at(host.dimension(), IVec3::from_array(pos));
     Network { stress, capacity }
+}
+
+/// Сервер: клетки всех блоков той же сети, вместе с самим блоком. Перебирает вращение всего
+/// измерения: зовите, когда сеть изменилась, а не каждый тик.
+pub fn network_blocks(host: &dyn ServerHost, pos: [i32; 3]) -> Vec<[i32; 3]> {
+    let cells = crate::mech::net_cells(host.dimension(), IVec3::from_array(pos));
+    cells.into_iter().filter(|p| p.y < net::OUTER.y / 2).map(|p| p.to_array()).collect()
 }
 
 /// Клиент: скорость блока для отрисовки и частиц. Клетка — та, что пришла в хук, в том числе
@@ -662,6 +679,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
     let view = State::new(state);
     let shape = (def.shape)(&view);
     let rpm = def.generated.as_ref().map_or(0.0, |f| f(&view));
+    let (impact, capacity) = def.stress.as_ref().map_or((def.impact, def.capacity), |f| f(&view));
     let kind = Kind::Addon(Addon {
         def: index,
         ends: shape.ends.map(f32::to_bits),
@@ -675,8 +693,8 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
         }),
         chain: def.chain.then(|| (net::CHAIN_PARTS.iter().find(|p| Some(p.0) == view.get("part")).map_or(net::ChainPart::None, |p| p.1), view.is("axis_along_first"))),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
-        impact: (def.impact as f32).to_bits(),
-        capacity: (def.capacity as f32).to_bits(),
+        impact: (impact.max(0.0) as f32).to_bits(),
+        capacity: (capacity.max(0.0) as f32).to_bits(),
     });
     let dir = view.facing().map_or(0, |f| vec_of(f).element_sum());
     Some(Node { kind, axis: shape.axis.index(), dir, reversed: false, rpm: 0 })
@@ -1000,6 +1018,13 @@ mod tests {
         let (speeds, _, broken) = net::solve_breaking(&all, &HashMap::new(), &HashMap::new(), &known);
         assert_eq!(broken, [IVec3::ZERO]);
         assert_eq!((speeds.get(&net::OUTER), speeds.get(&IVec3::Y)), (None, Some(&32.0)));
+    }
+
+    #[test]
+    fn stress_follows_the_block_state() {
+        KineticBlock::new("apitest:battery").front_shaft().stress_by(|s| if s.is("on") { (0.0, 32.0) } else { (64.0, 0.0) }).define();
+        let of = |on: bool| parse(&format!("apitest:battery[facing=up,on={on}]")).unwrap().kind;
+        assert_eq!([false, true].map(|on| (net::impact(of(on)), net::capacity(of(on)))), [(64.0, 0.0), (0.0, 32.0)]);
     }
 
     #[test]

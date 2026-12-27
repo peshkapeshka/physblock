@@ -57,6 +57,7 @@ KineticBlock::new("mymod:gearbox").shape(|s| {
 
 * `.stress_impact(su)` — сколько блок занимает за 1 об/мин.
 * `.stress_capacity(su)` — сколько даёт источник за 1 об/мин.
+* `.stress_by(|s| (нагрузка, мощность))` — то и другое по состоянию блока: аккумулятор, который то берёт, то отдаёт.
 * `.generates(|state| rpm)` — блок сам крутит сеть; 0 — не крутит.
 * `.minimum_speed(rpm)` — ниже неё игрок видит предупреждение. Остановить машину должны вы сами.
 
@@ -83,7 +84,8 @@ kinetics::set_stress_impact(&*host, e.pos, 2.0);
 | сервер | `kinetics::speed(&*host, pos)`, `kinetics::network(&*host, pos)` (`stress`, `capacity`, `overstressed()`) |
 | клиент | `kinetics::client_speed(pos)`, `kinetics::client_network(pos)` |
 
-Скорость перегруженной сети — 0.
+Скорость перегруженной сети — 0. `kinetics::network_blocks(&*host, pos)` — клетки всех блоков этой сети; перебор
+долгий, зовите его, когда нагрузка или мощность изменились.
 
 ## Вид
 

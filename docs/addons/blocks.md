@@ -44,14 +44,6 @@ arm::point("mymod:sifter", |_| Some(ArmPoint::top()));
 arm::point("mymod:furnace", |s| (!s.is("closed")).then(|| ArmPoint::top().deposit_only().target([0.5, 0.8, 0.5])));
 ```
 
-## Гаечный ключ — `api::wrench`
-
-`KineticBlock` включает ключ сам. Для остальных — `wrench::allow(id)`: крутит `axis`/`facing`, с Shift снимает в инвентарь.
-Своё действие без Shift (`true` — сделано, поворачивать не надо):
-
-```rust
-wrench::on_use("mymod:valve", |host, click| {
-    let next = click.state.with("open", if click.state.is("open") { "false" } else { "true" });
 Если хранилища у блока нет, а рука должна отдавать ему предмет, как игрок кликом, — `arm::feed`. Последний параметр
 `true` значит «только проверить». Ответ: `None` — не взял, `Some(остаток)` — взял, остаток рука понесёт дальше:
 
@@ -70,6 +62,14 @@ threshold::observable("mymod:boiler", "mymod.unit.bar", |host, level, pos| {
 });
 ```
 
+## Гаечный ключ — `api::wrench`
+
+`KineticBlock` включает ключ сам. Для остальных — `wrench::allow(id)`: крутит `axis`/`facing`, с Shift снимает в инвентарь.
+Своё действие без Shift (`true` — сделано, поворачивать не надо):
+
+```rust
+wrench::on_use("mymod:valve", |host, click| {
+    let next = click.state.with("open", if click.state.is("open") { "false" } else { "true" });
     let flags = BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS;
     host.block_state_id(&next).is_some_and(|s| click.level.set_block(host, click.pos, s, flags).is_ok())
 });
@@ -109,6 +109,8 @@ values::Modes::icons("mode", "mymod.mode")
     .register("mymod:pusher");
 ```
 
+`.towards_front(-5.0)` перед `register` сдвигает окошко на 5 пикселей от лица блока.
+
 Подписи — ключи перевода вашего мода. Окошко видно на гранях, кроме концов вала и лица `facing`. Если блок рисуете вы, а
 не `KineticBlock`, добавьте `values::render(&mut *e.draw, e.pos)` в `block_entity_submit`.
 
@@ -117,8 +119,6 @@ values::Modes::icons("mode", "mymod.mode")
 Число, которому тесно в состоянии блока, лежит в данных блок-сущности:
 
 ```rust
-`.towards_front(-5.0)` перед `register` сдвигает окошко на 5 пикселей от лица блока.
-
 values::Amount {
     key: "Amount",                      // Tag::Int; клиенту — через block_entity_update_tag
     side_key: None,                     // Some(|state, face| "Other") — у граней свои числа
@@ -170,6 +170,9 @@ filters::Slot {
 }
 .register("mymod:detector");
 ```
+
+У разных граней свои фильтры — `filters::sided("mymod:bridge", |state, face| "ключ данных")`; читать их — `item_under`,
+выбросить при поломке — `drop_under`.
 
 * `filters::item(host, &nbt)` — что лежит в окошке, `filters::test(…)` — проходит ли предмет,
   `filters::fluid(host, &item)` — жидкость в предмете.
@@ -235,6 +238,14 @@ display::choice("mymod:gauge", "mymod.display.gauge", "GaugeSelection", &["mymod
     |host, level, pos, chosen| read(host, level, pos, chosen));
 ```
 
+`display::gauge` — то же, но один из вариантов рисует полоску заполнения. Его номер и доля 0…1 идут перед функцией
+строки:
+
+```rust
+display::gauge("mymod:tank", "mymod.display.tank", "Mode", &["mymod.display.number", "mymod.display.bar"], 1,
+    |host, level, pos| fill(host, level, pos), |host, level, pos, _| number(host, level, pos));
+```
+
 Блок может и принимать строки, как табло или табличка:
 
 ```rust
@@ -247,14 +258,6 @@ display::target("mymod:screen", 2, 20,
 передатчика), вторая получает номер первой строки и сами строки.
 
 `display::block_name(host, id)` — имя блока для строки табло; каждый игрок видит его на своём языке.
-
-`display::gauge` — то же, но один из вариантов рисует полоску заполнения. Его номер и доля 0…1 идут перед функцией
-строки:
-
-```rust
-display::gauge("mymod:tank", "mymod.display.tank", "Mode", &["mymod.display.number", "mymod.display.bar"], 1,
-    |host, level, pos| fill(host, level, pos), |host, level, pos, _| number(host, level, pos));
-```
 
 ## Буфер обмена — `api::clipboard`
 

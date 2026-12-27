@@ -2172,7 +2172,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 crate::shop::set_price(host, level, pos, p, None);
                 crate::tunnel::short_interact(host, level, pos, p, IVec3::new(m.a, m.b, m.c));
                 crate::transport::smart_short_interact(host, level, pos, p);
-                crate::hatch::short_interact(host, level, pos, p);
+                crate::hatch::short_interact(host, level, pos, p, IVec3::new(m.a, m.b, m.c));
                 crate::controls::short_interact(host, level, pos, p);
                 crate::roller::configure(host, level, pos, p, None);
                 crate::railway::operations::filter(host, level, p, pos);

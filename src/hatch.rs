@@ -97,10 +97,10 @@ pub(crate) fn save(host: &mut dyn ServerHost, be: mod_api::BlockEntityRef, pos: 
 /// `FilteringBehaviour.onShortInteract`: фильтр — копия предмета из руки (предмет-фильтр
 /// забирается из руки, прежний предмет-фильтр возвращается в инвентарь).
 /// Для люка и творческого ящика (у каждого — свой ключ данных).
-pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, player: mod_api::PlayerRef) {
+pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, player: mod_api::PlayerRef, side: IVec3) {
     let state = transport::state_at(&*host, level, pos);
     let block = kinetics::block_of(&state);
-    let Some(key) = crate::valuesettings::plain_key(block) else { return };
+    let Some(key) = crate::valuesettings::key_at(&state, side) else { return };
     // `ValueSettingsInputHandler.canInteract`: не с Shift и не в приключении.
     if player.entity().is_shift_key_down(&*host).unwrap_or(false)
         || !player.may_build(&*host).unwrap_or(true)

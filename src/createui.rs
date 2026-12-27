@@ -1138,6 +1138,9 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
         return DVec3::new(0.5, y / 16.0, 0.5) + face.as_dvec3() * (7.5 / 16.0);
     }
     let c = mid + face.as_dvec3() * (7.5 / 16.0);
+    if let Some((shift, f)) = crate::api::values::shift(kinetics::block_of(state)).zip(crate::transport::facing_vec(state)) {
+        return c + f.as_dvec3() * shift;
+    }
     // `DirectionalExtenderScrollOptionSlot` — у подшипников и поршней.
     match extender(state) {
         Some(f) => c - f.as_dvec3() * (2.0 / 16.0),
@@ -1239,6 +1242,8 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     } else {
         None
     };
+    let shifted = v.mode.and_then(|_| crate::api::values::shift(block)).and_then(|_| facing()).filter(|f| f.y == 0);
+    let up = shifted.or(up);
     let up = up.filter(|u| u.dot(v.face) == 0).unwrap_or(default);
     let color = (v.diode || v.time().is_some_and(|t| !t.sided) || block == crate::tunnel::BRASS).then_some(0x592424);
     Some(Shown { pos: v.pos, face: v.face, center: DVec3::from_array(v.center) - v.pos.as_dvec3(), up, content, hit, color })

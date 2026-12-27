@@ -109,6 +109,8 @@ values::Modes::icons("mode", "mymod.mode")
 Число, которому тесно в состоянии блока, лежит в данных блок-сущности:
 
 ```rust
+`.towards_front(-5.0)` перед `register` сдвигает окошко на 5 пикселей от лица блока.
+
 values::Amount {
     key: "Amount",                      // Tag::Int; клиенту — через block_entity_update_tag
     side_key: None,                     // Some(|state, face| "Other") — у граней свои числа

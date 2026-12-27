@@ -8,6 +8,7 @@ use super::Table;
 use crate::bearing::ModeSet;
 
 static BLOCKS: Table<ModeSet> = Table::new();
+static SHIFTS: Table<f64> = Table::new();
 
 /// Что выбирается в окошке.
 pub struct Modes {
@@ -15,6 +16,7 @@ pub struct Modes {
     property: String,
     values: Vec<(String, String)>,
     icons: Vec<[u8; 2]>,
+    shift: f64,
 }
 
 fn leak(s: String) -> &'static str {
@@ -24,7 +26,7 @@ fn leak(s: String) -> &'static str {
 impl Modes {
     /// Режимы со значками: свойство `property` блока, `title` — ключ перевода подписи.
     pub fn icons(property: &str, title: &str) -> Modes {
-        Modes { title: title.to_owned(), property: property.to_owned(), values: Vec::new(), icons: Vec::new() }
+        Modes { title: title.to_owned(), property: property.to_owned(), values: Vec::new(), icons: Vec::new(), shift: 0.0 }
     }
 
     /// Ещё режим: значение свойства, ключ перевода и клетка значка (столбец, строка) в
@@ -39,7 +41,14 @@ impl Modes {
     /// Для `level` от 1 до 8 это и есть само значение.
     pub fn number<T: ToString>(property: &str, title: &str, values: impl IntoIterator<Item = T>) -> Modes {
         let values = values.into_iter().map(|v| (v.to_string(), String::new())).collect();
-        Modes { title: title.to_owned(), property: property.to_owned(), values, icons: Vec::new() }
+        Modes { title: title.to_owned(), property: property.to_owned(), values, icons: Vec::new(), shift: 0.0 }
+    }
+
+    /// Сдвинуть окошко от середины грани к лицу блока (`facing`) на столько пикселей; меньше нуля —
+    /// назад. Верх значка тогда тоже смотрит к лицу.
+    pub fn towards_front(mut self, pixels: f64) -> Modes {
+        self.shift = pixels / 16.0;
+        self
     }
 
     /// Показать окошко на боковых гранях блока (не на концах вала и не на лице).
@@ -47,9 +56,17 @@ impl Modes {
         if self.values.is_empty() {
             return;
         }
+        if self.shift != 0.0 {
+            SHIFTS.set(block, self.shift);
+        }
         let values: Vec<(&'static str, &'static str)> = self.values.into_iter().map(|(a, b)| (leak(a), leak(b))).collect();
         BLOCKS.set(block, ModeSet { title: leak(self.title), prop: leak(self.property), values: values.leak(), icons: self.icons.leak() });
     }
+}
+
+/// Сдвиг окошка блока вдоль `facing`, в блоках.
+pub(crate) fn shift(block: &str) -> Option<f64> {
+    SHIFTS.get(block).copied()
 }
 
 pub(crate) fn set(block: &str) -> Option<&'static ModeSet> {

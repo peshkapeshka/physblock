@@ -24,6 +24,17 @@ use mod_api::{
 pub(crate) const KEY: &str = "PbChute";
 /// Чем обшивают жёлоб (`AllBlocks.INDUSTRIAL_IRON_BLOCK`).
 const IRON: &str = "create:industrial_iron_block";
+
+/// `instanceof ChuteBlock`: жёлоб Create или аддона, но не умный.
+pub(crate) fn plain(block: &str) -> bool {
+    block == CHUTE || crate::api::chutes::of(block).is_some()
+}
+
+/// Чем обшивается жёлоб `block`.
+fn casing(block: &str) -> &'static str {
+    crate::api::chutes::of(block).map_or(IRON, |c| c.casing)
+}
+
 /// `Iterate.horizontalDirections`.
 const SIDES: [IVec3; 4] = [IVec3::NEG_Z, IVec3::X, IVec3::Z, IVec3::NEG_X];
 
@@ -32,8 +43,8 @@ const SIDES: [IVec3; 4] = [IVec3::NEG_Z, IVec3::X, IVec3::Z, IVec3::NEG_X];
 /// `AbstractChuteBlock.getChuteFacing`.
 pub(crate) fn chute_facing(state: &str) -> Option<IVec3> {
     match block_of(state) {
-        CHUTE => Some(facing_vec(state).unwrap_or(IVec3::NEG_Y)),
         SMART_CHUTE => Some(IVec3::NEG_Y),
+        b if plain(b) => Some(facing_vec(state).unwrap_or(IVec3::NEG_Y)),
         _ => None,
     }
 }
@@ -41,8 +52,8 @@ pub(crate) fn chute_facing(state: &str) -> Option<IVec3> {
 /// `AbstractChuteBlock.isOpenChute`.
 fn is_open(state: &str) -> bool {
     match block_of(state) {
-        CHUTE => chute_facing(state) == Some(IVec3::NEG_Y) || prop(state, "shape") == Some("intersection"),
         SMART_CHUTE => true,
+        b if plain(b) => chute_facing(state) == Some(IVec3::NEG_Y) || prop(state, "shape") == Some("intersection"),
         _ => false,
     }
 }
@@ -59,7 +70,7 @@ fn with_facing(state: &str, facing: IVec3) -> String {
 /// `ChuteBlock.updateChuteState`: наклон держится, пока внизу есть жёлоб; форма — от наклонных
 /// жёлобов, которые сходятся сюда сверху.
 pub(crate) fn updated(state: &str, pos: IVec3, at: &dyn Fn(IVec3) -> String) -> String {
-    if block_of(state) != CHUTE {
+    if !plain(block_of(state)) {
         return state.to_owned();
     }
     let facing = chute_facing(state).unwrap_or(IVec3::NEG_Y);
@@ -71,7 +82,7 @@ pub(crate) fn updated(state: &str, pos: IVec3, at: &dyn Fn(IVec3) -> String) -> 
     }
     let connected = |d: IVec3| {
         let s = at(pos + IVec3::Y + d);
-        block_of(&s) == CHUTE && chute_facing(&s) == Some(d)
+        plain(block_of(&s)) && chute_facing(&s) == Some(d)
     };
     let links: Vec<IVec3> = SIDES.into_iter().filter(|d| connected(*d)).collect();
     if vertical {
@@ -101,17 +112,17 @@ fn survives(above: &str) -> bool {
 
 /// Состояние, в котором жёлоб встаёт в `pos` при клике по грани `face`
 /// (`ChuteBlock.getStateForPlacement`).
-fn placed_state(pos: IVec3, face: IVec3, sneaking: bool, wet: bool, at: &dyn Fn(IVec3) -> String) -> String {
-    let s = format!("{CHUTE}[facing=down,shape=normal,waterlogged={wet}]");
+fn placed_state(block: &str, pos: IVec3, face: IVec3, sneaking: bool, wet: bool, at: &dyn Fn(IVec3) -> String) -> String {
+    let s = format!("{block}[facing=down,shape=normal,waterlogged={wet}]");
     if face.y == 0 && !sneaking {
         return updated(&with_facing(&s, face), pos, at);
     }
     s
 }
 
-/// `ChuteBlock.useItemOn`: промышленное железо обшивает прямой или наклонный жёлоб.
+/// `ChuteBlock.useItemOn`: промышленное железо (у аддона — его блок) обшивает прямой или наклонный жёлоб.
 fn encases(state: &str, held: &str) -> bool {
-    held == IRON && block_of(state) == CHUTE && matches!(prop(state, "shape"), Some("normal" | "window"))
+    plain(block_of(state)) && held == casing(block_of(state)) && matches!(prop(state, "shape"), Some("normal" | "window"))
 }
 
 /// Клик жёлобом: на чьей грани он стоит (`ChuteItem.place`: `placedOnPos`), и клетка установки.
@@ -124,7 +135,7 @@ fn placed_on(host: &dyn Host, level: LevelRef, clicked: IVec3, face: IVec3) -> (
 /// Клик, который жёлоб обрабатывает сам. Зовут сервер и `clicks.rs`.
 pub(crate) fn takes(host: &dyn Host, level: LevelRef, state: &str, held: &str, sneaking: bool, clicked: IVec3, face: IVec3) -> bool {
     encases(state, held)
-        || held == CHUTE
+        || plain(held)
             && !sneaking
             && face.y == 0
             && is_chute_block(block_of(&state_at(host, level, placed_on(host, level, clicked, face).0)))
@@ -141,7 +152,7 @@ pub(crate) fn wrenched(host: &mut dyn ServerHost, level: LevelRef, dim: &str, po
     };
     let encased = prop(state, "shape") == Some("encased");
     if create::set_state_pub(host, dim, pos.to_array(), &plotsrv::with_prop(state, "shape", next)) && encased {
-        crate::fx::block_broken(host, level, pos, IRON);
+        crate::fx::block_broken(host, level, pos, casing(block_of(state)));
     }
     InteractionResult::SuccessServer
 }
@@ -412,7 +423,7 @@ struct Rules {
 
 fn rules(host: &dyn Host, state: &str, nbt: &Compound, extracting: bool) -> Rules {
     if block_of(state) != SMART_CHUTE {
-        return Rules { active: true, filter: None, amount: 16, exact: false };
+        return Rules { active: true, filter: None, amount: crate::api::chutes::of(block_of(state)).map_or(16, |c| c.amount), exact: false };
     }
     let f = crate::transport::smart_filter(host, nbt);
     let counted = extracting && f.max > 1 && f.count != 0;
@@ -1024,7 +1035,8 @@ impl BlockPart for Chute {
         let c = e.context;
         let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
         let at = |p: IVec3| level.block_state(p.to_array()).and_then(|s| level.state_string(s)).unwrap_or_default();
-        level.block_state_id(&placed_state(pos, mech::face_vec(c.face), c.sneaking, wet(&e.fluid), &at)).map(Some)
+        let own = level.state_string(e.state)?;
+        level.block_state_id(&placed_state(block_of(&own), pos, mech::face_vec(c.face), c.sneaking, wet(&e.fluid), &at)).map(Some)
     }
 
     fn can_survive(&self, level: &dyn LevelHost, e: &mut mod_api::CanSurviveEvent) -> Option<bool> {
@@ -1147,7 +1159,7 @@ fn place_above(host: &mut dyn ServerHost, player: mod_api::PlayerRef, level: Lev
     if host.block_states().replaceable(there) != Some(true) {
         // Там прямой жёлоб — наклонить его, предмет не тратится.
         let s = host.block_state_string(there)?;
-        if block_of(&s) != CHUTE || chute_facing(&s) != Some(IVec3::NEG_Y) {
+        if !plain(block_of(&s)) || chute_facing(&s) != Some(IVec3::NEG_Y) {
             return None;
         }
         let new = updated(&with_facing(&s, face), pos, &|p| state_at(&*host, level, p));
@@ -1158,7 +1170,8 @@ fn place_above(host: &mut dyn ServerHost, player: mod_api::PlayerRef, level: Lev
         return None;
     }
     let wet = level.fluid_state(&*host, pos.to_array()).is_some_and(|f| wet(&f));
-    let state = placed_state(pos, face, false, wet, &|p| state_at(&*host, level, p));
+    let item = e.stack.item().id(&*host).to_string();
+    let state = placed_state(&item, pos, face, false, wet, &|p| state_at(&*host, level, p));
     let st = host.block_state_id(&state)?;
     // `Level.isUnobstructed`.
     for b in level.block_shape(&*host, st, pos.to_array(), mod_api::BlockShapeKind::Collision).unwrap_or_default() {
@@ -1268,30 +1281,36 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let _ = FAN_AIR_PARTICLE.set(r.particle_key("physblock:air_fan"));
     let _ = AIR_PARTICLE.set(r.particle_key("physblock:air_chute"));
     let _ = BODY_AIR_PARTICLE.set(r.particle_key("create:air"));
-    for id in [CHUTE, SMART_CHUTE] {
-        let ty = r.block_entity_type(id).blocks(&[id]).build();
-        if let Err(e) = r.block_entity_part(&ty, Chute) {
-            eprintln!("physblock: {id} не подключён: {e:?}");
-        }
-        let key = r.block_key(id);
-        r.block_container(
-            &key,
-            mod_api::ModContainer { slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![0], outputs: vec![0], menu: None },
-        );
-        r.block_capability_before_game(&ITEMS, &key, |host, _side, state, be| {
-            let be = be?;
-            let s = host.block_state_string(state)?;
-            let r = rules(&*host, &s, &be.data(&*host).unwrap_or_default(), false);
-            Some(Box::new(Items { be, active: r.active, filter: r.filter }) as Box<dyn ResourceHandler<ItemResource>>)
-        });
-        if id == SMART_CHUTE {
-            let _ = SMART_CHUTE_KEY.set(key);
-        }
+    add(r, CHUTE);
+    add(r, SMART_CHUTE);
+}
+
+/// Подключить жёлоб `id`; аддоны — через `api::chutes`.
+pub(crate) fn add(r: &mut dyn Registrar, id: &str) {
+    let ty = r.block_entity_type(id).blocks(&[id]).build();
+    if let Err(e) = r.block_entity_part(&ty, Chute) {
+        eprintln!("physblock: {id} не подключён: {e:?}");
     }
-    let item = r.item_key(CHUTE);
-    r.item_part(item, Item);
-    let item = r.item_key(SMART_CHUTE);
-    r.item_part(item, SmartItem);
+    let key = r.block_key(id);
+    r.block_container(
+        &key,
+        mod_api::ModContainer { slots: 1, faces: std::array::from_fn(|_| vec![0]), inputs: vec![0], outputs: vec![0], menu: None },
+    );
+    r.block_capability_before_game(&ITEMS, &key, |host, _side, state, be| {
+        let be = be?;
+        let s = host.block_state_string(state)?;
+        let r = rules(&*host, &s, &be.data(&*host).unwrap_or_default(), false);
+        Some(Box::new(Items { be, active: r.active, filter: r.filter }) as Box<dyn ResourceHandler<ItemResource>>)
+    });
+    if id == SMART_CHUTE {
+        let _ = SMART_CHUTE_KEY.set(key);
+    }
+    let item = r.item_key(id);
+    if id == SMART_CHUTE {
+        r.item_part(item, SmartItem);
+    } else {
+        r.item_part(item, Item);
+    }
 }
 
 #[cfg(test)]
@@ -1326,13 +1345,13 @@ mod tests {
         w.insert(IVec3::ZERO, chute("down", "normal"));
         let up = IVec3::new(1, 1, 0);
         // Клик по восточному боку: наклонный жёлоб выше и восточнее, вход у него сверху-сбоку.
-        let s = placed_state(up, IVec3::X, false, false, &at(&w));
+        let s = placed_state(CHUTE, up, IVec3::X, false, false, &at(&w));
         w.insert(up, s);
         assert_eq!(w[&up], chute("east", "intersection"));
         assert_eq!(shape_of(&w, IVec3::ZERO), chute("down", "intersection"));
         // Ещё один такой же над ним — средний становится просто наклонным.
         let top = up + IVec3::new(1, 1, 0);
-        let s = placed_state(top, IVec3::X, false, false, &at(&w));
+        let s = placed_state(CHUTE, top, IVec3::X, false, false, &at(&w));
         w.insert(top, s);
         assert_eq!(shape_of(&w, up), chute("east", "normal"));
         // Обшивка наклонного держится, пока он не стал пересечением.
@@ -1357,7 +1376,7 @@ mod tests {
         w.insert(IVec3::ZERO, chute("down", "intersection"));
         assert_eq!(shape_of(&w, IVec3::ZERO), chute("down", "normal"));
         // На грани не жёлоба, сверху и с Shift — прямой.
-        assert_eq!(placed_state(IVec3::ZERO, IVec3::X, false, true, &|_| "minecraft:stone".into()), format!("{CHUTE}[facing=down,shape=normal,waterlogged=true]"));
+        assert_eq!(placed_state(CHUTE, IVec3::ZERO, IVec3::X, false, true, &|_| "minecraft:stone".into()), format!("{CHUTE}[facing=down,shape=normal,waterlogged=true]"));
         assert!(!survives(&chute("north", "normal")));
         assert!(survives(&chute("down", "normal")) && survives("minecraft:stone") && survives(SMART_CHUTE));
     }

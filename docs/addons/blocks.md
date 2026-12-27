@@ -27,6 +27,14 @@ let fits = storage::room(host, level, pos, None, &stack);                     //
 let got = storage::extract(host, level, pos, None, 16, |host, s| s.item().id(host).as_str() == "minecraft:coal");
 ```
 
+Стоячее хранилище (как `create:item_vault`, но вверх) — `storage::silo(r, "mymod:silo")`. Состояния: `width`, `col`, `row`,
+`part`, `large`; какие у них значения, написано у функции. Жёлоб со своей обшивкой и порцией —
+`api::chutes::register(r, "mymod:chute", 64, "mymod:casing")`; свойства и формы блока возьмите из
+`data/create/horizon/block/chute.json`.
+
+Блок, который отдаёт чужое хранилище, а не своё: возможность `ITEMS` заводите сами, а `storage::window("mymod:port", |state| стороны)`
+скажет упаковщику, чей это склад. `storage::beside` в `on_block_placed_by` подскажет, с какой стороны у нового блока есть хранилище.
+
 Свою блок-сущность в её собственном тике читайте через `e.entity`, а не через `storage`: движок её в это время не отдаёт.
 
 ## Механическая рука — `api::arm`

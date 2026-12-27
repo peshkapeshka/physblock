@@ -56,7 +56,8 @@ fn point_kind(state: &str) -> Option<(bool, DVec3, DVec3)> {
         "create:belt" if !matches!(kinetics::prop(state, "slope"), Some("vertical" | "sideways")) => (false, plate, down),
         "create:depot" | "create:weighted_ejector" | "create:track_station" => (false, plate, down),
         "create:mechanical_saw" if kinetics::prop(state, "facing") == Some("up") => (false, plate, down),
-        "create:chute" | "create:smart_chute" | JUKEBOX => (false, top, down),
+        JUKEBOX => (false, top, down),
+        _ if transport::is_chute_block(id) => (false, top, down),
         "create:deployer" => (false, center + back()? * 0.65, back()?),
         "create:basin" | "create:millstone" | "create:packager" | "create:repackager" => (false, center, down),
         COMPOSTER => (false, DVec3::new(0.5, 13.0 / 16.0, 0.5), down),
@@ -346,10 +347,10 @@ fn accepts(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, stack: &ItemS
     if kinetics::block_of(&state) == ANCHOR {
         return anchor_charge(host, level, pos, &state, stack, true) as u32;
     }
-    crate::transport::accepts(host, level, pos, Some(Direction::Up), stack)
     if let Some(taken) = crate::api::arm::fed(host, level, kinetics::block_of(&state), pos.to_array(), stack, true) {
         return taken.is_some() as u32;
     }
+    crate::transport::accepts(host, level, pos, Some(Direction::Up), stack)
 }
 
 /// `getDistributableAmount`: сколько из `stack` примут точки вывода.
@@ -515,9 +516,9 @@ fn deposit(host: &mut dyn ServerHost, level: LevelRef, a: &mut Arm) -> bool {
                 campfire_place(host, level, pt.pos, &s, false)
             };
             if placed { s.shrink(1) } else { Some(s) }
-        } else if target != crate::burner::BURNER {
         } else if let Some(taken) = crate::api::arm::fed(host, level, target, pt.pos.to_array(), &s, false) {
             taken.unwrap_or(Some(s))
+        } else if target != crate::burner::BURNER {
             crate::transport::insert_at(host, level, pt.pos, Some(Direction::Up), s)
         } else if crate::burner::arm_feed(host, level, pt.pos, &state, &s, false) {
             let remainder = host.item_crafting_remainder(&s).filter(|r| r.count() > 0);

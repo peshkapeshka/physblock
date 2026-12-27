@@ -17,6 +17,7 @@ pub mod arm;
 pub mod armor;
 pub mod bearings;
 pub mod bodies;
+pub mod chutes;
 pub mod clicks;
 pub mod clipboard;
 pub mod contraptions;

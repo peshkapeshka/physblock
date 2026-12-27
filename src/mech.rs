@@ -1169,7 +1169,7 @@ pub(crate) fn wrench_use(
         }
         return None;
     }
-    if block == crate::transport::CHUTE {
+    if crate::chute::plain(&block) {
         let r = crate::chute::wrenched(host, level, &dim, pos, &state);
         return if matches!(r, InteractionResult::Pass) { Some(r) } else { done(host) };
     }

@@ -16,13 +16,16 @@ use rapier3d_f64::glamx::IVec3;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, RwLock};
 
-/// Куда у блока выходят валы. Все валы блока лежат на одной оси, вокруг неё же он крутится.
+/// Куда у блока выходят валы. Обычно все они лежат на одной оси, вокруг неё же он крутится;
+/// валы поперёк неё есть только у редукторов ([`Shape::sides`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shape {
     axis: Axis,
     /// Скорость вала на положительном конце оси и на отрицательном относительно скорости
     /// блока; 0 — вала нет.
     ends: [f32; 2],
+    /// То же для четырёх сторон поперёк оси, см. [`across`].
+    cross: [f32; 4],
     /// Скорость половины, дальней от источника, относительно ближней.
     far: f32,
 }
@@ -30,12 +33,12 @@ pub struct Shape {
 impl Shape {
     /// Без валов: блок цепляется только зубьями.
     pub fn none(axis: Axis) -> Shape {
-        Shape { axis, ends: [0.0; 2], far: 1.0 }
+        Shape { axis, ends: [0.0; 2], cross: [0.0; 4], far: 1.0 }
     }
 
     /// Вал насквозь.
     pub fn through(axis: Axis) -> Shape {
-        Shape { axis, ends: [1.0; 2], far: 1.0 }
+        Shape { axis, ends: [1.0; 2], cross: [0.0; 4], far: 1.0 }
     }
 
     /// Вал насквозь из двух половин, как у муфты и реверса Create: та, что дальше от
@@ -50,6 +53,20 @@ impl Shape {
         Shape::none(Axis::of(side)).ratio(side, 1.0)
     }
 
+    /// Редуктор: у каждой из шести сторон свой вал, и `ratio(сторона)` говорит, во сколько раз
+    /// он быстрее блока. Отрицательное — в обратную сторону, 0 — вала нет.
+    pub fn sides(axis: Axis, ratio: impl Fn(Direction) -> f32) -> Shape {
+        let mut shape = Shape::none(axis);
+        for side in [Direction::East, Direction::West, Direction::Up, Direction::Down, Direction::South, Direction::North] {
+            let r = Some(ratio(side)).filter(|r| r.is_finite()).unwrap_or(0.0);
+            match across(axis.index(), vec_of(side)) {
+                Some(i) => shape.cross[i] = r,
+                None => shape = shape.ratio(side, r),
+            }
+        }
+        shape
+    }
+
     /// Вал со стороны `side` крутится в `ratio` раз быстрее блока. Отрицательное — в обратную
     /// сторону, 0 — отключён. Сторона поперёк оси не меняет ничего.
     pub fn ratio(mut self, side: Direction, ratio: f32) -> Shape {
@@ -59,6 +76,13 @@ impl Shape {
         }
         self
     }
+}
+
+/// Номер стороны `d` среди четырёх поперёк оси `axis`: оси по порядку, у каждой сначала плюс.
+fn across(axis: usize, d: IVec3) -> Option<usize> {
+    let own = (0..3).find(|&i| d[i] != 0)?;
+    let nth = (0..3).filter(|&i| i != axis).position(|i| i == own)?;
+    Some(nth * 2 + usize::from(d[own] < 0))
 }
 
 /// Зубья вокруг оси.
@@ -514,6 +538,7 @@ static BLOCKS: Table<u16> = Table::new();
 pub struct Addon {
     def: u16,
     ends: [u32; 2],
+    cross: [u32; 4],
     far: u32,
     pub(crate) cog: Cog,
     /// Скорость наружной шестерни относительно вала; None — её нет.
@@ -529,8 +554,8 @@ impl Addon {
     /// Во сколько раз вал со стороны `d` быстрее блока; None — вала нет.
     pub(crate) fn end(&self, axis: usize, d: IVec3) -> Option<f64> {
         let a = net::unit(axis);
-        let i = if d == a { 0 } else if d == -a { 1 } else { return None };
-        Some(f32::from_bits(self.ends[i]) as f64).filter(|r| *r != 0.0)
+        let bits = if d == a { self.ends[0] } else if d == -a { self.ends[1] } else { self.cross[across(axis, d)?] };
+        Some(f32::from_bits(bits) as f64).filter(|r| *r != 0.0)
     }
 
     /// Скорость дальней от источника половины относительно ближней.
@@ -545,10 +570,10 @@ impl Addon {
     /// Узел наружной шестерни: только зубья, без нагрузки и мощности. У второго вала — его концы.
     pub(crate) fn outer(&self) -> Option<Addon> {
         if let Some((ends, capacity, rpm)) = self.second {
-            return Some(Addon { ends, far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
+            return Some(Addon { ends, cross: [0; 4], far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
         }
         self.gear?;
-        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
+        Some(Addon { ends: [0; 2], cross: [0; 4], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -585,6 +610,7 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
     let kind = Kind::Addon(Addon {
         def: index,
         ends: shape.ends.map(f32::to_bits),
+        cross: shape.cross.map(f32::to_bits),
         far: shape.far.to_bits(),
         cog: def.cog,
         gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
@@ -669,18 +695,20 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
     let Kind::Addon(a) = node.kind else { return };
     let Some(def) = a.def() else { return };
     let cell = IVec3::from_array(pos);
-    let axis = net::unit(node.axis);
     let speed = net::world_speed(cell);
     let _fast = crate::create::fast();
     let mut turn = [0.0; 3];
     turn[node.axis] = 1.0;
     if def.shaft_ends {
-        for sign in [1, -1] {
-            let Some(ratio) = a.end(node.axis, axis * sign) else { continue };
+        for (shaft, sign) in (0..3).flat_map(|i| [(i, 1), (i, -1)]) {
+            let side = net::unit(shaft) * sign;
+            let Some(ratio) = a.end(node.axis, side) else { continue };
             let own = speed * ratio as f32;
-            let rpm = if a.far() == 1.0 { own } else { half_speed(host, cell, &node, axis * sign, own * a.far() as f32) };
-            crate::create::turn(draw, turn, [0.5; 3], rpm * 0.3, net::phase(Kind::Shaft, node.axis, cell));
-            crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(node.axis, sign)), None);
+            let rpm = if a.far() == 1.0 { own } else { half_speed(host, cell, &node, side, own * a.far() as f32) };
+            let mut around = [0.0; 3];
+            around[shaft] = 1.0;
+            crate::create::turn(draw, around, [0.5; 3], rpm * 0.3, net::phase(Kind::Shaft, shaft, cell));
+            crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(shaft, sign)), None);
         }
     }
     let view = State::new(state);
@@ -781,6 +809,27 @@ mod tests {
         assert_eq!(line("east", -1, 1, false), Some(64.0));
         assert_eq!(line("west", 1, -1, false).map(f64::abs), Some(16.0));
         assert_eq!(line("east", -1, 1, true), None);
+    }
+
+    #[test]
+    fn gearbox_sides_drive_each_other() {
+        // Как шестисторонний редуктор: вал вдоль оси вдвое медленнее и в обратную сторону.
+        KineticBlock::new("apitest:gearbox").shape(|_| Shape::sides(Axis::Y, |d| {
+            let v = vec_of(d);
+            v.element_sum() as f32 * if v.y != 0 { -0.5 } else { 1.0 }
+        })).define();
+        let n = nodes(&[
+            (IVec3::NEG_X, "create:creative_motor[facing=east,rpm=p32]"),
+            (IVec3::ZERO, "apitest:gearbox"),
+            (IVec3::X, "create:shaft[axis=x]"),
+            (IVec3::Z, "create:shaft[axis=z]"),
+            (IVec3::NEG_Z, "create:shaft[axis=z]"),
+            (IVec3::Y, "create:shaft[axis=y]"),
+            (IVec3::NEG_Y, "create:shaft[axis=y]"),
+        ]);
+        let v = net::solve(&n);
+        assert_eq!([v[&IVec3::X], v[&IVec3::Z], v[&IVec3::NEG_Z]], [-32.0, -32.0, 32.0]);
+        assert_eq!([v[&IVec3::Y], v[&IVec3::NEG_Y]], [16.0, -16.0]);
     }
 
     #[test]

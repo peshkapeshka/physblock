@@ -120,6 +120,8 @@ values::Interval {
 .register("mymod:timer");
 ```
 
+Окошко на боковых гранях вместо верхней — `.register_at("mymod:timer", slot)`, где `slot` такой же, как у `Amount`.
+
 `zero` — слово вместо нуля, `click` — короткий клик по окошку, `inverts` — копировать ли буфером свойство `inverted`.
 
 ## Окошко фильтра — `api::filters`

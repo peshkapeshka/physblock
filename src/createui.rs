@@ -998,8 +998,8 @@ fn strength_box_at(a: &Aim) -> Option<ValueBox> {
 fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::values::Number) -> Option<ValueBox> {
     let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
     let (face, center, reach) = match &set.time {
-        Some(t) => ([0, 1, 0], t.center, 0.25),
-        None => {
+        Some(t) if !t.sided => ([0, 1, 0], t.center, 0.25),
+        _ => {
             let (face, center) = (set.slot)(&crate::api::State::new(&a.state), a.face, local.to_array())?;
             (face, center, 0.225)
         }
@@ -1224,7 +1224,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     let default = crate::valueboard::default_up(v.face);
     // Повороты (`ValueBoxTransform.rotate`).
     let up = if v.face.y != 0 {
-        if v.diode || v.strength || v.time().is_some() {
+        if v.diode || v.strength || v.time().is_some_and(|t| !t.sided) {
             facing().map(|f| -f)
         } else if v.batch || block == crate::roller::ID {
             facing()
@@ -1240,7 +1240,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None
     };
     let up = up.filter(|u| u.dot(v.face) == 0).unwrap_or(default);
-    let color = (v.diode || v.time().is_some() || block == crate::tunnel::BRASS).then_some(0x592424);
+    let color = (v.diode || v.time().is_some_and(|t| !t.sided) || block == crate::tunnel::BRASS).then_some(0x592424);
     Some(Shown { pos: v.pos, face: v.face, center: DVec3::from_array(v.center) - v.pos.as_dvec3(), up, content, hit, color })
 }
 

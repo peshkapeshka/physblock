@@ -145,13 +145,25 @@ pub(crate) struct Time {
     pub(crate) click: Option<Click>,
     pub(crate) inverts: bool,
     pub(crate) center: [f64; 3],
+    /// Окошко не на верхней грани, а там, где скажет `slot` блока.
+    pub(crate) sided: bool,
 }
 
 impl Interval {
+    /// Окошко в `center` на верхней грани.
     pub fn register(self, block: &str) {
+        self.set(block, None);
+    }
+
+    /// Окошко на гранях, которые выберет `slot`, как у [`Amount`]; `center` не нужен.
+    pub fn register_at(self, block: &str, slot: Slot) {
+        self.set(block, Some(slot));
+    }
+
+    fn set(self, block: &str, slot: Option<Slot>) {
         let Interval { key, title, min, max, default, ticks, zero, click, inverts, center } = self;
-        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: |_, _, _| None };
-        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center }) });
+        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: slot.unwrap_or(|_, _, _| None) };
+        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center, sided: slot.is_some() }) });
     }
 }
 
@@ -248,7 +260,7 @@ mod tests {
     fn number(min: i32, ticks: i32, zero: bool) -> Number {
         let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: 72_000, step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
         let word: fn(&crate::api::State<'_>) -> &'static str = |_| "copy";
-        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3] }) }
+        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3], sided: false }) }
     }
 
     #[test]

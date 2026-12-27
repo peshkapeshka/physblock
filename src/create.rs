@@ -1618,6 +1618,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     crate::chute::server_tick(host, dim, level);
     cart::server_tick(host, st, dim, level);
     crate::transport::server_tick(host, st, dim, level);
+    crate::vault::server_tick(host, dim, level);
     let world = st.world(dim);
 
     // Блоки участков — на каких телах и в каких клетках.

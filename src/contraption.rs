@@ -402,7 +402,7 @@ impl Search<'_> {
     /// разобранные клетки и первая клетка их группы.
     fn same_multiblock(&self, multi: &mut HashMap<IVec3, IVec3>, id: &str, a: IVec3, b: IVec3) -> bool {
         let tank = crate::fluids::is_tank(id);
-        if !tank && id != crate::vault::VAULT {
+        if !tank && !crate::vault::is_vault(id) {
             return false;
         }
         let mut lead = |p: IVec3| {

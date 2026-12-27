@@ -47,6 +47,35 @@ pub fn no_air_use() -> bool {
     NO_AIR_USE.with(|c| c.get())
 }
 
+/// Цель игры `ask`, если о прицеле спрашивает чужой мод `owner` (подсказки вроде Jade). Самому physblock и его
+/// аддонам отвечает игра: постройки они спрашивают у нас.
+pub fn guest_asks<T>(owner: Option<&str>, ask: impl FnOnce() -> T) -> Option<T> {
+    thread_local!(static ASKING: Cell<bool> = const { Cell::new(false) });
+    if ASKING.get() || !guest(owner) {
+        return None;
+    }
+    ASKING.set(true);
+    let answer = ask();
+    ASKING.set(false);
+    Some(answer)
+}
+
+fn guest(owner: Option<&str>) -> bool {
+    owner.is_some_and(|o| !o.starts_with("physblock"))
+}
+
+/// Блок постройки под прицелом на её участке, если постройка ближе цели игры — та в `at` от глаз `eye`.
+pub fn guest_target(eye: [f64; 3], at: Option<[f64; 3]>) -> Option<PlotHit> {
+    let hit = client::aimed()?;
+    let far = at.map(|p| DVec3::from_array(p).distance(DVec3::from_array(eye)));
+    if far.is_some_and(|far| far <= hit.distance) {
+        return None;
+    }
+    let base = kinetics::client_plot(hit.body)?;
+    let point = base.as_dvec3() + hit.local.clamp(hit.cell.as_dvec3(), hit.cell.as_dvec3() + 1.0);
+    Some(PlotHit { pos: (base + hit.cell).to_array(), face: hit.normal.to_array(), point: point.to_array() })
+}
+
 /// Клик по блоку выполнен: прицел снова обычный.
 pub fn click_done() {
     CLICK.with(|c| c.set(None));
@@ -347,6 +376,13 @@ mod tests {
     fn other_mods_are_told_apart() {
         assert!(foreign("stash:oak_drawer[facing=north]") && foreign("ae2:cable"));
         assert!(!foreign("minecraft:chest") && !foreign("create:depot[waterlogged=false]") && !foreign("") && !foreign("offroad:x"));
+    }
+
+    #[test]
+    fn only_guests_see_body_blocks_under_the_crosshair() {
+        assert_eq!(guest_asks(Some("jade_horizon"), || guest_asks(Some("jade_horizon"), || 1)), Some(None));
+        assert_eq!(guest_asks(Some("jade_horizon"), || 2), Some(2));
+        assert!(!guest(Some("physblock")) && !guest(Some("physblock_aeronautics")) && !guest(None));
     }
 
     #[test]

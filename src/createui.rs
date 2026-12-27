@@ -1214,7 +1214,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None if let Some((set, t)) = v.amount.zip(v.time()) => {
             Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
         }
-        None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
+        None if v.amount.is_some() => Content::Text(v.amount.and_then(|a| a.text).map_or_else(|| v.rpm.abs().to_string(), |text| text(v.rpm))),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1571,6 +1571,9 @@ impl Board {
             });
         }
         if let Some(a) = self.amount {
+            if let Some(text) = a.text {
+                return text(a.value((row, c)));
+            }
             return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
         }
         if let Some(set) = self.opts {

@@ -96,6 +96,11 @@ impl Amount {
         AMOUNTS.set(block, self.into());
     }
 
+    /// То же, но подпись числа — и в окошке, и на доске — пишет `text`: для шкалы, где видно не само число.
+    pub fn register_shown(self, block: &str, text: fn(i32) -> String) {
+        AMOUNTS.set(block, Number { set: self, time: None, text: Some(text) });
+    }
+
     pub(crate) fn clamp(&self, v: i32) -> i32 {
         if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.max) } else { v.clamp(self.min, self.max) }
     }
@@ -163,7 +168,7 @@ impl Interval {
     fn set(self, block: &str, slot: Option<Slot>) {
         let Interval { key, title, min, max, default, ticks, zero, click, inverts, center } = self;
         let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: slot.unwrap_or(|_, _, _| None) };
-        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center, sided: slot.is_some() }) });
+        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center, sided: slot.is_some() }), text: None });
     }
 }
 
@@ -171,11 +176,13 @@ impl Interval {
 pub(crate) struct Number {
     set: Amount,
     pub(crate) time: Option<Time>,
+    /// Подпись вместо самого числа.
+    pub(crate) text: Option<fn(i32) -> String>,
 }
 
 impl From<Amount> for Number {
     fn from(set: Amount) -> Number {
-        Number { set, time: None }
+        Number { set, time: None, text: None }
     }
 }
 
@@ -260,7 +267,7 @@ mod tests {
     fn number(min: i32, ticks: i32, zero: bool) -> Number {
         let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: 72_000, step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
         let word: fn(&crate::api::State<'_>) -> &'static str = |_| "copy";
-        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3], sided: false }) }
+        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3], sided: false }), text: None }
     }
 
     #[test]

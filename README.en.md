@@ -24,7 +24,7 @@ leave the world and become a rigid body with mass, friction and buoyancy.
 
 ## Install
 
-You need the Horizon launcher and the game version `nightly-2026-12-28-a397cae` (Minecraft 26.4.1). Native mods are tied to
+You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and the game version `nightly-2026-12-28-a397cae` (Minecraft 26.4.1). Native mods are tied to
 one exact build.
 
 * **Launcher**: Mods → Add from GitHub → this repository's address.

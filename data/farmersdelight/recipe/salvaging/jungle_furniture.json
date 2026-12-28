@@ -1,0 +1,33 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "farmersdelight:cutting",
+  "ingredients": [
+    [
+      "minecraft:jungle_door",
+      "minecraft:jungle_trapdoor",
+      "minecraft:jungle_sign",
+      "minecraft:jungle_hanging_sign",
+      "minecraft:jungle_fence",
+      "minecraft:jungle_fence_gate",
+      "minecraft:jungle_pressure_plate",
+      "minecraft:jungle_button",
+      "minecraft:jungle_boat",
+      "farmersdelight:jungle_cabinet"
+    ]
+  ],
+  "result": [
+    {
+      "chance": 0.75,
+      "item": {
+        "count": 1,
+        "id": "minecraft:jungle_planks"
+      }
+    }
+  ],
+  "tool": "#minecraft:axes"
+}

@@ -20,9 +20,9 @@ pub struct Hit {
     pub body: Option<u64>,
 }
 
-fn clip(host: &dyn Host, level: LevelRef, from: DVec3, to: DVec3, fluids: bool) -> Option<([i32; 3], [i32; 3], DVec3)> {
+fn clip(host: &dyn Host, level: LevelRef, from: DVec3, to: DVec3, shape: ClipBlock, fluids: bool) -> Option<([i32; 3], [i32; 3], DVec3)> {
     let fluid = if fluids { ClipFluid::Any } else { ClipFluid::None };
-    let hit = level.clip(host, from.to_array(), to.to_array(), ClipBlock::Visual, fluid).filter(|h| !h.miss)?;
+    let hit = level.clip(host, from.to_array(), to.to_array(), shape, fluid).filter(|h| !h.miss)?;
     Some((hit.block, crate::worldshaper::dir(hit.face).to_array(), DVec3::from_array(hit.location)))
 }
 
@@ -60,22 +60,40 @@ fn room(base: IVec3, lo: IVec3, hi: IVec3) -> (DVec3, DVec3) {
 }
 
 /// `bodies` — тело, его поза, начало участка и границы клеток (включительно).
-fn cast(host: &dyn Host, level: LevelRef, from: [f64; 3], to: [f64; 3], fluids: bool, bodies: impl Iterator<Item = (u64, BodyPose, IVec3, [IVec3; 2])>) -> Option<Hit> {
+fn cast(host: &dyn Host, level: LevelRef, from: [f64; 3], to: [f64; 3], shape: ClipBlock, fluids: bool, bodies: impl Iterator<Item = (u64, BodyPose, IVec3, [IVec3; 2])>, owns: impl Fn(u64, IVec3) -> bool) -> Option<Hit> {
     let (from, to) = (DVec3::from_array(from), DVec3::from_array(to));
-    let mut best = clip(host, level, from, to, fluids).map(|(block, face, at)| Hit { block, face, point: at.to_array(), distance: at.distance(from), body: None });
+    let mut best = clip(host, level, from, to, shape, fluids).map(|(block, face, at)| Hit { block, face, point: at.to_array(), distance: at.distance(from), body: None });
     for (id, pose, base, [lo, hi]) in bodies {
         let (lo, hi) = room(base, lo, hi);
-        let base = base.as_dvec3();
-        let (a, b) = (base + pose.to_local(from), base + pose.to_local(to));
+        let grid = base.as_dvec3();
+        let (a, b) = (grid + pose.to_local(from), grid + pose.to_local(to));
         let Some((start, end, axis)) = within(a, b, lo, hi) else { continue };
         let (first, last) = (a.lerp(b, start), a.lerp(b, end));
-        let Some((block, mut face, at)) = clip(host, level, first, last, fluids) else { continue };
+        // Части распавшейся постройки делят один участок: блоки соседней луч этой проходит насквозь.
+        let mut start = first;
+        let mut found = None;
+        for _ in 0..64 {
+            let Some(h) = clip(host, level, start, last, shape, fluids) else { break };
+            let cell = IVec3::from_array(h.0);
+            if owns(id, cell - base) {
+                found = Some(h);
+                break;
+            }
+            let c = cell.as_dvec3();
+            let Some((_, out, _)) = within(start, last, c, c + 1.0) else { break };
+            let next = start.lerp(last, out) + (last - start).normalize_or_zero() * 1e-4;
+            if (last - next).dot(last - first) <= 0.0 {
+                break;
+            }
+            start = next;
+        }
+        let Some((block, mut face, at)) = found else { continue };
         // Луч начат вплотную к блоку у края чанка: грань — та, через которую он вошёл.
         if let Some(k) = axis.filter(|_| at.distance(first) < 0.01) {
             face = [0; 3];
             face[k] = if b[k] > a[k] { -1 } else { 1 };
         }
-        let point = pose.to_world(at - base);
+        let point = pose.to_world(at - grid);
         let distance = point.distance(from);
         if best.is_none_or(|h| distance < h.distance) {
             best = Some(Hit { block, face, point: point.to_array(), distance, body: Some(id) });
@@ -87,20 +105,29 @@ fn cast(host: &dyn Host, level: LevelRef, from: [f64; 3], to: [f64; 3], fluids: 
 impl Bodies<'_> {
     /// Первый блок на отрезке от `from` до `to` (точки мира), будь он в мире или на постройке.
     pub fn ray(&self, host: &dyn Host, from: [f64; 3], to: [f64; 3], fluids: bool) -> Option<Hit> {
+        self.cast(host, from, to, ClipBlock::Visual, fluids)
+    }
+
+    /// The same for what flies: stopped by whatever one can bump into, glass too.
+    pub fn ray_solid(&self, host: &dyn Host, from: [f64; 3], to: [f64; 3]) -> Option<Hit> {
+        self.cast(host, from, to, ClipBlock::Collider, false)
+    }
+
+    fn cast(&self, host: &dyn Host, from: [f64; 3], to: [f64; 3], shape: ClipBlock, fluids: bool) -> Option<Hit> {
         let bodies = self.world.subs.iter().filter_map(|(id, sub)| {
             let base = sub.plot.filter(|_| sub.plot_ready)?;
             let first = sub.visuals.first()?.local;
             let (lo, hi) = sub.visuals.iter().fold((first, first), |(lo, hi), v| (lo.min(v.local), hi.max(v.local)));
             Some((*id, self.world.scene.pose(*id)?, base, [lo, hi]))
         });
-        cast(host, self.level, from, to, fluids, bodies)
+        cast(host, self.level, from, to, shape, fluids, bodies, |id, cell| self.world.subs.get(&id).is_some_and(|s| s.visuals.iter().any(|v| v.local == cell)))
     }
 }
 
 /// То же на клиенте — по тому, что игрок видит сейчас.
 pub fn seen(host: &dyn ClientHost, level: LevelRef, from: [f64; 3], to: [f64; 3], fluids: bool) -> Option<Hit> {
     let bodies = crate::client::plotted();
-    cast(host, level, from, to, fluids, bodies.into_iter())
+    cast(host, level, from, to, ClipBlock::Visual, fluids, bodies.into_iter(), |id, cell| crate::client::cell_state(id, cell).is_some())
 }
 
 #[cfg(test)]

@@ -116,7 +116,8 @@ mod tests {
             (&SAIL_FRAME, "create:sail_frame", 164, &[50u16, 130][..]),
         ] {
             let id = crate::ponder_story::choices(route).unwrap();
-            assert_eq!(id.len(), 1);
+            // The flying mods add their symmetric sail scene to Create's sail.
+            assert_eq!(id.len(), if route == "create:white_sail" { 2 } else { 1 });
             assert_eq!(crate::ponder_story::at_scene(id[0]).unwrap().id, s.id);
             assert_eq!(super::super::source_progress(s), (end, markers));
             assert_eq!(super::super::original_scene_view(s, 0).scale, 27.);

@@ -81,23 +81,38 @@ pub struct Amount {
     pub above: Option<&'static str>,
     pub format: &'static str,
     pub min: i32,
-    pub max: i32,
+    pub max: Limit,
     /// Одно деление доски; отметки — через десять.
     pub step: i32,
-    /// Значение, пока игрок ничего не выбрал.
+    /// Значение, пока игрок ничего не выбрал; больше предела — сам предел.
     pub default: i32,
     /// Имя настройки в буфере обмена (`getClipboardKey`), обычно `"Settings"`.
     pub clipboard: &'static str,
     pub slot: Slot,
 }
 
+/// Предел числа: постоянный или из настроек сервера.
+#[derive(Clone, Copy)]
+pub enum Limit {
+    Fixed(i32),
+    Set(crate::cfg::Int),
+}
+
 impl Amount {
+    pub(crate) fn top(&self) -> i32 {
+        match self.max {
+            Limit::Fixed(v) => v,
+            Limit::Set(v) => v.get(),
+        }
+        .max(self.min)
+    }
+
     pub fn register(self, block: &str) {
         AMOUNTS.set(block, self.into());
     }
 
     pub(crate) fn clamp(&self, v: i32) -> i32 {
-        if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.max) } else { v.clamp(self.min, self.max) }
+        if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.top()) } else { v.clamp(self.min, self.top()) }
     }
 
     pub(crate) fn key_at(&self, state: &str, face: [i32; 3]) -> &'static str {
@@ -110,7 +125,7 @@ impl Amount {
     }
 
     pub(crate) fn value(&self, (row, column): (i32, i32)) -> i32 {
-        let v = (column * self.step).clamp(self.min, self.max);
+        let v = (column * self.step).clamp(self.min, self.top());
         if self.above.is_some() && row == 0 { -v } else { v }
     }
 }
@@ -150,7 +165,7 @@ pub(crate) struct Time {
 impl Interval {
     pub fn register(self, block: &str) {
         let Interval { key, title, min, max, default, ticks, zero, click, inverts, center } = self;
-        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: |_, _, _| None };
+        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max: Limit::Fixed(max), step: 1, default, clipboard: "Timings", slot: |_, _, _| None };
         AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center }) });
     }
 }
@@ -224,6 +239,23 @@ impl Number {
     }
 }
 
+/// Свои числа у разных граней; None — на этой грани числа нет, может быть режим ([`Modes`]).
+pub type Sides = fn(&super::State<'_>, [i32; 3]) -> Option<&'static Number>;
+static SIDES: Table<Sides> = Table::new();
+
+pub(crate) fn on_sides(block: &str, number: Sides) {
+    SIDES.set(block, number);
+}
+
+/// Число на грани `face`.
+pub(crate) fn amount_on(state: &str, face: [i32; 3]) -> Option<&'static Number> {
+    let state = super::State::new(state);
+    match SIDES.get(state.id()) {
+        Some(f) => f(&state, face),
+        None => amount(state.id()),
+    }
+}
+
 pub(crate) fn amount(block: &str) -> Option<&'static Number> {
     AMOUNTS.get(block)
 }
@@ -231,13 +263,13 @@ pub(crate) fn amount(block: &str) -> Option<&'static Number> {
 pub(crate) fn stored(data: &mod_api::Compound, a: &Amount, key: &str) -> i32 {
     match data.get(&key.into()) {
         Some(mod_api::Tag::Int(v)) => a.clamp(*v),
-        _ => a.default,
+        _ => a.default.min(a.top()),
     }
 }
 
 impl std::fmt::Debug for Amount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Amount({} {}..={})", self.key, self.min, self.max)
+        write!(f, "Amount({} {}..={})", self.key, self.min, self.top())
     }
 }
 
@@ -246,7 +278,7 @@ mod tests {
     use super::*;
 
     fn number(min: i32, ticks: i32, zero: bool) -> Number {
-        let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: 72_000, step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
+        let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: Limit::Fixed(72_000), step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
         let word: fn(&crate::api::State<'_>) -> &'static str = |_| "copy";
         Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3] }) }
     }

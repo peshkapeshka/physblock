@@ -78,7 +78,7 @@ struct ExperienceNugget;
 
 /// `ExperienceNuggetItem.use`: one nugget with Shift, the whole stack otherwise.
 /// The original partitions the experience into at most five moving orbs.
-fn orb_values(amount: i32) -> impl Iterator<Item = i32> {
+pub(crate) fn orb_values(amount: i32) -> impl Iterator<Item = i32> {
     let total = 3 * amount;
     let orbs = if amount == 1 { 1 } else { 5 };
     let value_per_orb = 1 + total / orbs;

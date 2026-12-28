@@ -1,0 +1,25 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    },
+    {
+      "type": "neoforge:not",
+      "value": {
+        "type": "neoforge:tag_empty",
+        "tag": "c:dusts/diamond"
+      }
+    }
+  ],
+  "type": "create:crushing",
+  "ingredients": [
+    "minecraft:diamond"
+  ],
+  "processing_time": 300,
+  "results": [
+    {
+      "id": "createaddition:diamond_grit"
+    }
+  ]
+}

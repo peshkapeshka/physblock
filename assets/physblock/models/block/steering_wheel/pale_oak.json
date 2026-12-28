@@ -1,0 +1,9 @@
+{
+  "parent": "simulated:block/steering_wheel/wheel",
+  "loader": "neoforge:obj",
+  "flip_v": true,
+  "model": "simulated:models/block/steering_wheel/wheel.obj",
+  "textures": {
+    "planks": "minecraft:block/pale_oak_planks"
+  }
+}

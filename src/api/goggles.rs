@@ -81,7 +81,17 @@ pub(crate) fn is_goggles(item: &str) -> bool {
     item == crate::createui::GOGGLES || WORN.get(item).is_some()
 }
 
+type Su = dyn Fn(&Compound) -> f64 + Send + Sync;
+pub(crate) static STRESS: Table<Box<Su>> = Table::new();
+
+/// The impact or capacity per rpm of a block that sets it with `set_stress_impact` or `set_stress_capacity`,
+/// from the data of its block entity.
+pub fn stress(block: &str, su: impl Fn(&Compound) -> f64 + Send + Sync + 'static) {
+    STRESS.set(block, Box::new(su));
+}
+
 static GOGGLES: Table<Provider> = Table::new();
+static AFTER: Table<Provider> = Table::new();
 static HOVER: Table<Provider> = Table::new();
 
 /// Клиент: надеты ли на игрока очки (или то, что их заменяет).
@@ -93,6 +103,11 @@ pub fn worn(host: &dyn ClientHost) -> bool {
 /// они пойдут следом.
 pub fn info(block: &str, lines: impl Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync + 'static) {
     GOGGLES.set(block, Box::new(lines));
+}
+
+/// То же, но после нагрузки и мощности, как у блоков, чьи строки идут за `super.addToGoggleTooltip`.
+pub fn after(block: &str, lines: impl Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync + 'static) {
+    AFTER.set(block, Box::new(lines));
 }
 
 /// Строки, видные и без очков: предупреждения вроде «недостаточно быстро».
@@ -110,6 +125,10 @@ fn run(table: &'static Table<Provider>, host: &dyn ClientHost, t: &crate::goggle
 /// Строки аддона; `false` — он об этом блоке ничего не говорил.
 pub(crate) fn fill(host: &dyn ClientHost, t: &crate::goggles::Target, tip: &mut Tip) -> bool {
     run(&GOGGLES, host, t, tip)
+}
+
+pub(crate) fn fill_after(host: &dyn ClientHost, t: &crate::goggles::Target, tip: &mut Tip) -> bool {
+    run(&AFTER, host, t, tip)
 }
 
 pub(crate) fn fill_hover(host: &dyn ClientHost, t: &crate::goggles::Target, tip: &mut Tip) {

@@ -1,0 +1,7 @@
+{
+  "parent": "createdeco:block/connected_glass_pane/side",
+  "textures": {
+    "pane": "createdeco:block/palettes/windows/andesite_window",
+    "edge": "createdeco:block/palettes/windows/andesite_window_end"
+  }
+}

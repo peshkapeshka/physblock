@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "#": "minecraft:dried_kelp",
+    "R": "farmersdelight:cooked_rice",
+    "X": "#c:foods/vegetable"
+  },
+  "pattern": [
+    "RXR",
+    "###"
+  ],
+  "result": {
+    "count": 1,
+    "id": "farmersdelight:kelp_roll"
+  }
+}

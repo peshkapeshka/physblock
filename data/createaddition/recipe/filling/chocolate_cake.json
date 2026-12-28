@@ -1,0 +1,21 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "create:filling",
+  "ingredients": [
+    "createaddition:cake_base_baked",
+    {
+      "amount": 500,
+      "fluid": "create:chocolate"
+    }
+  ],
+  "results": [
+    {
+      "id": "createaddition:chocolate_cake"
+    }
+  ]
+}

@@ -1227,3 +1227,115 @@ no Create texture pixels, generated tiles, or other assets are bundled here.
   наклон оси).
 * Create Aeronautics: `src/potato.rs` (`launch`, множитель урона) — MountedPotatoCannonBlockEntity, PotatoProjectileEntityMixin.
 * Sable (MIT, RyanHCode, https://github.com/ryanhcode/sable): `src/levitation.rs` — FloatingBlockController, FloatingBlockData, FloatingBlockMaterial.
+
+## Create Aeronautics and Create Simulated (MIT), 27 December
+
+Copyright (c) The Simulated Team / The Creators of Aeronautics (Creators-of-Aeronautics/Simulated-Project). Code only:
+their models, textures and sounds are All Rights Reserved, stay in the original files and are not copied.
+
+* Create Aeronautics: `src/balloon.rs` — envelopes and their encased shafts, balloons and lifting gas, the adjustable burner,
+  the steam vent.
+* Create Aeronautics: `src/bigprops.rs` — propeller bearing, gyroscopic propeller bearing, smart propeller, BearingSlowdownController.
+* Create Aeronautics: `src/levitite.rs` — LevititeBlendHelper, LevititeBlendTicker, LevititeCrystallizerManager and the
+  propagation contexts.
+* Create Aeronautics: `src/bigcannon.rs` — MountedPotatoCannonBlock, MountedPotatoCannonBlockEntity,
+  MountedPotatoCannonInventory, MountedPotatoCannonRenderer.
+* Create Simulated: `src/symsail.rs` — SymmetricSailBlock, SymmetricSailPlacementHelper.
+* `qa/aero_data.py` and the blocks, recipes, drops and tags it writes under `data/aeronautics` and `data/simulated`.
+
+## Create Crafts & Additions
+
+https://github.com/mrh0/createaddition, version 1.7.3 (branch 1.21.1, `5be271b`). `src/addons/crafts.rs` is a port of its code;
+`assets/createaddition/` and `data/createaddition/` are its models, pictures, texts and data, converted by
+`tools/import_crafts_additions.py`.
+
+```
+MIT License
+
+Copyright (c) 2024 MRH
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+This repository includes audio from:
+- pixabay.com LICENSE: https://pixabay.com/service/license-summary/
+- freesound.org LICENSE: https://creativecommons.org/publicdomain/zero/1.0/
+```
+
+## Falling Trees Physics
+
+https://github.com/PhillXD/Falling-Trees, commit `9d6e52f`. `src/addons/falling_trees.rs`, `src/addons/falling_trees/find.rs` and
+`data/fallingtrees/` are a port of its code and settings. MIT, Copyright (c) 2026 Phillip: `LICENSE-falling-trees.txt`.
+
+## Create Deco
+
+https://github.com/talrey/CreateDeco (branch 1.21-neo, `0863b77`) by talrey. `src/addons/deco.rs`, `data/createdeco/` and
+`assets/createdeco/` come from it, pictures included. CC0 1.0: `LICENSE-create-deco.txt`. Modrinth lists the mod as MIT;
+the line "All Rights Reserved" in its `gradle.properties` is the default of the mod template.
+
+## Farmer's Delight
+
+https://github.com/vectorwing/FarmersDelight (branch 1.21, `44d06e4`). `src/addons/farmers.rs` and `src/addons/farmers/` are a
+port of its code; `assets/farmersdelight/` and `data/farmersdelight/` are its models, pictures, sounds, texts and data, converted
+by `tools/import_farmers_delight.py`.
+
+```
+MIT License
+
+Copyright (c) 2020 vectorwing
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Create: Loconautics
+
+Create: Loconautics by Lycoris, versions 0.1.5BETA and 0.1.6BETA (commit `2335037`). `src/addons/loconautics.rs`,
+`src/addons/loconautics/` and `data/loconautics/` are a port of its code and data. MIT, Copyright (c) 2026 Lycoris:
+`LICENSE-loconautics.txt`. Its pictures, models, sounds and texts are All Rights Reserved and are not included:
+the game reads them from the original file, which the launcher fetches with the player's permission.
+
+## Create: Design n' Decor
+
+https://github.com/DrMango14/Create-Design-n-Decor (branch 1.21.1, `f022793`) by BBB (DrMangoTea, LopyLuna, Pepa).
+`src/addons/dndecor.rs` and `data/dndecor/` are a port of its code and data. MIT, Copyright (c) 2025 BBB:
+`LICENSE-design-n-decor.txt`. Its pictures, models and texts are All Rights Reserved and are not included: the game
+reads them from the original file on Modrinth, which the launcher fetches with the player's permission.
+
+## Just Enough Items
+
+`src/viewer/` and `assets/create_jei/` (interface textures and texts) come from Just Enough Items by mezz
+(https://github.com/mezz/JustEnoughItems) in the Horizon port 0.4.9 by ckris Gamer / Hark. MIT, see
+`LICENSE-jei.txt`. The pages of Create follow `com.simibubi.create.compat.jei` (Create 6.0.10, MIT); its
+textures are read from the player's own copy of Create. The pages of Crafts & Additions and Farmer's Delight
+follow those mods' own JEI plugins (MIT).

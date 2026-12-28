@@ -206,7 +206,7 @@ pub(crate) fn release(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWor
         bearing::forget(dim, at);
         world.scene.set_pose(id, origin, rotation);
         let ok = match carrier {
-            Some((body, base)) => bearing::merge_into(host, dim, world, level, id, body, base, true),
+            Some((body, base)) => bearing::merge_into(host, dim, world, level, id, body, base, true, false),
             None => settle_body(host, dim, world, id, Settle::Force),
         };
         // Место не загружено: остаётся телом, но уже ничьим.

@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "minecraft:bricks",
+    "createdeco:short_red_bricks",
+    "createdeco:long_red_bricks",
+    "createdeco:corner_red_bricks"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createdeco:tiled_red_bricks"
+  }
+}

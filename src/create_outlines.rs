@@ -168,6 +168,14 @@ pub(crate) fn flash(lo: DVec3, hi: DVec3, rgb: u32) {
     g.push((lo, hi, rgb, 1));
 }
 
+/// `showAABB` with a time to live.
+pub(crate) fn flash_for(lo: DVec3, hi: DVec3, rgb: u32, ttl: i32) {
+    flash(lo, hi, rgb);
+    if let Some(b) = FLASHES.lock().unwrap_or_else(|e| e.into_inner()).last_mut() {
+        b.3 = ttl;
+    }
+}
+
 pub(crate) fn draw_boxes(draw: &mut dyn WorldDrawContext, cam: DVec3, partial: f32) {
     let mut out = Vec::new();
     let (selected, valid) = crate::ejector::client_boxes();

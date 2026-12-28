@@ -306,7 +306,7 @@ impl BlockPart for Vault {
 /// Хранилищем по торцу конструкции шириной 2–3 — сразу целый слой (`ItemVaultItem.tryMultiPlace`).
 struct VaultItem;
 
-fn replaceable(s: &str) -> bool {
+pub(crate) fn replaceable(s: &str) -> bool {
     matches!(
         kinetics::block_of(s),
         "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water" | "minecraft:lava" | "minecraft:short_grass" | "minecraft:tall_grass" | "minecraft:fern" | "minecraft:large_fern" | "minecraft:snow" | "minecraft:dead_bush" | "minecraft:seagrass"

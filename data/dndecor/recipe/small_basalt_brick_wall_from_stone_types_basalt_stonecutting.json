@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "#dndecor:stone_types/basalt",
+  "result": {
+    "count": 1,
+    "id": "dndecor:small_basalt_brick_wall"
+  }
+}

@@ -67,9 +67,9 @@ pub(super) fn plan(data: &Compound, kind: &str) -> Result<Compound, String> {
     match data.get(&"NativeCart".into()) {
         None => Ok(Compound::new()), // compatible with previously captured items
         Some(Tag::Compound(d)) => {
-            choose(d, kind).ok_or_else(|| "Повреждены данные груза вагонетки".into())
+            choose(d, kind).ok_or_else(|| "The minecart's cargo data is damaged".into())
         }
-        _ => Err("Повреждены данные груза вагонетки".into()),
+        _ => Err("The minecart's cargo data is damaged".into()),
     }
 }
 pub(super) fn check(

@@ -1,0 +1,80 @@
+{
+  "template": "minecraft:iron_block",
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "down",
+        "up",
+        "south",
+        "west",
+        "north",
+        "east"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north"
+  },
+  "shapes": {
+    "properties": [],
+    "values": {},
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        0.125,
+        1
+      ],
+      [
+        0,
+        0.875,
+        0,
+        1,
+        1,
+        1
+      ],
+      [
+        0,
+        0.125,
+        0,
+        1,
+        0.875,
+        0.125
+      ],
+      [
+        0,
+        0.125,
+        0.875,
+        1,
+        0.875,
+        1
+      ],
+      [
+        0,
+        0.125,
+        0.125,
+        0.125,
+        0.875,
+        0.875
+      ],
+      [
+        0.875,
+        0.125,
+        0.125,
+        1,
+        0.875,
+        0.875
+      ]
+    ]
+  }
+}

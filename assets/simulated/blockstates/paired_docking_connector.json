@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "simulated:block/paired_docking_connector"
+    }
+  }
+}

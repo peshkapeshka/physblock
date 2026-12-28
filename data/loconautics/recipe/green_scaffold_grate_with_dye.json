@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/scaffold",
+    "#c:dyes/green"
+  ],
+  "result": {
+    "id": "loconautics:green_scaffold_grate",
+    "count": 1
+  }
+}

@@ -69,6 +69,18 @@ fn stored(c: &Compound) -> String {
     }
 }
 
+/// `AssemblyException.getPosition` of a machine's last failure: none failed, no place, or the place.
+pub(crate) fn position(c: &Compound) -> Option<Option<IVec3>> {
+    let text = stored(c);
+    if text.is_empty() {
+        return None;
+    }
+    let mut p = text.split(SEP);
+    let placed = matches!(p.next(), Some("unmovableBlock" | "chunkNotLoaded"));
+    let v: Vec<i32> = p.map_while(|a| a.parse().ok()).take(3).collect();
+    Some((placed && v.len() == 3).then(|| IVec3::new(v[0], v[1], v[2])))
+}
+
 /// Ключ для клиента.
 pub(crate) fn update_tag(nbt: &Compound) -> Option<Compound> {
     let t = nbt.get(&KEY.into())?;
@@ -117,7 +129,13 @@ pub(crate) fn cut(text: &str, width: &dyn Fn(&str) -> f32) -> Vec<Vec<(String, b
 /// Подсказка (`addExceptionToTooltip`): заголовок и строки с кусками (текст, подсвечен).
 pub(crate) fn tooltip(host: &dyn ClientHost, pos: IVec3, width: &dyn Fn(&str) -> f32) -> Option<(String, Vec<Vec<(String, bool)>>)> {
     let level = host.local_player()?.entity().level(host)?;
-    let raw = stored(&host.block_entity(level, arr_i(pos))?.data(host)?);
+    let data = host.block_entity(level, arr_i(pos))?.data(host)?;
+    let raw = stored(&data);
+    // `BoreheadBearingBlockEntity.addExceptionToTooltip`: хранилище полно.
+    if raw.is_empty() && matches!(data.get(&crate::borehead::STALLED.into()), Some(Tag::Int(v)) if *v != 0) {
+        let t = |k: &str| host.translate(&format!("offroad.exceptions.borehead_bearing.{k}"));
+        return Some((t("too_many_items")?, cut(&t("too_many_items_description")?, width)));
+    }
     let mut parts = raw.split(SEP).map(str::to_owned);
     let key = parts.next().filter(|k| !k.is_empty())?;
     let mut args: Vec<String> = parts.collect();
@@ -129,7 +147,7 @@ pub(crate) fn tooltip(host: &dyn ClientHost, pos: IVec3, width: &dyn Fn(&str) ->
             *id = n;
         }
     }
-    let text = ["create", "simulated"].iter().find_map(|ns| host.translate(&format!("{ns}.gui.assembly.exception.{key}")))?;
+    let text = ["create", "simulated"].iter().find_map(|ns| host.translate(&format!("{ns}.gui.assembly.exception.{key}"))).or_else(|| host.translate(&key))?;
     Some((host.translate("create.gui.assembly.exception")?, cut(&fill(&text, &args), width)))
 }
 

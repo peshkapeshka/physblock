@@ -1,0 +1,28 @@
+{
+  "values": [
+    "minecraft:cocoa",
+    {
+      "id": "nomansland:shelf_mushroom",
+      "required": false
+    },
+    {
+      "id": "nomansland:shelf_mushroom_block",
+      "required": false
+    },
+    {
+      "id": "nomansland:icicles",
+      "required": false
+    },
+    {
+      "id": "nomansland:beard_moss",
+      "required": false
+    },
+    {
+      "id": "environmental:pinecone",
+      "required": false
+    },
+    "minecraft:resin_clump",
+    "minecraft:creaking_heart",
+    "minecraft:pale_hanging_moss"
+  ]
+}

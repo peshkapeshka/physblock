@@ -1,0 +1,21 @@
+{
+  "values": [
+    "loconautics:white_lattice_grate",
+    "loconautics:light_gray_lattice_grate",
+    "loconautics:gray_lattice_grate",
+    "loconautics:black_lattice_grate",
+    "loconautics:brown_lattice_grate",
+    "loconautics:red_lattice_grate",
+    "loconautics:orange_lattice_grate",
+    "loconautics:yellow_lattice_grate",
+    "loconautics:lime_lattice_grate",
+    "loconautics:green_lattice_grate",
+    "loconautics:cyan_lattice_grate",
+    "loconautics:light_blue_lattice_grate",
+    "loconautics:blue_lattice_grate",
+    "loconautics:purple_lattice_grate",
+    "loconautics:magenta_lattice_grate",
+    "loconautics:pink_lattice_grate",
+    "loconautics:industrial_lattice_grate"
+  ]
+}

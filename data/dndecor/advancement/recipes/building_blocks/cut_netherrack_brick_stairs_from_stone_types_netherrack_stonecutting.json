@@ -1,0 +1,38 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_stone_types_netherrack": {
+      "conditions": {
+        "items": [
+          {
+            "items": "#dndecor:stone_types/netherrack"
+          }
+        ]
+      },
+      "trigger": "minecraft:inventory_changed"
+    },
+    "has_the_recipe": {
+      "conditions": {
+        "recipe": "dndecor:cut_netherrack_brick_stairs_from_stone_types_netherrack_stonecutting"
+      },
+      "trigger": "minecraft:recipe_unlocked"
+    }
+  },
+  "requirements": [
+    [
+      "has_the_recipe",
+      "has_stone_types_netherrack"
+    ]
+  ],
+  "rewards": {
+    "recipes": [
+      "dndecor:cut_netherrack_brick_stairs_from_stone_types_netherrack_stonecutting"
+    ]
+  }
+}

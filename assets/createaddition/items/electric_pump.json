@@ -1,0 +1,15 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "createaddition:item/electric_pump"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "createaddition:block/electric_pump/item_ends"
+      }
+    ]
+  }
+}

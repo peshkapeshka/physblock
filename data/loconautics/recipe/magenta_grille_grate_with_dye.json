@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/grille",
+    "#c:dyes/magenta"
+  ],
+  "result": {
+    "id": "loconautics:magenta_grille_grate",
+    "count": 1
+  }
+}

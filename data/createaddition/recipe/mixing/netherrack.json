@@ -1,0 +1,22 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "create:mixing",
+  "ingredients": [
+    "#c:cobblestones",
+    "create:cinder_flour",
+    {
+      "amount": 25,
+      "tag": "minecraft:lava"
+    }
+  ],
+  "results": [
+    {
+      "id": "minecraft:netherrack"
+    }
+  ]
+}

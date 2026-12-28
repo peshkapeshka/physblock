@@ -1,0 +1,22 @@
+{
+  "parent": "create:item/wand_of_symmetry/core_glow",
+  "display": {
+    "gui": {
+      "rotation": [
+        154.523,
+        39.538,
+        -153.503
+      ],
+      "translation": [
+        -1.431,
+        2.261,
+        2.761
+      ],
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    }
+  }
+}

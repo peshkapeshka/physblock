@@ -105,6 +105,8 @@ const TYPES: &[PType] = &[
     PType { items: &["minecraft:baked_potato"], damage: 5, knockback: 0.5, pre: Some(EntityHit::SetOnFire(60)), reload: 15, render: Render::Tumble, velocity: 1.25, ..BASE },
     PType { items: &["minecraft:beetroot"], damage: 2, knockback: 0.1, reload: 5, render: TOWARD2, pitch: 1.6, velocity: 1.6, ..BASE },
     PType { items: &["create:blaze_cake"], damage: 15, knockback: 0.3, pre: Some(EntityHit::SetOnFire(240)), reload: 20, render: Render::Tumble, sticky: true, velocity: 1.1, ..BASE },
+    PType { items: &["createaddition:chocolate_cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, pitch: 0.8, velocity: 1.1, ..BASE },
+    PType { items: &["createaddition:honey_cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, pitch: 0.8, ..BASE },
     PType { items: &["minecraft:cake"], damage: 8, knockback: 0.1, reload: 15, render: Render::Tumble, sticky: true, velocity: 1.1, ..BASE },
     PType { items: &["minecraft:carrot"], damage: 4, knockback: 0.3, on_block: Some(BlockHit::PlantCrop), reload: 12, render: TOWARD1, pitch: 1.5, velocity: 1.45, ..BASE },
     PType { items: &["create:chocolate_glazed_berries"], damage: 4, knockback: 0.2, render: Render::Tumble, pitch: 1.25, split: 3, velocity: 1.05, ..BASE },
@@ -206,7 +208,7 @@ const TYPES: &[PType] = &[
 ];
 
 /// Пустой тип (`AllPotatoProjectileTypes.FALLBACK`).
-const FALLBACK: usize = 9;
+const FALLBACK: usize = 11;
 
 /// `PotatoCannonProjectileType.getTypeForItem`.
 fn type_for(id: &str) -> Option<usize> {
@@ -217,11 +219,11 @@ fn is_cannon(host: &dyn Host, stack: Option<&ItemStack>) -> bool {
     stack.is_some_and(|s| s.item().id(host).as_str() == CANNON)
 }
 
-fn other(hand: Hand) -> Hand {
+pub(crate) fn other(hand: Hand) -> Hand {
     if hand == Hand::Main { Hand::Off } else { Hand::Main }
 }
 
-fn slot_of(hand: Hand) -> EquipmentSlot {
+pub(crate) fn slot_of(hand: Hand) -> EquipmentSlot {
     if hand == Hand::Main { EquipmentSlot::MainHand } else { EquipmentSlot::OffHand }
 }
 
@@ -275,7 +277,7 @@ pub(crate) fn enchant_level(stack: &ItemStack, id: &str) -> i32 {
 // ───────────────────────── геометрия ─────────────────────────
 
 /// `ShootableGadgetItemMethods.getGunBarrelVec`.
-fn barrel_vec(eye: DVec3, yaw: f32, pitch: f32, flip: f64, v: DVec3) -> DVec3 {
+pub(crate) fn barrel_vec(eye: DVec3, yaw: f32, pitch: f32, flip: f64, v: DVec3) -> DVec3 {
     let yaw = yaw as f64 / -180.0 * std::f64::consts::PI;
     let pitch = pitch as f64 / -180.0 * std::f64::consts::PI;
     let p = DVec3::new(flip * v.x, v.y, v.z);
@@ -474,17 +476,15 @@ pub(crate) fn launch(host: &mut dyn ServerHost, dim: &str, at: DVec3, motion: DV
     }
 }
 
-/// `PotatoCannonItem.use` на сервере.
-fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
-    let ent = player.entity();
-    let living = LivingRef::new(ent);
+/// `ShootableGadgetItemMethods.shouldSwap`: is it the other hand's turn, where there are two of `gun`.
+pub(crate) fn should_swap(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack, gun: &str) -> bool {
+    let living = LivingRef::new(player.entity());
     let mut held = held.clone();
-    // `ShootableGadgetItemMethods.shouldSwap`.
     let main = hand == Hand::Main;
     let is_swap = crate::package::own(&held, SHAPER_SWAP).is_some();
-    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    let gun_in_other = living.hand_item(&*host, other(hand)).is_some_and(|s| s.item().id(&*host).as_str() == gun);
     if main && is_swap && gun_in_other {
-        return Some(InteractionResult::Fail);
+        return true;
     }
     if main && !is_swap && gun_in_other {
         crate::package::set_component(&mut held, SHAPER_SWAP, Some(Tag::Compound(Compound::new())));
@@ -498,8 +498,20 @@ fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemSta
             let _ = living.set_hand_item(host, Hand::Main, Some(m));
         }
     }
-    let _ = living.set_hand_item(host, hand, Some(held.clone()));
+    let _ = living.set_hand_item(host, hand, Some(held));
+    false
+}
 
+/// `PotatoCannonItem.use` на сервере.
+fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
+    let ent = player.entity();
+    let living = LivingRef::new(ent);
+    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    if should_swap(host, player, hand, held, CANNON) {
+        return Some(InteractionResult::Fail);
+    }
+    let main = hand == Hand::Main;
+    let held = living.hand_item(&*host, hand)?;
     let Some((ammo_stack, ti, from)) = ammo(&*host, player) else { return None };
     let ty = TYPES[ti];
     let level = ent.level(&*host)?;
@@ -630,8 +642,7 @@ fn pop(host: &mut dyn ServerHost, dim: &str, hit: DVec3, stack: &ItemStack, pos:
 fn hit_sound(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
     let Some(level) = level_of(&*host, dim) else { return };
     let c = at.floor() + 0.5;
-    let _ = level.play_sound(host, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 0.75, 0.75);
-    let _ = level.play_sound(host, "create:potato_hit_compounded_1", c.to_array(), mod_api::SoundSource::Players, 0.75, 1.25);
+    crate::sounds::play(host, level, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
 }
 
 fn discard(host: &mut dyn ServerHost, id: u32) {
@@ -803,7 +814,7 @@ fn run_entity_hit(host: &mut dyn ServerHost, action: EntityHit, stack: &ItemStac
                 if l.random_teleport(host, [x, y, z], None) {
                     let _ = target.stop_riding(host);
                     let sound = if kind == "minecraft:fox" { "minecraft:entity.fox.teleport" } else { "minecraft:item.chorus_fruit.teleport" };
-                    let _ = level.play_sound(host, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
+                    crate::sounds::play(host, level, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
                     let _ = target.play_sound(host, sound, 1.0, 1.0);
                     let _ = target.set_velocity(host, [0.0; 3]);
                     return true;
@@ -922,6 +933,13 @@ fn hit_entity(host: &mut dyn ServerHost, id: u32, p: &Proj, target_id: u32, kind
     let owner_ent = if owner != 0 { host.entity(owner) } else { None };
     let damage = ty.damage as f32 * p.damage;
     let hurt = crate::fx::hurt_typed(host, target, DAMAGE_TYPE, "minecraft:thrown", damage, projectile, owner_ent);
+    // `PotatoProjectileEntityMixin`: only the mounted cannon shoots without a player. Right after the hit,
+    // whatever it answered.
+    if owner == 0 && kind == "minecraft:phantom" && living.is_some_and(|l| l.alive(&*host) == Some(false) || l.health(&*host).is_some_and(|h| h <= 0.0)) {
+        if let Some(level) = crate::level_of(&*host, &p.dim) {
+            crate::simulated::awards::nearby(host, level, hit.floor().as_ivec3(), "aeronautics:ghostbuster", 30.0);
+        }
+    }
     if hurt != Some(true) {
         let _ = target.set_remaining_fire_ticks(host, fire);
         discard(host, id);
@@ -1073,7 +1091,7 @@ pub struct HitMsg {
 pub(crate) static SHOT_TO_CLIENT: OnceLock<mod_api::ToClient<ShotMsg>> = OnceLock::new();
 pub(crate) static HIT_TO_CLIENT: OnceLock<mod_api::ToClient<HitMsg>> = OnceLock::new();
 
-fn near_players(host: &mut dyn ServerHost, dim: &str, at: DVec3, range: f64) -> Vec<PlayerRef> {
+pub(crate) fn near_players(host: &mut dyn ServerHost, dim: &str, at: DVec3, range: f64) -> Vec<PlayerRef> {
     host.players()
         .server_players()
         .into_iter()
@@ -1161,7 +1179,11 @@ pub(crate) fn on_hit(msg: HitMsg) {
 
 static AIR: OnceLock<mod_api::ParticleKey> = OnceLock::new();
 
-fn right_hand(host: &dyn ClientHost, main: bool) -> bool {
+pub(crate) fn air() -> Option<mod_api::ParticleKey> {
+    AIR.get().copied()
+}
+
+pub(crate) fn right_hand(host: &dyn ClientHost, main: bool) -> bool {
     main != host.gui_options().main_hand_left
 }
 
@@ -1498,6 +1520,29 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     let (anim_now, dont) = client(|c| if right { (c.right, c.dont_right) } else { (c.left, c.dont_left) });
     let equip = if anim_now > 0.01 || dont { 0.0 } else { render.equip };
     let flip: f32 = if right { 1.0 } else { -1.0 };
+    // `PotatoCannonRenderHandler.transformHand`.
+    let arm = |draw: &mut dyn BlockEntityDrawContext| {
+        draw.translate([flip * -0.09, -0.275, -0.25]);
+        draw.rotate_about(Z, flip * -10.0, [0.0; 3]);
+    };
+    gadget_hand(e, right, recoil, equip, &arm, &|draw| {
+        // `transformTool`.
+        draw.translate([flip * -0.1, 0.0, 0.14]);
+        draw.scale([0.75; 3]);
+        draw.rotate_about(X, recoil * 80.0, [0.0; 3]);
+        let speed = animation(right, pt);
+        let angle = ((draw.animation_time() as f32) * -2.5 + 360.0 * (speed * 5.0).clamp(0.0, 1.0)) % 360.0;
+        draw_cannon(draw, right, angle);
+    });
+    Flow::Cancel
+}
+
+type Pen<'a> = &'a dyn Fn(&mut dyn BlockEntityDrawContext);
+
+/// `onRenderPlayerHand`: the arm and the gadget; `arm` and `tool` are what each handler changes.
+pub(crate) fn gadget_hand(e: &mut mod_api::RenderHandEvent<'_, '_>, right: bool, recoil: f32, equip: f32, arm: Pen<'_>, tool: Pen<'_>) {
+    let render = &*e.render;
+    let flip: f32 = if right { 1.0 } else { -1.0 };
     let swing = render.swing;
     let pi = std::f32::consts::PI;
     let f1 = swing.sqrt();
@@ -1520,9 +1565,7 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     draw.rotate_about(Y, flip * -135.0, [0.0; 3]);
     draw.translate([flip * 5.6, 0.0, 0.0]);
     draw.rotate_about(Y, flip * 40.0, [0.0; 3]);
-    // `PotatoCannonRenderHandler.transformHand`.
-    draw.translate([flip * -0.09, -0.275, -0.25]);
-    draw.rotate_about(Z, flip * -10.0, [0.0; 3]);
+    arm(&mut *draw);
     crate::extendo::draw_arm(draw, render.player, right);
     draw.pop();
 
@@ -1531,15 +1574,8 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
     draw.translate([flip * (f2 + 0.64 - 0.1), f3 - 0.4 + equip * -0.6, f4 - 0.72 - 0.1 + recoil]);
     draw.rotate_about(Y, flip * f6 * 70.0, [0.0; 3]);
     draw.rotate_about(Z, flip * f5 * -20.0, [0.0; 3]);
-    // `transformTool`.
-    draw.translate([flip * -0.1, 0.0, 0.14]);
-    draw.scale([0.75; 3]);
-    draw.rotate_about(X, recoil * 80.0, [0.0; 3]);
-    let speed = animation(right, pt);
-    let angle = ((draw.animation_time() as f32) * -2.5 + 360.0 * (speed * 5.0).clamp(0.0, 1.0)) % 360.0;
-    draw_cannon(draw, right, angle);
+    tool(&mut *draw);
     draw.pop();
-    Flow::Cancel
 }
 
 /// `getArmPose`: держит как заряженный арбалет.
@@ -1653,7 +1689,7 @@ mod tests {
 
     #[test]
     fn types_like_create() {
-        assert_eq!(type_for("minecraft:potato"), Some(19));
+        assert_eq!(type_for("minecraft:potato"), Some(21));
         assert_eq!(TYPES[type_for("minecraft:cod").unwrap()].render, TOWARD1);
         assert!(TYPES[FALLBACK].items.is_empty());
         assert_eq!(type_for("minecraft:stone"), None);

@@ -255,6 +255,6 @@ pub(super) fn save(host: &mut dyn ClientHost, i: &Item, v: &Value) {
     };
     if !ok {
         let text = format!("{}: ", i.address());
-        let _ = host.chat_line(mod_api::Text::literal(text + "не удалось записать настройку"));
+        let _ = host.chat_line(mod_api::Text::literal(text + "the setting could not be saved"));
     }
 }

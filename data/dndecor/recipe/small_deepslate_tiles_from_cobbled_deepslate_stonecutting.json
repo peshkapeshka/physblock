@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "minecraft:cobbled_deepslate",
+    "minecraft:deepslate"
+  ],
+  "result": {
+    "count": 1,
+    "id": "dndecor:small_deepslate_tiles"
+  }
+}

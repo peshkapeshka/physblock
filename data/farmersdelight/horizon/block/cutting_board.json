@@ -1,0 +1,37 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 2.0,
+    "sounds": "minecraft:oak_planks",
+    "requires_tool": false,
+    "occludes": false,
+    "map_color": 13
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0625,
+        0.0,
+        0.0625,
+        0.9375,
+        0.0625,
+        0.9375
+      ]
+    ]
+  }
+}

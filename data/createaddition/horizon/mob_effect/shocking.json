@@ -1,0 +1,12 @@
+{
+  "category": "harmful",
+  "color": 15453236,
+  "attribute_modifiers": [
+    {
+      "attribute": "minecraft:movement_speed",
+      "id": "createaddition:shocking",
+      "amount": -100.0,
+      "operation": "add_multiplied_total"
+    }
+  ]
+}

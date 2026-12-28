@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "createdeco:brass_window_pane"
+        }
+      ],
+      "condition": "minecraft:tool/can_silk_touch"
+    }
+  ]
+}

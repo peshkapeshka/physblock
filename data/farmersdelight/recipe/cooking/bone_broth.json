@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "farmersdelight:cooking",
+  "experience": 0.35,
+  "ingredients": [
+    "#c:bones",
+    [
+      "minecraft:glow_berries",
+      "#c:mushrooms",
+      "minecraft:hanging_roots",
+      "minecraft:glow_lichen"
+    ]
+  ],
+  "recipe_book_tab": "meals",
+  "result": {
+    "count": 1,
+    "id": "farmersdelight:bone_broth"
+  }
+}

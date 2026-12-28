@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "map_color": 6,
+    "hardness": 3.5,
+    "explosion_resistance": 3.5,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block"
+  }
+}

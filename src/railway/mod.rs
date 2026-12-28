@@ -23,6 +23,7 @@ pub(crate) mod ground_hints;
 pub(crate) mod network;
 pub(crate) mod operations;
 mod paving;
+pub(crate) mod rails;
 pub(crate) mod portal;
 pub(crate) mod outline;
 pub(crate) mod roller_profile;
@@ -30,6 +31,7 @@ pub(crate) mod requirements;
 pub(crate) mod status;
 pub(crate) mod preview;
 pub(crate) mod station;
+pub(crate) mod station_map;
 pub(crate) mod train;
 mod track_overlay;
 mod travel;
@@ -137,14 +139,7 @@ fn bar(h: &mut dyn ServerHost, p: PlayerRef, key: &str) {
     let _ = p.action_bar(h, track_feedback(&format!("track.{key}")));
 }
 fn noise(h: &mut dyn ServerHost, l: LevelRef, q: IVec3, id: &str, v: f32, p: f32) {
-    let _ = l.play_sound(
-        h,
-        id,
-        (q.as_dvec3() + 0.5).to_array(),
-        SoundSource::Blocks,
-        v,
-        p,
-    );
+    crate::sounds::play(h, l, id, (q.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, v, p);
 }
 fn read(c: &Compound) -> Vec<(Curve, bool)> {
     let Some(Tag::List(v)) = c.get(&DATA.into()) else {

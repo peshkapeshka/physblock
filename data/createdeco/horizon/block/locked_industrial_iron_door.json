@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:iron_door",
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 5.0,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block",
+    "occludes": false
+  }
+}

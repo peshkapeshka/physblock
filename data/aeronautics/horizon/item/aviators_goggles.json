@@ -1,0 +1,18 @@
+{
+  "template": "minecraft:stick",
+  "max_stack_size": 1,
+  "components": {
+    "minecraft:equippable": {
+      "slot": "head",
+      "equip_sound": "minecraft:item.armor.equip_leather",
+      "asset_id": "aeronautics:aviators_goggles"
+    },
+    "minecraft:enchantable": {
+      "value": 15
+    },
+    "minecraft:repairable": {
+      "items": "minecraft:leather"
+    },
+    "!minecraft:cooking_fuel": {}
+  }
+}

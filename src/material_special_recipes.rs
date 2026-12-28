@@ -54,6 +54,9 @@ pub(crate) fn rebind_dyes(host: &dyn Host) {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let boxes = crate::frogport::COLORS.map(|color| r.item_key(&format!("create:{color}_toolbox")));
     r.register_crafting_recipe_serializer(DYEING, Dye { boxes });
+    // `PortableEngineDyeingRecipe` (Create Simulated, MIT): the same rule for engines.
+    let engines = crate::frogport::COLORS.map(|color| r.item_key(&format!("simulated:{color}_portable_engine")));
+    r.register_crafting_recipe_serializer("simulated:portable_engine_dyeing", Dye { boxes: engines });
     let items = [
         r.item_key(crate::filters::FILTER),
         r.item_key(crate::filters::ATTRIBUTE_FILTER),

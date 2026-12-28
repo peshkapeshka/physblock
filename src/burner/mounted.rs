@@ -138,7 +138,7 @@ pub(crate) fn parts(state: &str, body: u64, cell: IVec3, partial: f64, time: f64
         .as_deref()
         .map(Accessories::read)
         .unwrap_or_default();
-    mesh_parts(heat, angle, accessories, time as f32, bob_seed(cell))
+    mesh_parts(heat, angle, accessories, kinetics::block_of(state) == LIQUID_BURNER, time as f32, bob_seed(cell))
 }
 
 fn around_center(degrees: f32) -> Mat4 {
@@ -152,6 +152,7 @@ fn mesh_parts(
     physical_heat: u8,
     angle: f32,
     accessories: Accessories,
+    liquid: bool,
     time: f32,
     seed: i32,
 ) -> Vec<Mesh> {
@@ -171,11 +172,14 @@ fn mesh_parts(
     if accessories.goggles {
         parts.push((MODELS[5], (lift(view.head_y + 0.5) * turn).to_cols_array()));
     }
-    if accessories.train_hat {
+    if accessories.train_hat || liquid {
         let matrix = lift(view.head_y + 0.75)
             * around_center(angle + 180.)
             * Mat4::from_translation(Vec3::new(0.5, 0., 0.5));
-        parts.push((TRAIN_HAT, matrix.to_cols_array()));
+        parts.push((if liquid { LIQUID_HAT } else { TRAIN_HAT }, matrix.to_cols_array()));
+        if liquid {
+            parts.push((LIQUID_HAT_CANS, matrix.to_cols_array()));
+        }
     }
     if let Some(rods) = view.rods {
         for (model, y) in rods {
@@ -192,7 +196,7 @@ mod tests {
     #[test]
     fn original_mounted_head_and_rods_not_fake_fuel_heat_or_stationary_flame() {
         let ids = |heat| {
-            mesh_parts(heat, 0., Accessories::default(), 15., 0)
+            mesh_parts(heat, 0., Accessories::default(), false, 15., 0)
                 .into_iter()
                 .map(|(name, _)| name)
                 .collect::<Vec<_>>()
@@ -227,8 +231,8 @@ mod tests {
         assert_eq!(aim.now, 183.); // five-degree cap across the seam
         assert_eq!(aim.at(0.5), 180.5);
 
-        let p0 = mesh_parts(FADING, 52., Accessories::default(), 0., 0);
-        let p1 = mesh_parts(FADING, 52., Accessories::default(), 16., 0);
+        let p0 = mesh_parts(FADING, 52., Accessories::default(), false, 0., 0);
+        let p1 = mesh_parts(FADING, 52., Accessories::default(), false, 16., 0);
         let origin = Vec3::new(0.5, 0., 0.5);
         let y = |p: Vec<Mesh>| Mat4::from_cols_array(&p[0].1).transform_point3(origin).y;
         assert!(y(p0).abs() < 0.0001);
@@ -244,7 +248,7 @@ mod tests {
         tag.insert("Goggles".into(), Tag::Byte(1));
         tag.insert("TrainHat".into(), Tag::Byte(1));
         let accessories = Accessories::read(Accessories::of(&tag).code());
-        let meshes = mesh_parts(FADING, 30., accessories, 16., 0);
+        let meshes = mesh_parts(FADING, 30., accessories, false, 16., 0);
         assert_eq!(meshes.len(), 5);
         assert_eq!(meshes[1].0, MODELS[5]);
         assert_eq!(meshes[2].0, TRAIN_HAT);

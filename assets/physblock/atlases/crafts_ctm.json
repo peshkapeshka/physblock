@@ -1,0 +1,202 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:unstitch",
+      "resource": "createaddition:block/modular_accumulator/block_connected",
+      "divisor_x": 4,
+      "divisor_y": 4,
+      "regions": [
+        {
+          "sprite": "physblock:accumulator/0",
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/1",
+          "x": 1,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/2",
+          "x": 2,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/3",
+          "x": 3,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/4",
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/5",
+          "x": 1,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/6",
+          "x": 2,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/7",
+          "x": 3,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/8",
+          "x": 0,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/9",
+          "x": 1,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/10",
+          "x": 2,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/11",
+          "x": 3,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/12",
+          "x": 0,
+          "y": 3,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/13",
+          "x": 1,
+          "y": 3,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/14",
+          "x": 2,
+          "y": 3,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator/15",
+          "x": 3,
+          "y": 3,
+          "width": 1,
+          "height": 1
+        }
+      ]
+    },
+    {
+      "type": "minecraft:unstitch",
+      "resource": "createaddition:block/modular_accumulator/block_top_connected",
+      "divisor_x": 4,
+      "divisor_y": 4,
+      "regions": [
+        {
+          "sprite": "physblock:accumulator_top/1",
+          "x": 1,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/2",
+          "x": 2,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/3",
+          "x": 3,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/5",
+          "x": 1,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/6",
+          "x": 2,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/7",
+          "x": 3,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/9",
+          "x": 1,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/10",
+          "x": 2,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/11",
+          "x": 3,
+          "y": 2,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:accumulator_top/12",
+          "x": 0,
+          "y": 3,
+          "width": 1,
+          "height": 1
+        }
+      ]
+    }
+  ]
+}

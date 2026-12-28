@@ -33,13 +33,15 @@ pub struct Material {
     /// Хрупкий (листва, лёд, тыква…, как `sable:fragile`): от удара быстрее
     /// `FRAGILE_SPEED` ломается, а тело проходит сквозь него, не теряя скорости.
     pub fragile: bool,
+    /// Leaves of a felled tree: they hold nothing up and break at any touch, however slow.
+    pub brittle: bool,
 }
 
 impl Material {
-    pub const DEFAULT: Material = Material { mass: 1.0, friction: 1.0, restitution: 0.0, volume: 1.0, fragile: false };
+    pub const DEFAULT: Material = Material { mass: 1.0, friction: 1.0, restitution: 0.0, volume: 1.0, fragile: false, brittle: false };
 
-    fn key(&self) -> (u64, u64, u64, u64, bool) {
-        (self.mass.to_bits(), self.friction.to_bits(), self.restitution.to_bits(), self.volume.to_bits(), self.fragile)
+    fn key(&self) -> (u64, u64, u64, u64, bool, bool) {
+        (self.mass.to_bits(), self.friction.to_bits(), self.restitution.to_bits(), self.volume.to_bits(), self.fragile, self.brittle)
     }
 
     /// Плотность коллайдера блока с формой объёмом `box_volume`: масса блока — его масса Sable.
@@ -52,6 +54,10 @@ impl Material {
 pub const FRAGILE_SPEED: f64 = 4.0;
 /// Бит `user_data` коллайдера тела: его блоки хрупкие.
 const FRAGILE_BIT: u128 = 1 << 64;
+/// The same for blocks that break at any touch.
+const BRITTLE_BIT: u128 = 1 << 65;
+/// Nearer than this counts as touching (blocks).
+const TOUCH: f64 = 0.02;
 
 /// Удар в блок: чей блок (тело или мир), точка внутри этого блока (мир) и скорость сближения
 /// по нормали контакта до решения (м/с).
@@ -67,6 +73,24 @@ pub struct Impact {
 #[derive(Default)]
 struct ImpactHooks {
     impacts: std::sync::Mutex<Vec<Impact>>,
+    kin: std::sync::RwLock<Kin>,
+}
+
+/// Which bodies never touch each other.
+#[derive(Default)]
+struct Kin {
+    /// Body and the structure it is a part of. A contraption on a bearing or a piston belongs to the structure
+    /// that carries it, as in the original: it touches neither that structure nor its other parts.
+    family: HashMap<u64, u64>,
+    /// Two structures joined to each other (swivel bearing, docking connector), smaller number first.
+    pairs: std::collections::HashSet<(u64, u64)>,
+}
+
+impl Kin {
+    fn apart(&self, a: u64, b: u64) -> bool {
+        let of = |id: u64| self.family.get(&id).copied().unwrap_or(id);
+        of(a) == of(b) || self.pairs.contains(&(a.min(b), a.max(b)))
+    }
 }
 
 /// Удары слабее не записываются (м/с).
@@ -90,6 +114,18 @@ fn seam(n: DVec3, points: impl Iterator<Item = DVec3>) -> bool {
 }
 
 impl PhysicsHooks for ImpactHooks {
+    /// The joints' own switch for contacts is not enough: the solver still got contacts between a turning
+    /// part and its structure, and threw them apart at hundreds of blocks a second.
+    fn filter_contact_pair(&self, ctx: &PairFilterContext) -> Option<SolverFlags> {
+        let id = |c: ColliderHandle| ctx.colliders.get(c).map(|c| c.user_data).filter(|u| *u != 0 && *u != u128::MAX).map(|u| u as u64);
+        if let (Some(a), Some(b)) = (id(ctx.collider1), id(ctx.collider2)) {
+            if self.kin.read().unwrap_or_else(|e| e.into_inner()).apart(a, b) {
+                return None;
+            }
+        }
+        Some(SolverFlags::default())
+    }
+
     fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext) {
         let (Some(c1), Some(c2)) = (ctx.colliders.get(ctx.collider1), ctx.colliders.get(ctx.collider2)) else { return };
         let vel = |h: Option<RigidBodyHandle>, p: DVec3| h.and_then(|h| ctx.bodies.get(h)).map_or(DVec3::ZERO, |b| b.velocity_at_point(p));
@@ -103,6 +139,21 @@ impl PhysicsHooks for ImpactHooks {
             if (u1 == 0 || u2 == 0) && seam(n, m.manifold.points.iter().map(|c| pos1 * c.local_p1)) {
                 m.solver_contacts.clear();
             }
+            return;
+        }
+        let (soft1, soft2) = (u1 & BRITTLE_BIT != 0, u2 & BRITTLE_BIT != 0);
+        if soft1 || soft2 {
+            let mut out = self.impacts.lock().unwrap_or_else(|e| e.into_inner());
+            for c in m.manifold.points.iter().filter(|c| c.dist <= TOUCH) {
+                if let Some(id) = soft1.then_some(u1 as u64) {
+                    out.push(Impact { body: Some(id), point: pos1 * c.local_p1 - n * 0.02, speed: 0.0 });
+                }
+                if let Some(id) = soft2.then_some(u2 as u64) {
+                    out.push(Impact { body: Some(id), point: pos2 * c.local_p2 + n * 0.02, speed: 0.0 });
+                }
+            }
+            drop(out);
+            m.solver_contacts.clear();
             return;
         }
         let Some(pt) = m.manifold.points.iter().min_by(|a, b| a.dist.partial_cmp(&b.dist).unwrap_or(std::cmp::Ordering::Equal)) else { return };
@@ -216,7 +267,7 @@ pub(crate) fn contact_friction(mult: f64) -> f64 {
 }
 
 fn body_user_data(id: u64, m: Material) -> u128 {
-    id as u128 | if m.fragile { FRAGILE_BIT } else { 0 }
+    id as u128 | if m.fragile { FRAGILE_BIT } else { 0 } | if m.brittle { BRITTLE_BIT } else { 0 }
 }
 
 fn body_groups(carried: bool) -> InteractionGroups {
@@ -313,14 +364,72 @@ pub struct Scene {
     hinges: HashMap<u64, Hinge>,
     /// Жёсткие сцепки (`hold`).
     holds: HashMap<HoldKey, Hold>,
+    /// Пары без столкновений на один шаг (`pull`).
+    pulls: Vec<ImpulseJointHandle>,
     /// Клетки мира без коллизии для тел (подшипники: к ним вплотную крутится постройка).
     pub ignore_cells: HashSet<IVec3>,
     /// Верёвки: ключ → верёвка.
     ropes: HashMap<u64, Rope>,
     /// Тела, которые сборщик выравнивает по сетке мира: неподвижная точка и шарнир с моторами.
     aligns: HashMap<u64, (RigidBodyHandle, ImpulseJointHandle)>,
+    /// Loconautics' carriages on their rail.
+    rails: HashMap<u64, (RigidBodyHandle, ImpulseJointHandle)>,
     /// Удары за последний шаг.
     hooks: ImpactHooks,
+    /// Forces of the bodies a Contraption Diagram looks at, since [`Scene::take_forces`].
+    forces: HashMap<u64, Vec<PointForce>>,
+}
+
+/// `ForceGroups` of Sable, in its order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ForceGroup {
+    Gravity,
+    Drag,
+    Levitation,
+    BalloonLift,
+    Propulsion,
+    Lift,
+    Magnetic,
+}
+
+/// A force on a body, in its own grid and in pixel newtons.
+#[derive(Clone, Copy, Debug)]
+pub struct PointForce {
+    pub group: ForceGroup,
+    pub at: DVec3,
+    pub force: DVec3,
+    /// Worked out anew in every part of a tick.
+    pub brief: bool,
+}
+
+/// Which cells touch each other: a number for each cell, the same for all of one heap.
+fn heaps(cells: &[IVec3]) -> Vec<usize> {
+    let at: HashMap<IVec3, usize> = cells.iter().enumerate().map(|(i, c)| (*c, i)).collect();
+    let mut heap = vec![usize::MAX; cells.len()];
+    for i in 0..cells.len() {
+        let mut next = vec![i];
+        while let Some(n) = next.pop() {
+            if heap[n] != usize::MAX {
+                continue;
+            }
+            heap[n] = i;
+            let sides = [IVec3::X, IVec3::Y, IVec3::Z].into_iter().flat_map(|a| [a, -a]);
+            next.extend(sides.filter_map(|d| at.get(&(cells[n] + d)).copied()));
+        }
+    }
+    heap
+}
+
+/// `LiftProviderGroup`: the forces of touching blocks as one, at their weighted middle.
+fn gathered(cells: &[IVec3], forces: &[DVec3]) -> Vec<(DVec3, DVec3)> {
+    let mut sums: HashMap<usize, (DVec3, DVec3, f64)> = HashMap::new();
+    for ((heap, cell), f) in heaps(cells).into_iter().zip(cells).zip(forces) {
+        let s = sums.entry(heap).or_default();
+        s.0 += *f;
+        s.1 += (cell.as_dvec3() + 0.5) * f.length();
+        s.2 += f.length();
+    }
+    sums.into_values().filter(|s| s.0.length_squared() >= 1e-6 && s.2 > 0.0).map(|s| (s.1 / s.2, s.0)).collect()
 }
 
 /// Верёвка между двумя телами, телом и миром или двумя точками мира — как в Sable
@@ -419,6 +528,10 @@ struct Hinge {
     axis: DVec3,
     /// Ползун (поршень, шкив) вместо поворота: тело едет вдоль оси.
     slider: bool,
+    /// Жёсткая связь: оси нет.
+    weld: bool,
+    /// Joins two structures; the child is not a part of the parent.
+    apart: bool,
     /// Точки шарнира: в сетке родителя (у мира — мировая) и в сетке тела.
     p1: DVec3,
     p2: DVec3,
@@ -449,6 +562,7 @@ impl Wing {
 }
 
 impl Scene {
+
     pub fn new() -> Self {
         let mut world = PhysicsWorld::new();
         world.gravity = DVec3::new(0.0, -SABLE_GRAVITY, 0.0);
@@ -472,10 +586,45 @@ impl Scene {
             kill_y: -200.0,
             hinges: HashMap::new(),
             holds: HashMap::new(),
+            pulls: Vec::new(),
             ignore_cells: HashSet::new(),
             ropes: HashMap::new(),
             aligns: HashMap::new(),
+            rails: HashMap::new(),
             hooks: ImpactHooks::default(),
+            forces: HashMap::new(),
+        }
+    }
+
+    /// Record the forces on a body until [`take_forces`](Self::take_forces).
+    pub fn watch_forces(&mut self, id: u64) {
+        self.forces.entry(id).or_default();
+    }
+
+    pub fn take_forces(&mut self, id: u64) -> Vec<PointForce> {
+        self.forces.remove(&id).unwrap_or_default()
+    }
+
+    pub fn watches_forces(&self, id: u64) -> bool {
+        self.forces.contains_key(&id)
+    }
+
+    /// `applyAndRecordPointForce`: an impulse over `dt` that a diagram shows.
+    pub fn apply_named_impulse(&mut self, group: ForceGroup, id: u64, impulse: DVec3, point: DVec3, dt: f64) {
+        self.note_impulse(group, id, impulse, point, dt);
+        self.apply_impulse(id, impulse, point);
+    }
+
+    /// `recordPointForce`, point and impulse in the world.
+    pub fn note_impulse(&mut self, group: ForceGroup, id: u64, impulse: DVec3, point: DVec3, dt: f64) {
+        let Some(pose) = self.pose(id).filter(|_| self.watches_forces(id)) else { return };
+        let force = pose.rotation.inverse() * impulse / (SABLE_MASS * dt);
+        self.note(id, [PointForce { group, at: pose.to_local(point), force, brief: false }]);
+    }
+
+    fn note(&mut self, id: u64, forces: impl IntoIterator<Item = PointForce>) {
+        if let Some(all) = self.forces.get_mut(&id) {
+            all.extend(forces);
         }
     }
 
@@ -562,10 +711,20 @@ impl Scene {
         Some(id)
     }
 
+    /// Makes the cells for which `soft` holds break at any touch; pieces that come off keep it.
+    pub fn make_brittle(&mut self, id: u64, soft: impl Fn(IVec3) -> bool) {
+        let Some(body) = self.bodies.get(&id) else { return };
+        let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
+        for s in specs.iter_mut().filter(|s| soft(s.local)) {
+            s.material.brittle = true;
+        }
+        self.set_blocks(id, &specs);
+    }
+
     /// Коллайдеры тела по его блокам.
     fn attach_colliders(&mut self, handle: RigidBodyHandle, id: u64, blocks: &[BlockSpec]) {
         // Полные блоки — воксельные коллайдеры, по одному на материал.
-        let mut voxel_groups: HashMap<(u64, u64, u64, u64, bool), (Material, Vec<I64Vec3>)> = HashMap::new();
+        let mut voxel_groups: HashMap<(u64, u64, u64, u64, bool, bool), (Material, Vec<I64Vec3>)> = HashMap::new();
         for b in blocks.iter().filter(|b| b.is_full_cube()) {
             voxel_groups
                 .entry(b.material.key())
@@ -581,7 +740,7 @@ impl Scene {
                 .restitution(mat.restitution)
                 .restitution_combine_rule(CoefficientCombineRule::Max)
                 .user_data(body_user_data(id, mat))
-                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
                 .build();
             self.world.insert_collider(c, Some(handle));
         }
@@ -608,7 +767,7 @@ impl Scene {
                     .restitution(b.material.restitution)
                     .restitution_combine_rule(CoefficientCombineRule::Max)
                     .user_data(body_user_data(id, b.material))
-                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
                     .build();
                 self.world.insert_collider(c, Some(handle));
             }
@@ -771,12 +930,43 @@ impl Scene {
         }
     }
 
+    /// `RailGlue.glueBody`, `RIGID`: the body slides along `basis`' X through `point` and nowhere else; its own point
+    /// `anchor` is held there, its rotation at `turn`.
+    pub(crate) fn rail_hold(&mut self, id: u64, point: DVec3, basis: DQuat, anchor: DVec3, turn: DQuat) {
+        let Some(handle) = self.bodies.get(&id).map(|b| b.handle) else { return };
+        let frame = Pose::from_parts(point, basis);
+        let local = Pose::from_parts(anchor, turn.inverse() * basis);
+        if let Some((fixed, joint)) = self.rails.get(&id) {
+            if let Some(rb) = self.world.bodies.get_mut(*fixed) {
+                rb.set_position(frame, false);
+            }
+            if let Some(j) = self.world.impulse_joints.get_mut(*joint, false) {
+                j.data.set_local_frame2(local);
+            }
+            return;
+        }
+        let fixed = self.world.insert_body(RigidBodyBuilder::fixed().pose(frame).build());
+        let axes = JointAxesMask::LIN_Y | JointAxesMask::LIN_Z | JointAxesMask::ANG_X | JointAxesMask::ANG_Y | JointAxesMask::ANG_Z;
+        let mut joint = GenericJoint::new(axes);
+        joint.set_local_frame2(local);
+        let joint = self.world.insert_impulse_joint(fixed, handle, joint);
+        self.rails.insert(id, (fixed, joint));
+    }
+
+    pub(crate) fn rail_release(&mut self, id: u64) {
+        if let Some((fixed, joint)) = self.rails.remove(&id) {
+            self.world.remove_impulse_joint(joint);
+            self.world.remove_body_with_colliders(fixed, true);
+        }
+    }
+
     pub fn remove_body(&mut self, id: u64) -> Option<Body> {
         self.stop_align(id);
         let dead: Vec<HoldKey> = self.holds.keys().filter(|k| k.0 == id || k.2 == Some(id)).copied().collect();
         for k in dead {
             self.drop_hold(k);
         }
+        self.rail_release(id);
         let dead: Vec<u64> = self.hinges.iter().filter(|(_, h)| h.child == id || h.parent == Some(id)).map(|(k, _)| *k).collect();
         for k in dead {
             self.remove_hinge(k);
@@ -1007,6 +1197,44 @@ impl Scene {
                 rb.set_linvel(lin, true);
                 rb.set_angvel(ang, true);
             }
+        }
+    }
+
+    /// `EndSeaPhysics`: from `start` down the void holds with one gravity for each block of depth, and brakes.
+    pub fn end_sea(&mut self, id: u64, dt: f64, sea: &crate::simulated::endsea::Sea) {
+        let gravity = self.world.gravity;
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried && b.track.is_none()) else { return };
+        let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
+        let Some(depth) = sea.depth(rb.center_of_mass().y) else { return };
+        if rb.is_sleeping() || !rb.is_dynamic() {
+            return;
+        }
+        let (v, w) = (rb.linvel(), rb.angvel());
+        let (lift, drag) = (-gravity * (sea.gradient.signum() * depth * dt), -v * (3.5 * sea.drag * dt));
+        rb.set_linvel(v + lift + drag, true);
+        rb.set_angvel(w * (1.0 - 3.0 * sea.drag * dt), true);
+        let mass = rb.mass();
+        if let Some(pose) = self.pose(id) {
+            let show = |group, force: DVec3| PointForce { group, at: pose.com_local, force: pose.rotation.inverse() * force, brief: false };
+            self.note(id, [show(ForceGroup::Levitation, lift * mass), show(ForceGroup::Drag, drag * mass)]);
+        }
+    }
+
+    pub fn weightless(&mut self, id: u64, on: bool) {
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried) else { return };
+        if let Some(rb) = self.world.bodies.get_mut(b.handle) {
+            rb.set_gravity_scale(if on { 0.0 } else { 1.0 }, true);
+        }
+    }
+
+    pub fn hold_still(&mut self, id: u64, on: bool) {
+        let Some(b) = self.bodies.get(&id).filter(|b| !b.carried && b.track.is_none()) else { return };
+        let Some(rb) = self.world.bodies.get_mut(b.handle) else { return };
+        let goal = if on { RigidBodyType::Fixed } else { RigidBodyType::Dynamic };
+        if rb.body_type() != goal {
+            rb.set_linvel(DVec3::ZERO, true);
+            rb.set_angvel(DVec3::ZERO, true);
+            rb.set_body_type(goal, true);
         }
     }
 
@@ -1348,6 +1576,16 @@ impl Scene {
             gravity,
         };
         let (force, torque) = forces(&clusters, &body);
+        if self.forces.contains_key(&id) {
+            // One arrow for each material, against gravity; only the last part of the tick counts.
+            let all = self.forces.entry(id).or_default();
+            all.retain(|f| !f.brief);
+            for (middle, lift, drag) in clusters.iter().map(|c| c.shown(&body)) {
+                for (group, force) in [(ForceGroup::Levitation, gravity * -lift), (ForceGroup::Drag, drag)] {
+                    all.push(PointForce { group, at: pose.to_local(middle + com), force: pose.rotation.inverse() * force, brief: true });
+                }
+            }
+        }
         rb.apply_impulse(force * dt * SABLE_MASS, false);
         rb.apply_torque_impulse(torque * dt * SABLE_MASS, false);
     }
@@ -1414,7 +1652,7 @@ impl Scene {
                 self.world.insert_impulse_joint(h1, cb, joint)
             }
         };
-        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), p1, p2, tilt: DQuat::IDENTITY });
+        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), weld: false, apart: false, p1, p2, tilt: DQuat::IDENTITY });
         self.wake(child);
         true
     }
@@ -1489,6 +1727,65 @@ impl Scene {
         }
     }
 
+    /// Сводить два тела один шаг: за `dt` точка `p2` тела `child` приходит в точку `p1` тела `parent`,
+    /// а поворот `child` относительно `parent` становится `turn`. Скорость делится по массам, поэтому
+    /// общий импульс пары не меняется; друг с другом тела в это время не сталкиваются.
+    pub fn pull(&mut self, parent: u64, child: u64, p1: DVec3, p2: DVec3, turn: DQuat, dt: f64) -> bool {
+        let (Some(p), Some(c)) = (self.pose(parent), self.pose(child)) else { return false };
+        let (Some(a), Some(b)) = (self.bodies.get(&parent).map(|b| b.handle), self.bodies.get(&child).map(|b| b.handle)) else { return false };
+        let com = c.com_world();
+        let rotation = p.rotation * turn;
+        let goal = p.to_world(p1) + rotation * (c.com_local - p2);
+        let mut spin = rotation * c.rotation.inverse();
+        if spin.w < 0.0 {
+            spin = -spin;
+        }
+        // Поворот делится по моментам инерции, сдвиг — по массам: лёгкое тело идёт к тяжёлому.
+        let turning = spin.to_scaled_axis() / dt;
+        let (wp, wc) = (self.angvel(parent), self.angvel(child));
+        let axis = if turning.length() > 1e-6 { turning } else { wc - wp };
+        let axis = axis.try_normalize().unwrap_or(DVec3::Y);
+        let (ip, ic) = (1.0 / self.inverse_inertia(parent, axis).max(1e-9), 1.0 / self.inverse_inertia(child, axis).max(1e-9));
+        let ang = (wp * ip + wc * ic - turning * ic) / (ip + ic);
+        let (mp, mc) = (self.mass(parent), self.mass(child));
+        let all = (mp + mc).max(1e-9);
+        let own = p.com_world();
+        let apart = ang.cross(com - own) + (goal - com) / dt;
+        let total = self.point_velocity(parent, own) * mp + self.point_velocity(child, com) * mc;
+        let vel = (total - apart * mc) / all;
+        self.set_velocity(parent, vel, ang);
+        self.set_velocity(child, vel + apart, ang + turning);
+        let joint = GenericJointBuilder::new(JointAxesMask::empty()).contacts_enabled(false).build();
+        let joint = self.world.insert_impulse_joint(a, b, joint);
+        self.pulls.push(joint);
+        true
+    }
+
+    /// Жёсткая связь: точка `p2` тела `child` — в точке `p1` тела `parent` (None — мира), поворот `child`
+    /// относительно него — `turn`. Старая связь с тем же ключом заменяется.
+    pub fn weld(&mut self, key: u64, parent: Option<u64>, child: u64, p1: DVec3, p2: DVec3, turn: DQuat) -> bool {
+        self.remove_hinge(key);
+        let Some(cb) = self.bodies.get(&child).map(|b| b.handle) else { return false };
+        let (h1, l1, anchor) = match parent {
+            Some(p) => {
+                let Some(b) = self.bodies.get(&p) else { return false };
+                (b.handle, p1, None)
+            }
+            None => {
+                let h = self.world.insert_body(RigidBodyBuilder::fixed().pose(Pose::from_parts(p1, DQuat::IDENTITY)).build());
+                (h, DVec3::ZERO, Some(h))
+            }
+        };
+        let joint = FixedJointBuilder::new().local_frame1(Pose::from_parts(l1, turn)).local_frame2(Pose::from_parts(p2, DQuat::IDENTITY)).contacts_enabled(false).build();
+        let joint = self.world.insert_impulse_joint(h1, cb, joint);
+        self.hinges.insert(key, Hinge { joint, anchor, parent, child, axis: DVec3::Y, slider: false, weld: true, apart: false, p1, p2, tilt: DQuat::IDENTITY });
+        self.wake(child);
+        if let Some(p) = parent {
+            self.wake(p);
+        }
+        true
+    }
+
     /// Шарнир с ключом жив (оба тела на месте)?
     pub fn hinge_alive(&self, key: u64) -> bool {
         self.hinges.get(&key).is_some_and(|h| self.bodies.contains_key(&h.child) && h.parent.is_none_or(|p| self.bodies.contains_key(&p)))
@@ -1502,6 +1799,11 @@ impl Scene {
     /// Тело, которое вращает шарнир.
     pub fn hinge_child(&self, key: u64) -> Option<u64> {
         self.hinges.get(&key).map(|h| h.child)
+    }
+
+    /// Тело, которое несёт шарнир (None — мир).
+    pub fn hinge_parent(&self, key: u64) -> Option<u64> {
+        self.hinges.get(&key).and_then(|h| h.parent)
     }
 
     pub fn remove_hinge(&mut self, key: u64) {
@@ -1580,6 +1882,48 @@ impl Scene {
             j.data.local_frame1.rotation = change * j.data.local_frame1.rotation;
         }
         self.wake(child);
+    }
+
+    /// The solver leaves a small gap between a part and its bearing, which grows with speed and turning.
+    /// Puts each part back on the axis of its bearing, with the speed of that place; its own turn about
+    /// the axis stays. Only for parts lighter than what carries them.
+    fn seat_hinges(&mut self) {
+        let mut list: Vec<(u64, u64, DVec3, DVec3, DVec3, DQuat)> = self
+            .hinges
+            .values()
+            .filter(|h| !h.slider && !h.weld)
+            .filter_map(|h| Some((h.parent?, h.child, h.p1, h.p2, h.axis, h.tilt)))
+            .collect();
+        // A part on a part: first the one that carries.
+        let up: HashMap<u64, u64> = list.iter().map(|l| (l.1, l.0)).collect();
+        let depth = |mut id: u64| {
+            let mut n = 0;
+            while let Some(p) = up.get(&id).filter(|_| n < 16) {
+                (id, n) = (*p, n + 1);
+            }
+            n
+        };
+        list.sort_by_key(|l| (depth(l.1), l.1));
+        for (parent, child, p1, p2, axis, tilt) in list {
+            let (Some(p), Some(c)) = (self.pose(parent), self.pose(child)) else { continue };
+            if self.is_sleeping(child) || self.mass(child) > self.mass(parent) {
+                continue;
+            }
+            let base = p.rotation * tilt;
+            let turn = base * DQuat::from_axis_angle(axis, rel_angle(base, c.rotation, axis));
+            let at = p.to_world(p1);
+            let com = at + turn * (c.com_local - p2);
+            let along = base * axis;
+            let (wp, wc) = (self.angvel(parent), self.angvel(child));
+            let ang = wp + along * (wc - wp).dot(along);
+            let vel = self.point_velocity(parent, at) + ang.cross(com - at);
+            let Some(rb) = self.bodies.get(&child).map(|b| b.handle).and_then(|h| self.world.bodies.get_mut(h)) else { continue };
+            // The origin of the body from the wanted centre of mass.
+            let origin = com - turn * rb.local_center_of_mass();
+            rb.set_position(Pose::from_parts(origin, turn), false);
+            rb.set_linvel(vel, false);
+            rb.set_angvel(ang, false);
+        }
     }
 
     /// Насколько ползун уехал от положения сборки (блоки вдоль оси).
@@ -1702,7 +2046,7 @@ impl Scene {
             .mass(ROPE_MASS)
             .friction(ROPE_FRICTION)
             .friction_combine_rule(CoefficientCombineRule::Min)
-            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
             .restitution(0.0)
             .collision_groups(rope_groups())
             .user_data(u128::MAX)
@@ -1896,7 +2240,12 @@ impl Scene {
 
     /// Шаг с `pre` перед каждым подшагом (силы, зависящие от позы: вода и лава). Сила,
     /// посчитанная раз в тик по позе начала тика, раскачивала плот на воде без конца.
-    pub fn step_with(&mut self, dt: f64, substeps: u32, mut pre: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
+    pub fn step_with(&mut self, dt: f64, substeps: u32, pre: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
+        self.step_around(dt, substeps, pre, |_, _| {})
+    }
+
+    /// The same, with `post` after each substep.
+    pub fn step_around(&mut self, dt: f64, substeps: u32, mut pre: impl FnMut(&mut Scene, f64), mut post: impl FnMut(&mut Scene, f64)) -> Vec<u64> {
         self.tick += 1;
         // `hold` зовут до шага: кого не звали, того больше не держат.
         let loose: Vec<HoldKey> = self.holds.iter_mut().filter_map(|(k, h)| (!std::mem::take(&mut h.fresh)).then_some(*k)).collect();
@@ -1927,10 +2276,16 @@ impl Scene {
             n=n.max(((rail_speed+other_speed)*dt*4.).ceil().clamp(1.,32.) as u32);
         }
         let sub = dt / n as f64;
+        self.sort_kin();
         for _ in 0..n {
             pre(self, sub);
             self.world.integration_parameters.dt = sub;
             self.world.step_with_events(&self.hooks, &());
+            self.seat_hinges();
+            post(self, sub);
+        }
+        for joint in std::mem::take(&mut self.pulls) {
+            self.world.remove_impulse_joint(joint);
         }
         let mut fell = Vec::new();
         let ids: Vec<u64> = self.bodies.keys().copied().collect();
@@ -1946,6 +2301,40 @@ impl Scene {
             }
         }
         fell
+    }
+
+    fn sort_kin(&mut self) {
+        let mut kin = Kin::default();
+        let mut up: HashMap<u64, u64> = HashMap::new();
+        for h in self.hinges.values() {
+            let Some(p) = h.parent else { continue };
+            if h.weld || h.apart {
+                kin.pairs.insert((p.min(h.child), p.max(h.child)));
+            } else {
+                up.insert(h.child, p);
+            }
+        }
+        for id in up.keys() {
+            let mut top = *id;
+            for _ in 0..16 {
+                let Some(p) = up.get(&top) else { break };
+                top = *p;
+            }
+            kin.family.insert(*id, top);
+        }
+        for (child, _, parent) in self.holds.keys() {
+            if let Some(p) = parent {
+                kin.pairs.insert((*p.min(child), *p.max(child)));
+            }
+        }
+        *self.hooks.kin.write().unwrap_or_else(|e| e.into_inner()) = kin;
+    }
+
+    /// The hinge joins two structures (swivel bearing) and does not carry a part of one.
+    pub fn hinge_apart(&mut self, key: u64) {
+        if let Some(h) = self.hinges.get_mut(&key) {
+            h.apart = true;
+        }
     }
 
     /// Обобщённая обратная масса тела в мировой точке `point` по направлению `dir` (Sable
@@ -2001,6 +2390,17 @@ impl Scene {
         if total.length_squared() + torque.length_squared() > 1e-16 {
             self.apply_impulse(id, total, com);
             self.apply_angular_impulse(id, torque);
+            if self.watches_forces(id) {
+                let back = pose.rotation.inverse();
+                let (at, forces): (Vec<_>, Vec<_>) = cells
+                    .iter()
+                    .map(|(cell, drag)| {
+                        let q = pose.to_world(cell.as_dvec3() + 0.5);
+                        (*cell, back * ((lin + ang.cross(q - com)) * -(drag * pressure(q))))
+                    })
+                    .unzip();
+                self.note(id, gathered(&at, &forces).into_iter().map(|(at, force)| PointForce { group: ForceGroup::Drag, at, force, brief: false }));
+            }
         }
     }
 
@@ -2008,6 +2408,13 @@ impl Scene {
     /// (паруса Create работают крыльями). `sails` — крылья тела в его сетке,
     /// `pressure` — давление воздуха в мировой точке. Импульс за `dt` секунд.
     pub fn apply_lift(&mut self, id: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
+        self.apply_lift_to(id, id, sails, dt, pressure);
+    }
+
+    /// The same for a part on a bearing: in the original it is a contraption fixed to the structure
+    /// `carrier`, not a body, so the air pushes the structure. A light body of its own is thrown off
+    /// its joint by the force of one tick.
+    pub fn apply_lift_to(&mut self, id: u64, carrier: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
         const DIRECTIONLESS: f64 = 0.068_882_022_61;
         let Some(pose) = self.pose(id) else { return };
         let (lin, ang) = self.bodies.get(&id).and_then(|b|b.track.as_ref()).filter(|t| !t.solving)
@@ -2018,6 +2425,7 @@ impl Scene {
         let com = pose.com_world();
         let mut total = DVec3::ZERO;
         let mut torque = DVec3::ZERO;
+        let mut shown: [(Vec<IVec3>, Vec<DVec3>); 2] = Default::default();
         for wing in sails {
             let local = wing.cell.as_dvec3() + 0.5;
             let at = pose.to_world(local);
@@ -2035,6 +2443,15 @@ impl Scene {
             let f = -(pose.rotation * (drag + free + lift)) * SABLE_MASS;
             total += f;
             torque += (at - com).cross(f);
+            if self.forces.contains_key(&id) {
+                for ((cells, forces), f) in shown.iter_mut().zip([lift, drag + free]) {
+                    cells.push(wing.cell);
+                    forces.push(-f / dt);
+                }
+            }
+        }
+        for ((cells, forces), group) in shown.iter().zip([ForceGroup::Lift, ForceGroup::Drag]) {
+            self.note(id, gathered(cells, forces).into_iter().map(|(at, force)| PointForce { group, at, force, brief: false }));
         }
         if total.length_squared() < 1e-12 && torque.length_squared() < 1e-12 {
             return;
@@ -2044,7 +2461,11 @@ impl Scene {
             track.impulse+=total;
             return;
         }
-        if let Some(rb) = self.world.bodies.get_mut(b.handle) {
+        let handle = b.handle;
+        if carrier != id && self.bodies.contains_key(&carrier) {
+            self.apply_impulse(carrier, total, com);
+            self.apply_angular_impulse(carrier, torque);
+        } else if let Some(rb) = self.world.bodies.get_mut(handle) {
             rb.apply_impulse(total, false);
             rb.apply_torque_impulse(torque, false);
         }
@@ -2455,6 +2876,37 @@ mod tests {
         assert!(scene.holds.is_empty() && scene.world.impulse_joints.is_empty());
     }
 
+    /// Лёгкое тело поворачивается к тяжёлому, в каком бы порядке их ни назвали, и пара не улетает.
+    #[test]
+    fn the_light_body_does_the_turning() {
+        let turn = DQuat::from_rotation_y(0.4);
+        for heavy_first in [true, false] {
+            let mut scene = Scene::new();
+            scene.set_gravity(0.0);
+            let big: Vec<BlockSpec> = (0..27).map(|i| BlockSpec::full(IVec3::new(i % 3, i / 9, i / 3 % 3), Material::DEFAULT)).collect();
+            let big = scene.add_body(&big, DVec3::new(0.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let small = scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material::DEFAULT)], DVec3::new(5.0, 100.0, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let (parent, child, to, at) = if heavy_first {
+                (big, small, DVec3::new(3.0, 0.5, 0.5), DVec3::new(0.0, 0.5, 0.5))
+            } else {
+                (small, big, DVec3::new(0.0, 0.5, 0.5), DVec3::new(3.0, 0.5, 0.5))
+            };
+            let from = scene.pose(parent).unwrap().to_local(scene.pose(child).unwrap().to_world(at));
+            for t in 1..=14 {
+                let part = (f64::from(t) / 10.0).powi(5).min(1.0);
+                assert!(scene.pull(parent, child, from.lerp(to, part), at, DQuat::IDENTITY.slerp(turn, (part * 2.0).min(1.0)), 0.05));
+                scene.step(0.05, crate::SUBSTEPS);
+            }
+            let (p, c) = (scene.pose(parent).unwrap(), scene.pose(child).unwrap());
+            assert!(p.to_local(c.to_world(at)).distance(to) < 0.05, "{:?}", p.to_local(c.to_world(at)));
+            assert!(scene.pose(big).unwrap().rotation.to_scaled_axis().length() < 0.1);
+            for id in [big, small] {
+                let com = scene.pose(id).unwrap().com_world();
+                assert!(scene.point_velocity(id, com).length() < 0.3, "{:?}", scene.point_velocity(id, com));
+            }
+        }
+    }
+
     /// Постройка, сцепленная с местом в мире вплотную к блоку, стоит неподвижно, не бьётся о него и
     /// не чувствует толчков, а отпущенная снова сталкивается.
     #[test]
@@ -2580,6 +3032,26 @@ mod tests {
         assert!(low < -0.3, "хрупкий блок не проломился: {low}");
     }
 
+    /// Leaves of a felled tree are reported at a gentle touch and carry nothing; the trunk is stopped as always.
+    #[test]
+    fn brittle_blocks_break_at_a_touch() {
+        let mut scene = Scene::new();
+        let specs = [BlockSpec::full(IVec3::ZERO, Material::DEFAULT), BlockSpec::full(IVec3::NEG_Y, Material { fragile: true, ..Material::DEFAULT })];
+        let id = scene.add_body(&specs, DVec3::new(0.0, 1.05, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        run(&mut scene, 20);
+        assert!((scene.pose(id).unwrap().origin.y - 1.0).abs() < 0.1, "ordinary leaves carry");
+        scene.take_impacts();
+        scene.make_brittle(id, |c| c == IVec3::NEG_Y);
+        let mut hit = false;
+        for _ in 0..40 {
+            run(&mut scene, 1);
+            hit |= scene.take_impacts().iter().any(|i| i.body == Some(id) && scene.pose(id).unwrap().to_local(i.point).floor().as_ivec3() == IVec3::NEG_Y);
+        }
+        let y = scene.pose(id).unwrap().origin.y;
+        assert!(hit, "touch not reported");
+        assert!(y.abs() < 0.1, "the trunk lies on the ground: {y}");
+    }
+
     /// Плоский парус, лежащий горизонтально (нормаль вверх), падает медленнее голого блока:
     /// в Sable паруса Create — крылья.
     #[test]
@@ -2595,6 +3067,72 @@ mod tests {
         let v = -scene.linvel(id).y;
         let want = SABLE_GRAVITY / (0.33 / 0.25 + UNIVERSAL_DRAG);
         assert!((v - want).abs() < 0.6, "{v} вместо {want}");
+    }
+
+    /// A fast plane with a light, tilted rudder and a turning propeller: both stay on their bearings.
+    #[test]
+    fn light_parts_stay_on_their_bearings_in_a_fast_turn() {
+        let mut scene = Scene::new();
+        let light = Material { mass: 0.15, ..Material::DEFAULT };
+        let hull: Vec<BlockSpec> = (0..10).flat_map(|x| (-2..3).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), Material::DEFAULT))).collect();
+        let speed = DVec3::X * 45.0;
+        let plane = scene.add_body(&hull, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        // Rudder: a standing sheet on a bearing with an upright axis, behind the hull and turned by 27 degrees.
+        let sheet: Vec<IVec3> = (-1..2).flat_map(|x| (0..3).map(move |y| IVec3::new(x, y, 0))).collect();
+        let specs: Vec<BlockSpec> = sheet.iter().map(|c| BlockSpec::full(*c, light)).collect();
+        let rudder = scene.add_body(&specs, DVec3::new(0.0, 501.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let (r1, r2) = (DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.5, 0.0, 0.5));
+        assert!(scene.add_hinge(1, Some(plane), rudder, r1, r2, DVec3::Y));
+        let wings: Vec<Wing> = sheet.iter().map(|c| Wing { cell: *c, normal: IVec3::Z, lift: 0.0, drag: 1.75 }).collect();
+        // Propeller in front, 200 rpm.
+        let blades: Vec<BlockSpec> = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|(y, z)| BlockSpec::full(IVec3::new(0, *y, *z), light)).collect();
+        let prop = scene.add_body(&blades, DVec3::new(10.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let (q1, q2) = (DVec3::new(10.0, 0.5, 0.5), DVec3::new(0.0, 0.5, 0.5));
+        assert!(scene.add_hinge(2, Some(plane), prop, q1, q2, DVec3::X));
+        scene.set_hinge_speed(2, 21.0);
+        let (mut gap, mut lean, mut turn) = (0.0f64, 0.0f64, 0.0f64);
+        for t in 0..60 {
+            scene.set_hinge_speed(1, if t < 10 { 27f64.to_radians() * 2.0 } else { 0.0 });
+            let to = scene.hinge_parent(1).unwrap();
+            scene.apply_lift_to(rudder, to, &wings, 0.05, |_| 1.0);
+            scene.step(0.05, crate::SUBSTEPS);
+            let p = scene.pose(plane).unwrap();
+            for (id, a, b, axis) in [(rudder, r1, r2, DVec3::Y), (prop, q1, q2, DVec3::X)] {
+                let c = scene.pose(id).unwrap();
+                gap = gap.max(p.to_world(a).distance(c.to_world(b)));
+                lean = lean.max((p.rotation * axis).angle_between(c.rotation * axis).to_degrees());
+            }
+            turn = turn.max(scene.angvel(plane).length());
+        }
+        println!("gap {gap:.4} lean {lean:.3} turn {turn:.2} rudder {:.1}", scene.hinge_angle(1).unwrap().to_degrees());
+        assert!(gap < 1e-3 && lean < 0.1, "gap {gap}, lean {lean}");
+        assert!(turn > 0.05 && scene.angvel(plane).is_finite(), "{turn}");
+        assert!((scene.hinge_angle(1).unwrap().to_degrees() - 27.0).abs() < 4.0);
+    }
+
+    /// Flaps of a plane swing through their own hull and through each other without a jolt.
+    #[test]
+    fn parts_never_hit_their_own_structure() {
+        let mut scene = Scene::new();
+        let light = Material { mass: 0.15, ..Material::DEFAULT };
+        let hull: Vec<BlockSpec> = (0..10).flat_map(|x| (-3..4).flat_map(move |z| (0..2).map(move |y| BlockSpec::full(IVec3::new(x, y, z), Material::DEFAULT)))).collect();
+        let speed = DVec3::X * 20.0;
+        let plane = scene.add_body(&hull, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let sheet: Vec<BlockSpec> = (0..3).flat_map(|x| (0..3).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), light))).collect();
+        let (a, b) = (DVec3::new(-0.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5));
+        for (key, z) in [(1, 0.0), (2, 1.0)] {
+            let part = scene.add_body(&sheet, DVec3::new(-1.0, 500.0, z), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+            assert!(scene.add_hinge(key, Some(plane), part, a + DVec3::Z * z, b, DVec3::Z));
+        }
+        for t in 0..60 {
+            let way = if t % 20 < 10 { 3.0 } else { -3.0 };
+            scene.set_hinge_speed(1, way);
+            scene.set_hinge_speed(2, -way);
+            let before = scene.linvel(plane);
+            scene.step(0.05, crate::SUBSTEPS);
+            let jolt = scene.linvel(plane).distance(before);
+            assert!(jolt < 3.0, "tick {t}: {jolt}");
+        }
     }
 
     #[test]

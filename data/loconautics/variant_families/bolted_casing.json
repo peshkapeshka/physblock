@@ -1,0 +1,26 @@
+{
+  "types": [
+    {
+      "name": "block.loconautics.industrial_bolted_casing",
+      "colors": {
+        "white": "loconautics:white_bolted_casing",
+        "light_gray": "loconautics:light_gray_bolted_casing",
+        "gray": "loconautics:gray_bolted_casing",
+        "black": "loconautics:black_bolted_casing",
+        "brown": "loconautics:brown_bolted_casing",
+        "red": "loconautics:red_bolted_casing",
+        "orange": "loconautics:orange_bolted_casing",
+        "yellow": "loconautics:yellow_bolted_casing",
+        "lime": "loconautics:lime_bolted_casing",
+        "green": "loconautics:green_bolted_casing",
+        "cyan": "loconautics:cyan_bolted_casing",
+        "light_blue": "loconautics:light_blue_bolted_casing",
+        "blue": "loconautics:blue_bolted_casing",
+        "purple": "loconautics:purple_bolted_casing",
+        "magenta": "loconautics:magenta_bolted_casing",
+        "pink": "loconautics:pink_bolted_casing",
+        "industrial": "loconautics:industrial_bolted_casing"
+      }
+    }
+  ]
+}

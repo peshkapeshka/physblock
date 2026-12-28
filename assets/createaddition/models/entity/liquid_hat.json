@@ -1,0 +1,7 @@
+{
+  "parent": "create:entity/train_hat",
+  "textures": {
+    "0": "createaddition:entity/liquid_hat",
+    "particle": "createaddition:entity/liquid_hat"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": false,
+  "category": "misc",
+  "key": {
+    "H": "create:shaft",
+    "I": "create:industrial_iron_block",
+    "S": "createaddition:copper_spool"
+  },
+  "pattern": [
+    " SSS ",
+    "SSISS",
+    "SIHIS",
+    "SSISS",
+    " SSS "
+  ],
+  "result": {
+    "count": 1,
+    "id": "createaddition:rotor"
+  },
+  "show_notification": false
+}

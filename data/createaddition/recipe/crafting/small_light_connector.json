@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "#c:wires/iron",
+    "#c:glass_blocks",
+    "createaddition:connector"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createaddition:small_light_connector"
+  }
+}

@@ -1,0 +1,371 @@
+{
+  "template": "minecraft:netherite_block",
+  "properties": {
+    "occludes": false,
+    "requires_tool": true,
+    "hardness": 3.0,
+    "explosion_resistance": 6.0
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "cog": {
+      "type": "boolean"
+    },
+    "encased": {
+      "type": "boolean"
+    },
+    "section": {
+      "type": "enum",
+      "values": [
+        "front",
+        "middle",
+        "end",
+        "single"
+      ]
+    },
+    "north": {
+      "type": "boolean"
+    },
+    "east": {
+      "type": "boolean"
+    },
+    "south": {
+      "type": "boolean"
+    },
+    "west": {
+      "type": "boolean"
+    },
+    "up": {
+      "type": "boolean"
+    },
+    "down": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "axis": "y",
+    "cog": "false",
+    "encased": "false",
+    "section": "single",
+    "north": "false",
+    "east": "false",
+    "south": "false",
+    "west": "false",
+    "up": "false",
+    "down": "false"
+  },
+  "shapes": {
+    "properties": [
+      "axis",
+      "section",
+      "encased"
+    ],
+    "values": {
+      "x,front,false": [
+        [
+          0.0,
+          0.0625,
+          0.0625,
+          1.0,
+          0.9375,
+          0.9375
+        ],
+        [
+          0.875,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "x,front,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "x,middle,false": [
+        [
+          0.0,
+          0.0625,
+          0.0625,
+          1.0,
+          0.9375,
+          0.9375
+        ]
+      ],
+      "x,middle,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "x,end,false": [
+        [
+          0.0,
+          0.0625,
+          0.0625,
+          1.0,
+          0.9375,
+          0.9375
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.125,
+          1.0,
+          1.0
+        ]
+      ],
+      "x,end,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "x,single,false": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "x,single,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "y,front,false": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ],
+        [
+          0.0,
+          0.875,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "y,front,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "y,middle,false": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ]
+      ],
+      "y,middle,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "y,end,false": [
+        [
+          0.0625,
+          0.0,
+          0.0625,
+          0.9375,
+          1.0,
+          0.9375
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.125,
+          1.0
+        ]
+      ],
+      "y,end,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "y,single,false": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "y,single,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "z,front,false": [
+        [
+          0.0625,
+          0.0625,
+          0.0,
+          0.9375,
+          0.9375,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.875,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "z,front,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "z,middle,false": [
+        [
+          0.0625,
+          0.0625,
+          0.0,
+          0.9375,
+          0.9375,
+          1.0
+        ]
+      ],
+      "z,middle,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "z,end,false": [
+        [
+          0.0625,
+          0.0625,
+          0.0,
+          0.9375,
+          0.9375,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          0.125
+        ]
+      ],
+      "z,end,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "z,single,false": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ],
+      "z,single,true": [
+        [
+          0,
+          0,
+          0,
+          1,
+          1,
+          1
+        ]
+      ]
+    },
+    "default": [
+      [
+        0,
+        0,
+        0,
+        1,
+        1,
+        1
+      ]
+    ]
+  }
+}

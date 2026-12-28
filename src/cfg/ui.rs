@@ -96,6 +96,8 @@ enum Row {
     Group(String, Vec<String>),
     Item(usize),
     Mod { id: String, name: String, has: bool },
+    /// Another mod inside this one: its switch and settings.
+    Addon(&'static str, &'static str),
 }
 
 /// `BoxWidget.colorAnimation`.
@@ -510,6 +512,12 @@ fn enter(host: &dyn ClientHost, u: &mut Ui) {
 }
 
 fn label(host: &dyn ClientHost, i: &Item) -> String {
+    if let [first, id] = &i.shown[..]
+        && first == "addons"
+        && let Some(name) = crate::addons::title(id)
+    {
+        return name.to_owned();
+    }
     match &i.label {
         Some(k) => host.translate(k).unwrap_or_else(|| human(i.shown.last().map_or("", String::as_str))),
         None => human(i.shown.last().map_or("", String::as_str)),
@@ -518,6 +526,17 @@ fn label(host: &dyn ClientHost, i: &Item) -> String {
 
 /// Строки раздела: сперва подразделы, потом по алфавиту.
 fn rows_in(host: &dyn ClientHost, items: &[Item], path: &[String]) -> Vec<Row> {
+    // The page of a mod inside this one: its switch, then its own settings.
+    if let [first, id] = path
+        && first == "addons"
+    {
+        let own = |p: &String| crate::addons::settings_of(id, p);
+        let mut rows: Vec<Row> = items.iter().position(|i| i.shown == path).map(Row::Item).into_iter().collect();
+        if let Some(group) = items.iter().find_map(|i| i.shown.first().filter(|p| i.shown.len() > 1 && own(p))) {
+            rows.extend(rows_in(host, items, std::slice::from_ref(group)));
+        }
+        return rows;
+    }
     let mut rows: Vec<(bool, String, Row)> = Vec::new();
     for (n, i) in items.iter().enumerate() {
         if !i.shown.starts_with(path) || i.shown.len() <= path.len() {
@@ -543,12 +562,19 @@ fn filter(host: &dyn ClientHost, u: &mut Ui) {
     match u.pages.last() {
         Some(Page::Mods) => {
             let mods = host.mods();
-            u.rows = u
+            u.rows = crate::addons::ALL
+                .iter()
+                .filter_map(|a| Some((a.id, crate::addons::title(a.id)?)))
+                .filter(|(id, name)| id.contains(&text) || name.to_lowercase().contains(&text))
+                .map(|(id, name)| Row::Addon(id, name))
+                .collect();
+            let others: Vec<Row> = u
                 .with
                 .iter()
                 .filter(|(id, _)| id.contains(&text))
                 .map(|(id, has)| Row::Mod { id: id.clone(), name: mods.display_name(id).to_owned(), has: *has })
                 .collect();
+            u.rows.extend(others);
             u.found = !u.rows.is_empty();
         }
         Some(Page::Sub(_, _, path)) => {
@@ -674,7 +700,7 @@ fn act(host: &dyn ClientHost, u: &mut Ui, a: Act) {
 
 /// `attemptBackstep`.
 fn back(host: &dyn ClientHost, u: &mut Ui) {
-    let parent_is_base = u.pages.len() < 2 || matches!(u.pages[u.pages.len() - 2], Page::Base(_));
+    let parent_is_base = u.pages.len() < 2 || matches!(u.pages[u.pages.len() - 2], Page::Base(_) | Page::Mods);
     if matches!(u.pages.last(), Some(Page::Sub(..))) && parent_is_base && !u.changes.is_empty() {
         u.ask = Some(Ask::Leave { close: false });
         return;
@@ -1320,7 +1346,8 @@ fn sub(f: &mut Frame<'_>, u: &mut Ui, d: &mut dyn DrawContext, [w, h]: [f32; 2],
         f.widget(u, d, l);
         glyph(d, n, [right + 12.0, cy + 7.0], |y| mix(c.0, c.1, y / 16.0));
     }
-    let title = path.last().map_or("root".to_owned(), |p| human(p));
+    let addon = matches!(path, [first, _] if first == "addons").then(|| crate::addons::title(&path[1])).flatten();
+    let title = path.last().map_or("root".to_owned(), |p| addon.map_or_else(|| human(p), str::to_owned));
     crate::ponder::center(d, &format!("{id} > {} > {title}", kind.name()), (w / 2.0).floor(), 15.0, TEXT.0);
 }
 
@@ -1395,6 +1422,7 @@ fn entry(f: &mut Frame<'_>, u: &mut Ui, d: &mut dyn DrawContext, [x, y, w, h]: [
     let lw = (w * 0.4).floor() + 30.0;
     let (name, unit) = match row {
         Row::Group(name, _) | Row::Mod { name, .. } => (name.clone(), None),
+        Row::Addon(_, name) => ((*name).to_owned(), None),
         Row::Item(n) => (label(f.host, &u.items[*n]), u.items[*n].unit.clone()),
     };
     let mut text = name.clone();
@@ -1433,6 +1461,14 @@ fn entry(f: &mut Frame<'_>, u: &mut Ui, d: &mut dyn DrawContext, [x, y, w, h]: [
             };
             let c = f.widget(u, d, Look::new(format!("g{}", path.join(".")), button, Some(act)));
             glyph(d, icon::OPEN, [button[0] + 10.0, button[1]], |y| mix(c.0, c.1, (y + 2.0) / 20.0));
+        }
+        Row::Addon(id, _) => {
+            let page = Page::Sub(MOD_ID.into(), Kind::Common, vec!["addons".into(), (*id).into()]);
+            let c = f.widget(u, d, Look::new(format!("a{id}"), button, Some(Act::Go(page))));
+            glyph(d, icon::OPEN, [button[0] + 10.0, button[1]], |y| mix(c.0, c.1, (y + 2.0) / 20.0));
+            if f.over(tag) {
+                f.tip = f.cut(crate::cfg::addon_comment(id).unwrap_or_default(), "gray", "gray");
+            }
         }
         Row::Mod { id, name, has } => {
             let c = f.widget(u, d, Look::new(format!("m{id}"), button, has.then(|| Act::Go(Page::Base(id.clone())))));

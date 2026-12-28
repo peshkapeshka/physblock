@@ -41,6 +41,7 @@ use mod_api::{
 
 pub(crate) const PIPE: &str = "create:fluid_pipe";
 pub(crate) const PUMP: &str = "create:mechanical_pump";
+pub(crate) const ELECTRIC_PUMP: &str = crate::addons::crafts::pump::PUMP;
 pub(crate) const TANK: &str = "create:fluid_tank";
 pub(crate) const SPOUT: &str = "create:spout";
 pub(crate) const DRAIN: &str = "create:item_drain";
@@ -54,7 +55,7 @@ const SHOW_KEY: &str = "PbFluidShow";
 
 const DIRS: [IVec3; 6] = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z];
 
-fn dir_name(d: IVec3) -> &'static str {
+pub(crate) fn dir_name(d: IVec3) -> &'static str {
     match (d.x, d.y, d.z) {
         (1, _, _) => "east",
         (-1, _, _) => "west",
@@ -89,7 +90,7 @@ fn num(s: &str, k: &str) -> i32 {
 }
 
 fn pump_facing(s: &str) -> Option<IVec3> {
-    (kinetics::block_of(s) == PUMP).then_some(())?;
+    matches!(kinetics::block_of(s), PUMP | ELECTRIC_PUMP).then_some(())?;
     kinetics::prop(s, "facing").and_then(kinetics::facing_axis).map(|(a, sg)| kinetics::unit(a) * sg)
 }
 
@@ -98,6 +99,12 @@ fn pump_facing(s: &str) -> Option<IVec3> {
 pub(crate) const GLASS: &str = "create:glass_fluid_pipe";
 pub(crate) const ENCASED: &str = "create:encased_fluid_pipe";
 pub(crate) const VALVE: &str = "create:fluid_valve";
+
+/// Блок трубы; труба в любом корпусе — [`ENCASED`].
+pub(crate) fn pipe_block(s: &str) -> &str {
+    let block = kinetics::block_of(s);
+    if crate::addons::loconautics::pipe(block) { ENCASED } else { block }
+}
 pub(crate) const SMART: &str = "create:smart_fluid_pipe";
 pub(crate) const CREATIVE_TANK: &str = "create:creative_fluid_tank";
 pub(crate) const HOSE: &str = "create:hose_pulley";
@@ -121,10 +128,10 @@ pub(crate) fn axis_pipe(s: &str) -> Option<usize> {
 
 /// Может ли жидкость идти из блока `s` в сторону `d` (`FluidTransportBehaviour.canHaveFlowToward`).
 pub(crate) fn flow_toward(s: &str, d: IVec3) -> bool {
-    match kinetics::block_of(s) {
+    match pipe_block(s) {
         PIPE => pipe_open(s, d),
         ENCASED => flag(s, dir_name(d)),
-        PUMP => pump_facing(s).is_some_and(|f| f == d || f == -d),
+        PUMP | ELECTRIC_PUMP => pump_facing(s).is_some_and(|f| f == d || f == -d),
         GLASS | VALVE | SMART => axis_pipe(s) == Some(kinetics::axis_sign(d).0),
         _ => false,
     }
@@ -134,7 +141,7 @@ pub(crate) fn flow_toward(s: &str, d: IVec3) -> bool {
 /// — для блоков, что знает мод.
 fn fluid_cap(s: &str, side: IVec3) -> bool {
     match kinetics::block_of(s) {
-        TANK | CREATIVE_TANK | PFI => true,
+        TANK | CREATIVE_TANK | PFI | crate::addons::crafts::LIQUID_BURNER => true,
         SPOUT => side != IVec3::NEG_Y,
         DRAIN => side != IVec3::Y,
         crate::processing::BASIN => side != IVec3::NEG_Y,
@@ -157,7 +164,7 @@ fn base_attachment(n: &str, d: IVec3) -> &'static str {
     if pump_facing(n) == Some(-d) {
         return "false";
     }
-    if kinetics::block_of(n) == ENCASED && flag(n, dir_name(-d)) {
+    if pipe_block(n) == ENCASED && flag(n, dir_name(-d)) {
         return "rim";
     }
     if fluid_cap(n, -d) && kinetics::block_of(n) != HOSE {
@@ -173,7 +180,7 @@ fn attachment(n: &str, d: IVec3, straight: Option<usize>) -> &'static str {
         return "false";
     }
     let a = base_attachment(n, d);
-    let nb = kinetics::block_of(n);
+    let nb = pipe_block(n);
     if a == "rim" {
         if !matches!(nb, PIPE | ENCASED | GLASS) && flow_toward(n, -d) {
             return "detailed";
@@ -316,7 +323,7 @@ fn pipe_open(s: &str, d: IVec3) -> bool {
 
 /// Блок сети труб (не насос и не ёмкость): обычная, стеклянная, в корпусе, умная труба, вентиль.
 pub(crate) fn is_conduit(s: &str) -> bool {
-    matches!(kinetics::block_of(s), PIPE | GLASS | ENCASED | SMART | VALVE)
+    matches!(pipe_block(s), PIPE | GLASS | ENCASED | SMART | VALVE)
 }
 
 /// Пропускает ли звено сети жидкость в сторону `d`: открыт ли конец; закрытый вентиль
@@ -351,6 +358,8 @@ struct Store {
     along: f32,
     dir: IVec3,
     ins: i32,
+    /// `sendSplash`: how many fillings this spout has finished, the client splashes when it goes up.
+    splash: i32,
     save: bool,
     sync: bool,
 }
@@ -446,6 +455,8 @@ pub(crate) fn clear_server() {
     crate::steam::clear();
     REFORM.lock().unwrap_or_else(|e|e.into_inner()).clear();
     FLOWS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    crate::fluid_fx::server_clear();
+    crate::kinetic_fx::server_clear();
     CLASHES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *STORES.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *OPEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -539,6 +550,7 @@ fn show(host: &dyn Host, s: &Store) -> Compound {
     c.insert("DX".into(), Tag::Int(s.dir.x));
     c.insert("DZ".into(), Tag::Int(s.dir.z));
     c.insert("Ins".into(), Tag::Int(s.ins));
+    c.insert("Splash".into(), Tag::Int(s.splash));
     // Остановится ли въезжающий предмет в центре (его можно слить).
     let stop = s.along < 0.5 && s.item.as_ref().is_some_and(|i| emptying(host,i).is_some());
     c.insert("Stop".into(), Tag::Byte(stop as i8));
@@ -749,7 +761,7 @@ fn tank_cell(nbt: &Compound) -> Option<Option<(FluidKind, u32)>> {
     }
 }
 
-fn tank_total(host: &dyn Host, level: LevelRef, cells: &[IVec3]) -> Option<Option<(FluidKind, u32)>> {
+pub(crate) fn tank_total(host: &dyn Host, level: LevelRef, cells: &[IVec3]) -> Option<Option<(FluidKind, u32)>> {
     if cells.is_empty() { return None; }
     let mut sum: Option<(FluidKind,u32)> = None;
     for c in cells {
@@ -819,7 +831,7 @@ fn tank_set_in(host: &mut dyn ServerHost, tx: &Transaction, level: LevelRef, cel
     Ok(())
 }
 
-fn tank_set(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], fluid: Option<(&FluidKind,u32)>) -> bool {
+pub(crate) fn tank_set(host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], fluid: Option<(&FluidKind,u32)>) -> bool {
     host.transaction(|h,tx|tank_set_in(h,tx,level,cells,fluid)).is_ok()
 }
 
@@ -971,7 +983,7 @@ fn end_at(host: &mut dyn ServerHost, level: LevelRef, n: IVec3, d: IVec3) -> Opt
         DRAIN => return (d != IVec3::NEG_Y).then_some(End::Drain(n)),
         HOSE => return crate::hose::has_pipe_towards(&s, -d).then_some(End::Hose(n)),
         PFI => return Some(End::Pfi(n,direction(-d))),
-        PUMP => return None,
+        PUMP | ELECTRIC_PUMP => return None,
         b if is_conduit(b) => return None,
         _ => {}
     }
@@ -1314,7 +1326,7 @@ fn search(host: &mut dyn ServerHost, level: LevelRef, pump: IVec3, d: IVec3, pat
                         queue.push_back((m, dist + 1));
                     }
                 }
-                PUMP => {}
+                PUMP | ELECTRIC_PUMP => {}
                 _ => {
                     seen.insert(m);
                     if let Some(end) = end_at(host, level, m, e)
@@ -1392,13 +1404,14 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
     crate::material_fluids::react(host,level,dim);
     let mut flows = HashMap::<IVec3, Vec<FluidKind>>::new();
     let mut fronts = HashMap::<IVec3, Vec<Front>>::new();
-    let pumps: Vec<(IVec3, Node)> = nodes.iter().filter(|(p, n)| matches!(n.kind, Kind::Pump { .. }) && !on_body.contains_key(p)).map(|(p, n)| (*p, *n)).collect();
-    for (p, n) in pumps {
-        let speed = speeds.get(&p).copied().unwrap_or(0.0);
+    let mut pours = HashMap::<crate::fluid_fx::Pour, FluidKind>::new();
+    let mut pumps: Vec<(IVec3, IVec3, f64)> = nodes.iter().filter(|(p, n)| matches!(n.kind, Kind::Pump { .. }) && !on_body.contains_key(p))
+        .map(|(p, n)| (*p, kinetics::unit(n.axis) * n.dir, speeds.get(p).copied().unwrap_or(0.0))).collect();
+    pumps.extend(crate::addons::crafts::pump::take(dim));
+    for (p, f, speed) in pumps {
         if speed == 0.0 {
             continue;
         }
-        let f = kinetics::unit(n.axis) * n.dir;
         let rate = ((speed.abs() / 2.0) as u32).max(1);
         let (mut incoming, mut outgoing) = (Vec::new(), Vec::new());
         let sources = search(host, level, p, -f, &mut incoming);
@@ -1431,6 +1444,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
         let single = sources.len() == 1;
         pump_once(host, level, dim, &sources, &targets, rate, &allow, |input, i, fluid| {
             let path = if input { &incoming[i] } else { &outgoing[i] };
+            if let End::Open(out, pipe) = if input { &sources[i] } else { &targets[i] } {
+                pours.insert((*pipe, *out - *pipe, input), fluid.clone());
+            }
             if !input {
                 advance_front(&mut fronts, path.iter().rev().copied().filter(|c| *c != p), (p, usize::MAX), fluid, step);
             } else if single {
@@ -1458,6 +1474,10 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
     if let Some((at, a, b, _)) = clash {
         crate::openpipe::clash(host, level, at, &a, &b);
     }
+    crate::fluid_fx::server_pipes(host, dim, level, pours, &flows, &|h, p, side| {
+        let s = state_at(h, level, p);
+        is_conduit(&s) && conduit_open(&s, side)
+    });
     FLOWS.lock().unwrap_or_else(|e| e.into_inner()).insert(dim.to_owned(), flows);
 }
 
@@ -1721,6 +1741,19 @@ impl BlockEntityPart for FluidBlock {
         if e.block!=PIPE{*e.bounds = [-1.0, -2.0, -1.0, 4.0, 2.0, 4.0];}
     }
 
+    fn block_entity_client_ticks(&self, _host: &dyn ClientHost, e: &mut mod_api::BlockEntityClientTicksEvent<'_>) {
+        e.ticks = e.block == SPOUT;
+    }
+
+    fn block_entity_client_tick(&self, host: &mut dyn ClientHost, e: &mut mod_api::BlockEntityClientTickEvent<'_>) {
+        let Some(Tag::Compound(c)) = e.entity.nbt.get(&SHOW_KEY.into()) else { return };
+        let fluid = match c.get(&"F".into()) {
+            Some(Tag::String(f)) => FluidKind::from_tag(f.to_string_lossy(), c.get(&"FC".into())),
+            _ => None,
+        };
+        crate::fluid_fx::spout(host, IVec3::from_array(e.pos), crate::fluid_fx::int(c, "Timer"), crate::fluid_fx::int(c, "Splash"), fluid);
+    }
+
     fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
         #[cfg(feature = "jei")]
         if crate::jei_sequence_scene::submit(host, e) {
@@ -1797,6 +1830,7 @@ fn spout_debit(s: &mut Store, cost: u32) -> bool {
     if cost > *have { return false }
     s.fluid = (*have > cost).then(|| (fluid.clone(), *have - cost));
     s.spout_served = true;
+    s.splash = s.splash.wrapping_add(1);
     s.touched();
     true
 }
@@ -1913,10 +1947,9 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
         {
             let _ = with_store(dim, pos, |s| {
                 s.fluid = (*have > cost).then(|| (fluid.clone(), have - cost));
+                s.splash = s.splash.wrapping_add(1);
                 s.touched();
             });
-            // `SpoutBlockEntity.spawnSplash`.
-            fx::fluid_splash_at(host, level, pos.as_dvec3() + DVec3::new(0.5, -1.1875, 0.5), fluid.id());
         }
         return;
     }
@@ -1931,8 +1964,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             began
         }).unwrap_or(false);
         if began {
-            let _ = level.play_sound(host, "create:spout", (pos.as_dvec3() + 0.5).to_array(),
-                mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
+            crate::sounds::play(host, level, "create:spout", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
         }
         return;
     }
@@ -1964,8 +1996,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             s.since = now;
             s.touched();
         });
-        let _ = level.play_sound(host, "create:spout", (pos.as_dvec3() + 0.5).to_array(),
-            mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
+        crate::sounds::play(host, level, "create:spout", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
         return;
     }
     let next = timer - 1;
@@ -1974,6 +2005,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
         if crate::logistics::depot_process_one(host, level, below, result) {
             let _ = with_store(dim, pos, |s| {
                 s.fluid = (have > cost).then(|| (fluid.clone(), have - cost));
+                s.splash = s.splash.wrapping_add(1);
                 s.touched();
             });
             spout_produced(&*host, level, dim, pos, nbt, &produced);
@@ -1982,7 +2014,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
     let _ = with_store(dim, pos, |s| {
         s.timer = if next <= 0 { -1 } else { next };
         s.save = true;
-        if next <= 0 {
+        if next <= 0 || next == 4 {
             s.touched();
         }
     });
@@ -2133,7 +2165,7 @@ fn drain_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             }
             let at = (pos.as_dvec3() + 0.5).to_array();
             let sound = if fluid.id() == "minecraft:lava" { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" };
-            let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 0.5, 1.0);
+            crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 0.5, 1.0);
         }
         return;
     }
@@ -2273,7 +2305,7 @@ fn bucket_exchange(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, h
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, click.hand, empty);
         }
         let sound = if fluid == "minecraft:lava" { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" };
-        let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
         return Some(InteractionResult::Success);
     }
     if held != "minecraft:bucket" {
@@ -2302,7 +2334,7 @@ fn bucket_exchange(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, h
         }
     }
     let sound = if f.id() == "minecraft:lava" { "minecraft:item.bucket.fill_lava" } else { "minecraft:item.bucket.fill" };
-    let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
     Some(InteractionResult::Success)
 }
 
@@ -2540,6 +2572,8 @@ struct DrainSeen {
 static DRAIN_SEEN: Mutex<Option<HashMap<IVec3, DrainSeen>>> = Mutex::new(None);
 
 pub(crate) fn client_clear() {
+    crate::fluid_fx::client_clear();
+    crate::kinetic_fx::client_clear();
     crate::steam::clear_client();
     *DRAIN_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -2634,7 +2668,9 @@ fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext,
                 let off = dir.as_vec3() * (pos_along - 0.5);
                 draw.push();
                 draw.translate([0.5 + off.x, 13.0 * px, 0.5 + off.z]);
-                crate::beltinv::draw_stack(draw, &stack, block, int("Count").max(1) as u32, int("Ins").wrapping_mul(47).rem_euclid(360), 3);
+                let at = crate::client::seen_center(pos) + off.as_dvec3();
+                let along = if dir == IVec3::ZERO { 0.0 } else { pos_along };
+                crate::beltinv::draw_stack(host, draw, &stack, block, int("Count").max(1) as u32, 0, at, crate::beltinv::Surface::Drain(dir, along));
                 draw.pop();
             }
         }
@@ -2643,6 +2679,8 @@ fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext,
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
+    crate::fluid_fx::register(r);
+    crate::kinetic_fx::register(r);
     for kind in ["create:filling", "create:emptying"] {
         r.register_recipe_type(kind);
         r.register_raw_recipe_serializer(kind, kind);
@@ -2650,7 +2688,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 
     let ty = r.block_entity_type("create:fluid_tank").blocks(&[TANK, CREATIVE_TANK, SPOUT, DRAIN]).build();
     if let Err(e) = r.block_entity_part(&ty, FluidBlock) {
-        eprintln!("physblock: баки не подключены: {e:?}");
+        eprintln!("physblock: fluid tanks not registered: {e:?}");
     }
     // Бак, разливатель и слив получают часть блока через тип блок-сущности (выше); второй раз
     // её не подключать — Horizon откажет при запуске.
@@ -2665,7 +2703,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     }
     let pipe=r.block_entity_type(PIPE).blocks(&[PIPE]).build();
     if let Err(e)=r.block_entity_part(&pipe,FluidBlock){
-        eprintln!("physblock: обычная труба не подключена: {e:?}");
+        eprintln!("physblock: fluid pipe not registered: {e:?}");
     }
     let drain_key = r.block_key(DRAIN);
     r.block_capability(&ITEMS, &drain_key, |host, side, _state, _be| {

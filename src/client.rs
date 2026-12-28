@@ -15,7 +15,7 @@ use crate::shape::{BodyShape, CellShape};
 use crate::walk;
 use mod_api::PayloadCodec;
 use rapier3d_f64::glamx::{DQuat, DVec3, IVec3};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::Mutex;
 
@@ -308,6 +308,18 @@ struct ClientBody {
 
 /// `CameraDistanceModifier.multiplier`: прошлый тик и этот.
 static ZOOM: Mutex<[f32; 2]> = Mutex::new([1.0; 2]);
+/// `/create util camera`: the multiplier, and whether the player was on a train then. Mounting or
+/// dismounting sets the camera anew.
+static ZOOM_SET: Mutex<Option<(f32, bool)>> = Mutex::new(None);
+
+pub(crate) fn zoom_out(to: f32) {
+    let train = on_train();
+    *ZOOM_SET.lock().unwrap_or_else(|e| e.into_inner()) = Some((to, train));
+}
+
+fn on_train() -> bool {
+    with(|st| st.seat.as_ref().and_then(|s| u64::try_from(s.body).ok()).and_then(|id| st.bodies.get(&id)).is_some_and(|b| b.train))
+}
 
 /// Во сколько раз дальше камера от третьего лица (`mountedZoomMultiplier` — в поезде).
 pub fn zoom(partial: f32) -> f32 {
@@ -317,8 +329,12 @@ pub fn zoom(partial: f32) -> f32 {
 
 /// `CameraDistanceModifier.tick`: `chase` по экспоненте.
 pub fn zoom_tick() {
-    let train = with(|st| st.seat.as_ref().and_then(|s| u64::try_from(s.body).ok()).and_then(|id| st.bodies.get(&id)).is_some_and(|b| b.train));
-    let (to, rate) = if train { (cfg::MOUNTED_ZOOM_MULTIPLIER.get(), 0.075) } else { (1.0, 0.1) };
+    let train = on_train();
+    let mut set = ZOOM_SET.lock().unwrap_or_else(|e| e.into_inner());
+    if set.is_some_and(|(_, then)| then != train) {
+        *set = None;
+    }
+    let (to, rate) = if let Some((to, _)) = *set { (to, 0.075) } else if train { (cfg::MOUNTED_ZOOM_MULTIPLIER.get(), 0.075) } else { (1.0, 0.1) };
     let mut z = ZOOM.lock().unwrap_or_else(|e| e.into_inner());
     z[0] = z[1];
     z[1] += (to - z[1]) * rate;
@@ -380,6 +396,8 @@ struct ClientState {
     state_ids: HashMap<Arc<str>, u32>,
     /// Тела, на которых игрок стоял в начале этого тика (их поза уже учтена переносом).
     riding: Vec<u64>,
+    /// Propellers turning fast: their blades push a player softly.
+    soft: HashSet<u64>,
     /// Предсказанные правки блоков тел (как ванильное предсказание установки и ломания):
     /// клиент показывает их сразу, не дожидаясь сервера.
     predicted: HashMap<(u64, IVec3), Prediction>,
@@ -637,12 +655,19 @@ pub fn seen_center(p: IVec3) -> DVec3 {
     shown_point(c.to_array(), [0.0; 3]).map_or(c, |(at, _)| DVec3::from_array(at))
 }
 
+/// The middle of block `p` where the camera of the current drawing sees it: while the blocks of a
+/// structure are drawn, `host.camera()` is in the plot as well.
+pub fn drawn_center(p: IVec3) -> DVec3 {
+    if plot_camera().is_some() { p.as_dvec3() + 0.5 } else { seen_center(p) }
+}
+
 /// Сообщение для измерения `dim` относится к текущему уровню клиента.
 pub fn in_dim(dim: &str) -> bool {
     with(|st| st.dim.is_empty() || st.dim == dim)
 }
 
 pub fn clear() {
+    crate::viewpoint::clear();
     crate::look::clear();
     with(|st| {
         st.bodies.clear();
@@ -1159,7 +1184,8 @@ fn own_look(name: &str) -> bool {
         || name == crate::sticker::ID
         || name == crate::transport::PSI
         || name == crate::pfi::PFI
-        || name == crate::burner::BURNER
+        || name == crate::pfi::PEI
+        || crate::burner::is_burner(name)
         || name == crate::deployer::DEPLOYER
         || name == crate::roller::ID
         || name == "create:mechanical_harvester"
@@ -1217,9 +1243,14 @@ fn collide_bodies_push(pos: [f64; 3], m: [f64; 3], max_step: f64, on_ground: boo
                 hit = hit.or(h);
                 continue;
             };
-            let (r, h) = collide_substeps(&b.shape, &from, pose, feet, m, max_step, on_ground);
+            let (mut r, h) = collide_substeps(&b.shape, &from, pose, feet, m, max_step, on_ground);
+            let soft = st.soft.contains(id);
             if h.horizontal {
-                push = pushed(r - m, crate::shape::carry_point(&from, pose, feet) - feet).unwrap_or(push);
+                let wall = pushed(r - m, crate::shape::carry_point(&from, pose, feet) - feet);
+                push = wall.map(|w| if soft { w * 0.25 } else { w }).unwrap_or(push);
+            }
+            if soft {
+                r = m + (r - m) * 0.2;
             }
             m = r;
             hit = hit.or(h);
@@ -1661,7 +1692,50 @@ pub fn seated_render_feet(anchor: u32, offset: f64, world_alpha: f64) -> Option<
     with(|st| seated_frame_in(st, anchor, offset, world_alpha))
 }
 
+/// `ContraptionColliderMixin` of Aeronautics: a propeller faster than 32 RPM pushes softly.
+pub fn soften(body: u64, fast: bool) {
+    with(|st| {
+        if fast {
+            st.soft.insert(body);
+        } else {
+            st.soft.remove(&body);
+        }
+    });
+}
+
+/// The body whose seat the player sits on.
+pub(crate) fn seated_on() -> Option<u64> {
+    with(|st| st.seat.and_then(|s| u64::try_from(s.body).ok()))
+}
+
+/// The contraption the player sits or stands on; not a train, which has its own view.
+pub(crate) fn standing_or_seated_on() -> Option<u64> {
+    let seat = seated_on();
+    with(|st| seat.or_else(|| st.riding.first().copied()).filter(|id| st.bodies.get(id).is_some_and(|b| !b.train)))
+}
+
+/// The middle of a contraption in its own cells, and half its longest way through.
+pub(crate) fn body_middle(id: u64) -> Option<(DVec3, f64)> {
+    with(|st| {
+        let b = st.bodies.get(&id)?;
+        let first = *b.outline.keys().next().or_else(|| b.shape.cells.keys().next())?;
+        let (lo, hi) = b.outline.keys().chain(b.shape.cells.keys()).fold((first, first), |(lo, hi), c| (lo.min(*c), hi.max(*c)));
+        let (lo, hi) = (lo.as_dvec3(), hi.as_dvec3() + 1.0);
+        Some(((lo + hi) * 0.5, (hi - lo).length() * 0.5))
+    })
+}
+
+/// `sable$getTrackingSubLevel`: is the player on any contraption.
+pub fn riding_any() -> bool {
+    with(|st| !st.riding.is_empty())
+}
+
 /// Стоит ли игрок на этом теле.
+/// The cells of every contraption that is shown.
+pub(crate) fn all_cells() -> Vec<(u64, Vec<IVec3>)> {
+    with(|st| st.looks.iter().map(|(id, cells)| (*id, cells.keys().copied().collect())).collect())
+}
+
 pub fn rides(body: u64) -> bool {
     with(|st| st.riding.contains(&body))
 }

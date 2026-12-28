@@ -7,6 +7,9 @@
     "create:brass_ladder",
     "create:brass_scaffolding",
     "create:copper_ladder",
-    "create:copper_scaffolding"
+    "create:copper_scaffolding",
+    "createdeco:zinc_ladder",
+    "createdeco:iron_ladder",
+    "createdeco:industrial_iron_ladder"
   ]
 }

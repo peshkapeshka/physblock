@@ -1,0 +1,73 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "z"
+      ]
+    },
+    "ceiling": {
+      "type": "boolean"
+    },
+    "reversed": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "axis": "x",
+    "ceiling": "false",
+    "reversed": "false"
+  },
+  "shapes": {
+    "properties": [
+      "ceiling"
+    ],
+    "values": {
+      "false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.25,
+          1.0
+        ],
+        [
+          0.125,
+          0.25,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "true": [
+        [
+          0.0,
+          0.75,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.125,
+          0.375,
+          0.125,
+          0.875,
+          0.75,
+          0.875
+        ]
+      ]
+    }
+  }
+}

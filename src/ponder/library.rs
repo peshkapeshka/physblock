@@ -13,6 +13,8 @@ use std::sync::{Arc, LazyLock, RwLock};
 const OWN: &str = "physblock";
 /// Свой указатель вшит в мод: он нужен и до загрузки ресурсов.
 const OWN_INDEX: &str = include_str!("../../assets/physblock/ponder/index.json");
+/// Scenes of Create Simulated, Aeronautics and Offroad (`tools/gen_aero_ponder.py`).
+const FLYING_INDEX: &str = include_str!("../../assets/physblock/ponder/flying.json");
 
 #[derive(Debug)]
 pub struct Tag {
@@ -33,8 +35,8 @@ pub struct Library {
 
 static LIBRARY: LazyLock<RwLock<&'static Library>> = LazyLock::new(|| {
     let mut l = Library::default();
-    if let Err(e) = l.add(OWN, OWN_INDEX) {
-        eprintln!("physblock: указатель Ponder: {e}");
+    if let Err(e) = l.add(OWN, OWN_INDEX).and_then(|()| l.add(OWN, FLYING_INDEX)) {
+        eprintln!("physblock: Ponder index: {e}");
     }
     RwLock::new(Box::leak(Box::new(l)))
 });
@@ -46,7 +48,7 @@ pub fn get() -> &'static Library {
 /// Собрать указатель заново после загрузки ресурсов.
 pub fn reload(h: &dyn ClientHost) {
     let mut l = Library::default();
-    let _ = l.add(OWN, OWN_INDEX);
+    let _ = l.add(OWN, OWN_INDEX).and_then(|()| l.add(OWN, FLYING_INDEX));
     for ns in h.loaded_mod_ids() {
         if ns == OWN {
             continue;
@@ -161,7 +163,8 @@ mod tests {
     use super::*;
     #[test]
     fn own_index_lists_every_scene_and_tag() {
-        let l = get();
+        let mut l = Library::default();
+        l.add(OWN, OWN_INDEX).unwrap();
         assert_eq!(l.subjects.len(), 161);
         assert_eq!(l.tags.len(), 18);
         let mut used: Vec<usize> = l.subjects.iter().flat_map(|s| s.1.iter().copied()).collect();
@@ -169,6 +172,31 @@ mod tests {
         used.dedup();
         assert_eq!(used.len(), 169, "все сцены Create доступны");
         assert_eq!(used.iter().filter(|&&i| i < STORIES.len()).count(), STORIES.len(), "сцены из кода остались на месте");
+    }
+    #[test]
+    fn every_flying_scene_has_a_file_and_a_subject() {
+        let mut l = Library::default();
+        l.add(OWN, OWN_INDEX).unwrap();
+        let old = l.scenes.len();
+        l.add(OWN, FLYING_INDEX).unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/physblock/ponder/scenes");
+        let files = std::fs::read_dir(root.join("flying")).unwrap().count();
+        assert_eq!((l.scenes.len() - old, files), (56, 56));
+        let mut bad = vec![];
+        for s in &l.scenes[old..] {
+            let name = s.strip_prefix("physblock:").unwrap();
+            let text = std::fs::read_to_string(root.join(format!("{name}.json"))).unwrap();
+            let script = match Script::parse(&text, OWN) {
+                Ok(s) => s,
+                Err(e) => {
+                    bad.push(format!("{name}: {e}"));
+                    continue;
+                }
+            };
+            assert!(script.total > 40, "{name}");
+            assert!(["simulated", "aeronautics", "offroad"].contains(&script.lang.as_str()), "{name}: {}", script.lang);
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
     }
     #[test]
     fn an_addon_adds_its_scene_and_extends_a_create_tag() {

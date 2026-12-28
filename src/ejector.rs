@@ -570,7 +570,7 @@ fn never_launched(id: &str) -> bool {
         "minecraft:item" | "create:package" | "minecraft:area_effect_cloud" | "minecraft:marker" | "minecraft:interaction" | "minecraft:ominous_item_spawner"
             | "minecraft:block_display" | "minecraft:item_display" | "minecraft:text_display"
             // Не ходят сами (`Entity.move`) и на плиту не падают.
-            | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot" | "minecraft:lightning_bolt" | "create:crafting_blueprint"
+            | "minecraft:item_frame" | "minecraft:glow_item_frame" | "minecraft:painting" | "minecraft:leash_knot" | "minecraft:lightning_bolt" | "create:crafting_blueprint" | crate::simulated::diagram::ID
     )
 }
 
@@ -727,7 +727,7 @@ pub(crate) fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) 
         if let Some(ent) = host.entity(click.player_entity_id as u32) {
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, click.hand, None);
         }
-        let _ = level.play_sound(host, "create:depot_slide", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, "create:depot_slide", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
     }
     Some(InteractionResult::Success)
 }
@@ -1111,7 +1111,7 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContex
         }
     }
     let Some(Tag::Compound(c)) = nbt.get(&SHOW_KEY.into()) else {
-        lid(host, draw, turn, 0.0, &[]);
+        lid(host, draw, pos.to_array(), turn, 0.0, &[]);
         return;
     };
     let now = crate::create::game_time(&*draw) as f64 + draw.partial() as f64;
@@ -1130,7 +1130,7 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContex
         Some(Tag::List(l)) => l.iter().filter_map(item).collect(),
         _ => Vec::new(),
     };
-    lid(host, draw, turn, angle, &plate);
+    lid(host, draw, pos.to_array(), turn, angle, &plate);
     // Летящие (`getLaunchedItemLocation`).
     let int = |k: &str| match c.get(&k.into()) {
         Some(Tag::Int(v)) => *v,
@@ -1165,20 +1165,30 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContex
 }
 
 /// Крышка на петле (`applyLidAngle`) и лежащее на ней.
-fn lid(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, turn: i32, angle: f32, plate: &[(ItemStack, String, u32)]) {
+fn lid(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], turn: i32, angle: f32, plate: &[(ItemStack, String, u32)]) {
     draw.push();
     draw.rotate_about([0.0, 1.0, 0.0], -(turn as f32), [0.5; 3]);
     draw.rotate_about([1.0, 0.0, 0.0], -angle, [0.0, 11.25 / 16.0, 0.75 / 16.0]);
     create::draw_model(draw, LID, &[], None);
+    draw.rotate_about([0.0, 1.0, 0.0], turn as f32, [0.5; 3]);
     for (i, (stack, id, n)) in plate.iter().enumerate() {
         let block = crate::beltinv::item_is_3d(host, id, stack.item());
         draw.push();
         draw.translate([0.5, 13.0 / 16.0, 0.5]);
-        if i > 0 {
-            draw.rotate_about([0.0, 1.0, 0.0], 45.0 * (i - 1) as f32, [0.0; 3]);
+        let upright = crate::beltinv::is_upright(host, stack);
+        let (angle, random) = if i > 0 {
+            let round = 45.0 * (i - 1) as f32;
+            draw.rotate_about([0.0, 1.0, 0.0], round, [0.0; 3]);
             draw.translate([0.35, 0.0, 0.0]);
-        }
-        crate::beltinv::draw_stack(draw, stack, block, *n, (i as i32 * 47) % 360, i as u32 + 3);
+            if upright {
+                draw.rotate_about([0.0, 1.0, 0.0], -round, [0.0; 3]);
+            }
+            crate::beltinv::depot_angle(host, stack, i as i32 - 1)
+        } else {
+            (if upright { 180 } else { 0 }, crate::beltinv::JavaRandom::new(0))
+        };
+        let at = crate::client::drawn_center(IVec3::from_array(pos));
+        crate::beltinv::draw_stack(host, draw, stack, block, *n, angle, at, crate::beltinv::Surface::Depot(random));
         draw.pop();
     }
     draw.pop();

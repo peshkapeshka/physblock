@@ -19,6 +19,7 @@ pub struct BlockRules {
     attached: Option<SideTest>,
     supports: Option<SideTest>,
     girder: bool,
+    pulls: bool,
 }
 
 impl BlockRules {
@@ -41,6 +42,12 @@ impl BlockRules {
     /// Блок сам прикреплён к соседу с этой стороны, даже без клея.
     pub fn attached_to(mut self, test: impl Fn(&State<'_>, Direction) -> bool + Send + Sync + 'static) -> BlockRules {
         self.attached = Some(Box::new(test));
+        self
+    }
+
+    /// The block it is attached to (`attached_to`) also comes along when this one is taken first.
+    pub fn takes_support(mut self) -> BlockRules {
+        self.pulls = true;
         self
     }
 
@@ -79,6 +86,11 @@ pub(crate) fn girder(block: &str) -> bool {
 pub(crate) fn attached(state: &str, d: IVec3) -> Option<bool> {
     let test = RULES.get(block_of(state))?.attached.as_ref()?;
     Some(test(&State::new(state), transport::dir_of(d)?))
+}
+
+/// `takes_support`: does this block bring its neighbour on side `d` along?
+pub(crate) fn pulls(state: &str, d: IVec3) -> bool {
+    RULES.get(block_of(state)).is_some_and(|r| r.pulls) && attached(state, d) == Some(true)
 }
 
 pub(crate) fn supports(state: &str, d: IVec3) -> Option<bool> {
@@ -121,8 +133,10 @@ pub struct ActorContext<'a> {
     pub facing: [f64; 3],
     /// Перемещение рабочей точки за тик, в блоках.
     pub motion: [f64; 3],
+    /// Подшипник или другой механизм Create, который везёт постройку.
+    pub bearing: Option<[i32; 3]>,
     stall: bool,
-    cells: &'a [IVec3],
+    pub(crate) cells: &'a [IVec3],
     carts: &'a [u128],
 }
 
@@ -203,6 +217,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &crate::LevelWorld, 
                 point: point.to_array(),
                 facing: facing.to_array(),
                 motion: motion.to_array(),
+                bearing: sub.bearing.map(|b| b.0.to_array()),
                 stall: false,
                 cells,
                 carts,

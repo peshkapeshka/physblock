@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/lattice",
+    "#c:dyes/white"
+  ],
+  "result": {
+    "id": "loconautics:white_lattice_grate",
+    "count": 1
+  }
+}

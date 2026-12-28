@@ -12,12 +12,14 @@ use mod_api::{EquipmentSlot, InteractionResult, ItemStack, SoundPlay, SoundSourc
 
 pub(crate) const SAND_PAPER: &str = "create:sand_paper";
 pub(crate) const RED_SAND_PAPER: &str = "create:red_sand_paper";
+/// Create Crafts & Additions: the same with 1024 uses.
+const DIAMOND_GRIT: &str = "createaddition:diamond_grit_sandpaper";
 /// `AllDataComponents.SAND_PAPER_POLISHING`: `{item: <стопка>}`.
 const POLISHING: &str = "create:sand_paper_polishing";
 const DURATION: i32 = 32;
 
 pub(crate) fn is_sandpaper(id: &str) -> bool {
-    id == SAND_PAPER || id == RED_SAND_PAPER
+    matches!(id, SAND_PAPER | RED_SAND_PAPER | DIAMOND_GRIT)
 }
 
 // ───────────────────────── рецепты ─────────────────────────
@@ -131,18 +133,18 @@ fn give_back(host: &mut dyn ServerHost, p: PlayerRef, stack: ItemStack) {
 }
 
 /// Лежащий предмет для полировки: в метре от точки взгляда, не дальше 3 блоков от игрока.
-fn ground_item(host: &dyn Host, entity: EntityRef) -> Option<(EntityRef, ItemStack)> {
+/// `lying` reads the stack of a dropped item: each side of the game has its own way.
+fn ground_item(host: &dyn Host, entity: EntityRef, lying: impl Fn(EntityRef) -> Option<ItemStack>) -> Option<(EntityRef, ItemStack)> {
     let level = entity.level(host)?;
     let reach = mod_api::LivingRef::new(entity).attribute_value(host, "minecraft:block_interaction_range").unwrap_or(4.5);
     let hit = entity.pick(host, reach)?;
     let at = DVec3::from_array(hit.location);
     let me = DVec3::from_array(entity.position(host)?);
     for e in level.entities_in(host, (at - 1.0).to_array(), (at + 1.0).to_array()).unwrap_or_default() {
-        let Some(item) = host.item_entity(e) else { continue };
         if e.position(host).map(DVec3::from_array).is_none_or(|p| p.distance(me) > 3.0) {
             continue;
         }
-        let Some(stack) = item.stack(host) else { continue };
+        let Some(stack) = lying(e) else { continue };
         if can_polish(host, &stack) {
             return Some((e, stack));
         }
@@ -230,7 +232,7 @@ impl mod_api::ItemPart for SandPaper {
                     return None;
                 }
                 let off = mod_api::LivingRef::new(p.entity()).hand_item(&*h, other(e.hand)).filter(|s| can_polish(&*h, s));
-                let found = off.or_else(|| ground_item(&*h, p.entity()).map(|(_, s)| s));
+                let found = off.or_else(|| ground_item(&*h, p.entity(), |e| h.client_item_entity_stack(e)).map(|(_, s)| s));
                 let Some(mut one) = found else { return Some(InteractionResult::Fail) };
                 let _ = one.set_count(1);
                 client_start(&*h, one);
@@ -252,7 +254,7 @@ impl mod_api::ItemPart for SandPaper {
                     let _ = living.set_hand_item(h, off_hand, rest);
                     return None;
                 }
-                let Some((ent, stack)) = ground_item(&*h, p.entity()) else { return Some(InteractionResult::Fail) };
+                let Some((ent, stack)) = ground_item(&*h, p.entity(), |e| h.item_entity(e)?.stack(&*h)) else { return Some(InteractionResult::Fail) };
                 let mut one = stack.clone();
                 let _ = one.set_count(1);
                 let paper = with_polishing(&*h, e.stack, Some(&one));
@@ -287,7 +289,7 @@ impl mod_api::ItemPart for SandPaper {
                 let (new, event) = scraped(&*h, &state)?;
                 let at = (IVec3::from_array(e.pos).as_dvec3() + 0.5).to_array();
                 let pitch = 1.0 + (fx::rand() as f32 * 0.5 - 1.0) / 5.0;
-                let _ = level.play_sound(h, "create:sanding_long", at, SoundSource::Blocks, 1.0, pitch);
+                crate::sounds::play(h, level, "create:sanding_long", at, SoundSource::Blocks, 1.0, pitch);
                 let _ = level.level_event(h, event, e.pos, 0);
                 if let Some(id) = h.block_state_id(&new) {
                     let _ = level.set_block(h, e.pos, id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);
@@ -462,7 +464,7 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
 pub(crate) fn register(r: &mut dyn Registrar) {
     r.register_recipe_type("create:sandpaper_polishing");
     r.register_raw_recipe_serializer("create:sandpaper_polishing", "create:sandpaper_polishing");
-    for id in [SAND_PAPER, RED_SAND_PAPER] {
+    for id in [SAND_PAPER, RED_SAND_PAPER, DIAMOND_GRIT] {
         let key = r.item_key(id);
         r.item_part(key, SandPaper);
     }

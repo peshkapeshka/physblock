@@ -1,0 +1,11 @@
+{
+  "type": "create:splashing",
+  "ingredients": [
+    "#aeronautics:shaftless_envelope"
+  ],
+  "results": [
+    {
+      "id": "aeronautics:white_envelope"
+    }
+  ]
+}

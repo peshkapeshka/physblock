@@ -197,6 +197,8 @@ pub(crate) enum Kind {
     Items,
     Fluid,
     Pulley,
+    /// `RopeWinchBlockEntity`: how much rope is out.
+    Rope,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -219,6 +221,9 @@ fn measure(host: &mut dyn ServerHost, l: LevelRef, dim: &str, p: IVec3, filter: 
         let min = l.height(host).map_or(-64, |v| v.0);
         let y = bearing::pulley_y(host, l, dim, p);
         return Reading { kind: Kind::Pulley, min, count: y, max: p.y };
+    }
+    if b == crate::rope::WINCH {
+        return Reading { kind: Kind::Rope, min: 0, count: crate::rope::length_at(dim, p) as i32, max: crate::rope::max_range() as i32 };
     }
     let mut kind = Kind::Unsupported;
     let (mut count, mut max) = (0u32, 0u32);
@@ -290,6 +295,7 @@ impl Switch {
             1 => Kind::Items,
             2 => Kind::Fluid,
             3 => Kind::Pulley,
+            4 => Kind::Rope,
             _ => Kind::Unsupported,
         };
         Self {
@@ -577,7 +583,7 @@ impl mod_api::ItemPart for DetectorItem {
             let ns = state_at(host, l, p);
             let b = block_of(&ns);
             if obs
-                && (matches!(b, "create:belt" | fluids::PIPE | fluids::PUMP | logistics::DEPOT | ejector::EJECTOR)
+                && (matches!(b, "create:belt" | fluids::PIPE | fluids::PUMP | fluids::ELECTRIC_PUMP | logistics::DEPOT | ejector::EJECTOR)
                     || transport::is_funnel(b))
                 || matches!(b, fluids::TANK | fluids::DRAIN | fluids::SPOUT | processing::BASIN)
                 || l.capability(host, &ITEMS, p.to_array(), None).is_some()

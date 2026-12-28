@@ -197,6 +197,8 @@ CYCLES = {'BeltFunnelBlock.SHAPE': ['retracted', 'extended', 'pushing', 'pulling
 
 
 class Compiler:
+    ns = 'create'
+
     def __init__(s, ir, names, jar, lang):
         s.ir, s.names, s.jar, s.lang = ir, names, jar, lang
 
@@ -204,13 +206,13 @@ class Compiler:
     def scene(s, method, template):
         s.ops = []; s.links = 0; s.text = 0; s.title = None; s.offset = None
         s.scale = 1.; s.y = 0.; s.shadow = True; s.rand = 12345; s.cls = method.split('::')[0]
-        s.nbt = nbt(s.jar.read('assets/create/ponder/' + template + '.nbt'))
+        s.nbt = nbt(s.jar.read(f'assets/{s.ns}/ponder/' + template + '.nbt'))
         s.size = s.nbt['size']
         s.plate = [0, 0, s.size[0]]
         b, u = Rec([], 'scene'), Static('util')
         s.scene_rec = b
         s.invoke(method.split('::')[0], method.split('::')[1], [b, u])
-        return {'id': s.title, 'template': 'create:ponder/' + template + '.nbt', 'plate': s.plate,
+        return {'id': s.title, 'template': f'{s.ns}:ponder/' + template + '.nbt', 'plate': s.plate,
                 **({'scale': s.scale} if s.scale != 1 else {}), **({'y': s.y} if s.y else {}),
                 **({} if s.shadow else {'shadow': False}), 'steps': s.ops}
 
@@ -414,7 +416,7 @@ class Compiler:
         if t in ('ArrayList<>', 'LinkedList<>'): return []
         if t == 'MutableObject<>': return Obj(value=a[0] if a else None)
         if t == 'Vec3': return Vec(map(float, a))
-        if t == 'BlockPos': return Pos(a)
+        if t == 'BlockPos': return Pos(a[0] if len(a) == 1 else a)
         if t == 'Vec3i': return Pos(a)
         if t == 'WiFiParticle.Data': return {'type': 'create:wifi'}
         if t == 'BlockParticleOption': return {'type': 'minecraft:block', 'state': a[1].json()}
@@ -717,14 +719,14 @@ class Compiler:
         op = r[1]
         if m == 'text':
             s.text += 1; op['text'] = f'text_{s.text}'
-            full = f'create.ponder.{s.title}.text_{s.text}'
+            full = f'{s.ns}.ponder.{s.title}.text_{s.text}'
             want = s.lang.get(full)
             if want is None: raise Unknown('no text ' + full)
             if re.sub(r'\W', '', want) != re.sub(r'\W', '', a[0]): raise Unknown(f'{full}: {want!r} is not {a[0]!r}')
             if len(a) > 1: op['args'] = [s.text_arg(x) for x in a[1:]]
         elif m == 'sharedText':
             op['shared'] = a[0]
-            if 'create.ponder.shared.' + a[0] not in s.lang: raise Unknown('shared text ' + a[0])
+            if f'{s.ns}.ponder.shared.' + a[0] not in s.lang: raise Unknown('shared text ' + a[0])
         elif m == 'pointAt':
             if a[0] is not None: op['at'] = s.enc(a[0])
         elif m == 'colored': op['color'] = a[0].path.rpartition('.')[2].lower()
@@ -751,7 +753,7 @@ class Compiler:
     # general
     def x_title(s, id, t):
         s.title = id
-        if f'create.ponder.{id}.header' not in s.lang: raise Unknown('no title ' + id)
+        if f'{s.ns}.ponder.{id}.header' not in s.lang: raise Unknown('no title ' + id)
     def x_configureBasePlate(s, x, z, n): s.plate = [x, z, n]
     def x_scaleSceneView(s, f): s.scale = s.enc(float(f))
     def x_removeShadow(s): s.shadow = False
@@ -1085,7 +1087,7 @@ def write(done, boards, names, tags, check):
                 subjects.setdefault('create:' + item, []).append(keys[template, method])
     files['index.json'] = {'scenes': subjects, 'tags': tags}
     text = {k: json.dumps(v, ensure_ascii=False, separators=(',', ':')) + '\n' for k, v in files.items()}
-    old = {str(p.relative_to(OUT)): p.read_text() for p in OUT.rglob('*.json')} if OUT.exists() else {}
+    old = {str(p.relative_to(OUT)): p.read_text() for p in OUT.rglob('*.json') if 'flying' not in str(p)} if OUT.exists() else {}
     if check:
         bad = sorted(k for k in text.keys() | old.keys() if text.get(k) != old.get(k))
         print('out of date:' if bad else 'up to date', *bad); sys.exit(bool(bad))

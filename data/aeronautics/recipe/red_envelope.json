@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "aeronautics:envelope",
+  "key": {
+    "S": "minecraft:stick",
+    "W": "minecraft:red_wool"
+  },
+  "pattern": [
+    "WS",
+    "SW"
+  ],
+  "result": {
+    "count": 4,
+    "id": "aeronautics:red_envelope"
+  }
+}

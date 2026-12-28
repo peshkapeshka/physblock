@@ -311,7 +311,7 @@ fn loads(host: &dyn ServerHost, world: &LevelWorld) -> Vec<(DVec3, visual::Load)
 #[allow(clippy::too_many_arguments)]
 fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, pos: IVec3, state: &str, cart: EntityRef, uuid: u128) -> Result<(), String> {
     if plot::in_area(pos.x, pos.z) {
-        return Err("Сборщик на теле не работает".into());
+        return Err("A cart assembler does not work on a moving structure".into());
     }
     let glue = create::glue_boxes(&*host, dim);
     let running: HashSet<IVec3> = st.world(dim).subs.values().filter_map(|s| s.bearing.map(|b| b.0)).collect();
@@ -343,26 +343,26 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
           let diff=*p-pos;
           let extent=diff.abs().max_element();
           if diff.y!=0 || (diff.x!=0 && diff.z!=0) || !(2..=coupling::MAX_LENGTH as i32).contains(&extent) {
-              return Err("Вторая опора должна быть на одной оси".into());
+              return Err("The second assembler has to be on the same axis".into());
           }
           let v=p.as_dvec3();
           let candidates:Vec<_>=level.entities_in(host,arr(v),arr(v+1.)).unwrap_or_default()
              .into_iter().filter(|&e|e!=cart && can_carry(host,e)
                && e.passengers(host).is_some_and(|p|p.is_empty())).collect();
-          let [other]=candidates.as_slice() else {return Err("Под второй опорой нужна одна свободная вагонетка".into());};
-          let id=other.uuid(host).ok_or("Вторая вагонетка не загружена")?;
+          let [other]=candidates.as_slice() else {return Err("The second assembler needs exactly one free minecart".into());};
+          let id=other.uuid(host).ok_or("The second minecart is not loaded")?;
           if st.world(dim).subs.values().any(|s|s.cart.as_ref().is_some_and(|l|l.supports(id))) {
-             return Err("У второй вагонетки уже есть постройка".into());
+             return Err("The second minecart already carries a structure".into());
           }
           let mut point=v+DVec3::new(0.5,cart_y-pos.y as f64,0.5);
           point.y=cart_y;
           if !coupling::couple_intrinsic(host,dim,uuid,id,extent as u32) {
-             return Err("Две опоры не удалось сцепить".into());
+             return Err("The two minecarts could not be coupled".into());
           }
           secondary=Some((id,point,assembler_axis(&transport::state_at(host,level,*p))));
           cells.retain(|q|q!=p);
        }
-       _=>return Err("На постройке может быть не более двух опор".into()),
+       _=>return Err("A structure can have at most two cart assemblers".into()),
     }
     let glue_rest: Vec<GlueBox> = glue.iter().filter(|b| !used.contains(b)).copied().collect();
     let parts = crate::stabil::find(&*host, level, &glue_rest, &is_running, &cells, &mut seen, &steady);
@@ -404,26 +404,26 @@ fn attach(
     mode: u8,
     front: IVec3,
 ) -> Result<u64, String> {
-    let Some(level) = level_of(&*host, dim) else { return Err("Мир недоступен".into()) };
+    let Some(level) = level_of(&*host, dim) else { return Err("The world is not available".into()) };
     // assemble_as пропускает нечитаемые клетки. Вся постройка должна уехать целиком.
     for &p in cells {
         let Some(state) = level.block_state(host, arr_i(p)).filter(|s| movable(host, *s)) else {
-            return Err("Постройку не сдвинуть".into());
+            return Err("The structure cannot be moved".into());
         };
         if host.block_state_string(state).is_none_or(|s| kinetics::block_of(&s) == ASSEMBLER) {
-            return Err("Постройку не сдвинуть".into());
+            return Err("The structure cannot be moved".into());
         }
     }
     let v = cart.velocity(&*host).map_or(DVec3::ZERO, v3) * 20.0;
     let (made, _) = st.assemble_as(host, dim, cells, move |_| v, |_| DVec3::ZERO, true, true, None);
-    let child = st.last_made.first().copied().filter(|_| made > 0).ok_or("Постройку не сдвинуть")?;
+    let child = st.last_made.first().copied().filter(|_| made > 0).ok_or("The structure cannot be moved")?;
     for c in cells {
         if plot::in_area(c.x, c.z) {
             plot::push_change(*c);
         }
     }
     let world = st.world(dim);
-    let pose = world.scene.pose(child).ok_or("Тело пропало")?;
+    let pose = world.scene.pose(child).ok_or("The structure is gone")?;
     let min = pose.origin.round().as_ivec3();
     let anchor = pose.to_local(at);
     world.scene.set_carried(child, true);
@@ -467,8 +467,7 @@ fn disassemble(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, id:
         return false;
     }
     let parts = crate::stabil::plan(world, id);
-    // Принудительная укладка может потерять занятые клетки и их инвентари.
-    if !settle_body(host, dim, world, id, Settle::Strict) {
+    if !settle_body(host, dim, world, id, Settle::Create) {
         world.scene.set_pose(id, pose.origin, pose.rotation);
         return false;
     }
@@ -953,7 +952,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // `CartAssemblerBlockEntity`: помнит ошибку сборки. Часть блока цепляется вместе с ней.
     let ty = r.block_entity_type(ASSEMBLER).blocks(&[ASSEMBLER]).build();
     if let Err(e) = r.block_entity_part(&ty, Assembler) {
-        eprintln!("physblock: сборщик вагонеток не подключён: {e:?}");
+        eprintln!("physblock: cart assembler not registered: {e:?}");
     }
     let item = r.item_key(ASSEMBLER);
     r.item_part(item, AssemblerItem);
@@ -1238,7 +1237,7 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
         _ => None,
     });
     let Some(Tag::Compound(data)) = custom.as_ref().and_then(|c| get(c, DATA_KEY)).cloned() else {
-        return Err("В предмете нет постройки".into());
+        return Err("The item holds no structure".into());
     };
     let int = |k: &str| match get(&data, k) {
         Some(Tag::Int(v)) => *v,
@@ -1249,11 +1248,11 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
             let f = |t: &Tag| if let Tag::Double(b) = t { f64::from_bits(*b) } else { f64::NAN };
             let anchor = DVec3::new(f(&l[0]), f(&l[1]), f(&l[2]));
             if !anchor.is_finite() || anchor.abs().max_element() > MAX_ASSEMBLE as f64 {
-                return Err("Повреждённый предмет".into());
+                return Err("The item is damaged".into());
             }
             anchor
         }
-        _ => return Err("Повреждённый предмет".into()),
+        _ => return Err("The item is damaged".into()),
     };
     // Перёд постройки в её осях: из предмета, у старых предметов — плюс оси рельса сборки.
     let front = match get(&data, "front") {
@@ -1270,16 +1269,16 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
     let mut plan: Vec<(IVec3, BlockState, Option<mod_api::Compound>)> = Vec::new();
     let mut taken = HashSet::new();
     if let Some(Tag::List(list)) = get(&data, "blocks") {
-        if list.len() > MAX_ASSEMBLE { return Err("Слишком большая постройка".into()) }
+        if list.len() > MAX_ASSEMBLE { return Err("The structure is too large".into()) }
         for t in list {
-            let Tag::Compound(c) = t else { return Err("Повреждённый предмет".into()) };
-            let (Some(Tag::IntArray(p)), Some(Tag::String(s))) = (get(c, "p"), get(c, "s")) else { return Err("Повреждённый предмет".into()) };
+            let Tag::Compound(c) = t else { return Err("The item is damaged".into()) };
+            let (Some(Tag::IntArray(p)), Some(Tag::String(s))) = (get(c, "p"), get(c, "s")) else { return Err("The item is damaged".into()) };
             if p.len() != 3 || p.iter().any(|v| v.unsigned_abs() > MAX_ASSEMBLE as u32) {
-                return Err("Повреждённый предмет".into());
+                return Err("The item is damaged".into());
             }
             let s = rotate_state_string(&s.to_string_lossy(), turns);
             let Some(state) = host.block_state_id(&s).filter(|state| movable(&*host, *state)) else {
-                return Err("Блок из постройки недоступен".into());
+                return Err("A block of the structure is not available".into());
             };
             let d = match get(c, "d") {
                 Some(Tag::Compound(d)) => Some(d.clone()),
@@ -1287,27 +1286,27 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
             };
             let cell = cell_of(IVec3::new(p[0], p[1], p[2]));
             if !taken.insert(cell) {
-                return Err("В постройке повторяется клетка".into());
+                return Err("The structure has two blocks in one place".into());
             }
             plan.push((cell, state, d));
         }
     }
     if plan.is_empty() {
-        return Err("В предмете нет постройки".into());
+        return Err("The item holds no structure".into());
     }
     // Состояние мода может быть занято внутри тика. Проверяем до первого изменения мира.
-    let Ok(mut st) = STATE.try_lock() else { return Err("Не вышло, попробуй ещё раз".into()) };
+    let Ok(mut st) = STATE.try_lock() else { return Err("That did not work, try again".into()) };
     if st.total_bodies() >= MAX_BODIES {
-        return Err("Достигнут предел числа физических тел".into());
+        return Err("There are too many moving structures".into());
     }
 
     plan.sort_by_key(|(c, s, _)| (contraption::brittle_state(&*host, *s), c.y));
     let mut previous = Vec::with_capacity(plan.len());
     for (cell, _, _) in &plan {
-        let Some(state) = level.block_state(&*host, arr_i(*cell)) else { return Err("Постройке не хватает места".into()) };
+        let Some(state) = level.block_state(&*host, arr_i(*cell)) else { return Err("There is not enough room for the structure".into()) };
         if host.block_states().has_block_entity(state) == Some(true)
             || (!is_air(&block_id(&*host, state)) && !host.block_states().replaceable(state).unwrap_or(false)) {
-            return Err("Постройке не хватает места".into());
+            return Err("There is not enough room for the structure".into());
         }
         previous.push((*cell, state));
     }
@@ -1316,7 +1315,7 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
         for t in list {
             let Tag::IntArray(g) = t else { continue };
             if !matches!(g.len(), 6 | 7) || g.iter().any(|v| v.unsigned_abs() > MAX_ASSEMBLE as u32) {
-                return Err("Повреждённый предмет".into());
+                return Err("The item is damaged".into());
             }
             let a = cell_of(IVec3::new(g[0], g[1], g[2]));
             let b = cell_of(IVec3::new(g[3], g[4], g[5]));
@@ -1324,15 +1323,15 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
         }
     }
     let native_cart=cargo::plan(&data,kind)?;
-    let Some(eid) = host.summon(dim,kind,arr(at),native_cart.clone()) else {return Err("Вагонетка не появилась".into());};
-    let Some(cart) = host.entity(eid) else {return Err("Вагонетка не появилась".into());};
+    let Some(eid) = host.summon(dim,kind,arr(at),native_cart.clone()) else {return Err("The minecart could not be placed".into());};
+    let Some(cart) = host.entity(eid) else {return Err("The minecart could not be placed".into());};
     if !cargo::check(host,cart,kind,&native_cart) {
         let _=cart.discard(host);
-        return Err("Груз вагонетки не принят игрой; предмет оставлен в руке".into());
+        return Err("The game did not accept the minecart's cargo; the item stays in your hand".into());
     }
     let Some(uuid) = cart.uuid(host) else {
         let _ = cart.discard(host);
-        return Err("Вагонетка не появилась".into());
+        return Err("The minecart could not be placed".into());
     };
     let cells: Vec<IVec3> = plan.iter().map(|p| p.0).collect();
     let mode = int("mode").clamp(0, 2) as u8;
@@ -1340,21 +1339,21 @@ fn place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, axis
     let result = (|| {
         for (cell, state, _) in &plan {
             if level.set_block(host, arr_i(*cell), *state, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE) != Ok(true) {
-                return Err("Не удалось поставить блок постройки".into());
+                return Err("A block of the structure could not be placed".into());
             }
             written += 1;
         }
         for (cell, _, data) in &plan {
             if let Some(data) = data {
-                let Some(be) = host.block_entity(level, arr_i(*cell)) else { return Err("Не удалось восстановить блок-сущность постройки".into()) };
+                let Some(be) = host.block_entity(level, arr_i(*cell)) else { return Err("A block's contents could not be restored".into()) };
                 match be.merge_data(host, data.clone()) {
                     Ok(true) => {}
                     Ok(false) if be.data(host).is_some_and(|actual| same_block_data(&actual, data)) => {}
-                    _ => return Err("Не удалось восстановить данные постройки".into()),
+                    _ => return Err("The structure's contents could not be restored".into()),
                 }
             }
         }
-        consume_one(host, player, hand).map_err(|_| "Не удалось взять вагонетку из руки".to_owned())?;
+        consume_one(host, player, hand).map_err(|_| "The minecart could not be taken from your hand".to_owned())?;
         let result = attach(host, &mut st, dim, &cells, &used, cart, uuid, base, axis, mode, facing);
         if result.is_err() && !creative(host, Some(player)) {
             let _ = mod_api::LivingRef::new(player.entity()).set_hand_item(host, hand, Some(stack.clone()));

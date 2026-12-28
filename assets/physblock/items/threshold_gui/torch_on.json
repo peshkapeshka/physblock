@@ -1,0 +1,7 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "physblock:item/threshold_gui/torch_on"
+  },
+  "oversized_in_gui": true
+}

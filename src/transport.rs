@@ -140,7 +140,7 @@ pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3,
 
 /// Блоки, чьё содержимое Create везёт с постройкой (`MountedItemStorageType`): сундуки,
 /// бочки, ящики шалкера, хранилища.
-fn mountable(block: &str) -> bool {
+pub(crate) fn mountable(block: &str) -> bool {
     matches!(block, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "create:item_vault" | "create:depot" | "create:creative_crate")
         || block.ends_with("shulker_box")
         || block.starts_with("create:") && block.ends_with("_toolbox")
@@ -251,6 +251,8 @@ pub(crate) fn store_with_carts(
     host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], carts: &[u128],
     at: DVec3, stacks: Vec<ItemStack>,
 ) {
+    // Шнеки за инструментом забирают добычу первыми.
+    let stacks = crate::auger::deposit(host, level, stacks);
     // `moveItemsToStorage`.
     let (cells, carts) = if cfg::MOVE_ITEMS_TO_STORAGE.get() { (cells, carts) } else { (&[][..], &[][..]) };
     for stack in stacks {
@@ -276,7 +278,7 @@ pub(crate) fn break_into(
     host: &mut dyn ServerHost, level: LevelRef, cells: &[IVec3], carts: &[u128],
     p: IVec3, tool: Option<&ItemStack>,
 ) {
-    if cells.is_empty() && carts.is_empty() {
+    if cells.is_empty() && carts.is_empty() && !crate::auger::collecting() {
         let _ = level.destroy_block(host, p.to_array(), true, tool, false);
         return;
     }
@@ -1291,6 +1293,9 @@ impl ResourceHandler<ItemResource> for PsiStorage {
         self.locate(host, index).map_or(0, |(cap, i)| cap.capacity(host, i, resource))
     }
     fn insert(&self, host: &mut dyn ServerHost, tx: &Transaction, index: usize, resource: &ItemResource, amount: u32) -> u32 {
+        if crate::borehead::owns(&self.dim, self.body) {
+            return 0;
+        }
         let Some((cap, i)) = self.locate(host, index) else { return 0 };
         let n = cap.insert(host, tx, i, resource, amount);
         if n > 0 {
@@ -1636,7 +1641,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     }
     for (p, on) in sounds {
         let at = p.as_dvec3() + 0.5;
-        let _ = level.play_sound(host, if on { "minecraft:block.piston.extend" } else { "minecraft:block.piston.contract" }, arr(at), mod_api::SoundSource::Blocks, 0.3, 1.5);
+        crate::sounds::play(host, level, if on { "minecraft:block.piston.extend" } else { "minecraft:block.piston.contract" }, arr(at), mod_api::SoundSource::Blocks, 0.3, 1.5);
     }
 }
 
@@ -1646,7 +1651,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Шлюзы.
     let ty = r.block_entity_type("create:funnel").blocks(&[ANDESITE_FUNNEL, BRASS_FUNNEL, ANDESITE_BELT_FUNNEL, BRASS_BELT_FUNNEL]).build();
     if let Err(e) = r.block_entity_part(&ty, Funnel) {
-        eprintln!("physblock: шлюзы не подключены: {e:?}");
+        eprintln!("physblock: funnels not registered: {e:?}");
     }
     for b in [ANDESITE_FUNNEL, BRASS_FUNNEL] {
         let item = r.item_key(b);
@@ -1672,7 +1677,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Переносной интерфейс хранилища.
     let ty = r.block_entity_type("create:portable_storage_interface").blocks(&[PSI]).build();
     if let Err(e) = r.block_entity_part(&ty, Psi) {
-        eprintln!("physblock: интерфейс хранилища не подключён: {e:?}");
+        eprintln!("physblock: portable storage interface not registered: {e:?}");
     }
     let psi = r.block_key(PSI);
     r.block_capability(&ITEMS, &psi, |host, side, _state, _be| psi_storage(host, side.level, IVec3::from_array(side.pos)));
@@ -2075,8 +2080,7 @@ fn flap_value(host: &dyn ClientHost, pos: IVec3, counter: Option<(i32, bool)>, n
         *entry = (n, now, if inward { -1.0 } else { 1.0 });
         // `AllSoundEvents.FUNNEL_FLAP.playAt(level, pos, 1, 1, true)`.
         let at = pos.as_dvec3() + 0.5;
-        let s = mod_api::SoundPlay::at("create:funnel_flap", mod_api::SoundSource::Blocks, at.to_array()).with_volume(1.0).with_pitch(1.0);
-        let _ = host.play_local_sound(&s, 0);
+        crate::sounds::play_local(host, "create:funnel_flap", at.to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
     }
     let t = (now - entry.1).max(0.0);
     let v = entry.2 * 0.95f32.powf(t as f32);

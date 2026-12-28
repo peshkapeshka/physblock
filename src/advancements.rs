@@ -146,7 +146,8 @@ pub(crate) fn set_owner(tag: &mut mod_api::Compound, player: PlayerRef) {
     tag.insert(OWNER.into(), crate::stocklink::uuid_tag(player.uuid()));
 }
 
-const OWNED_PLACEMENTS: [&str; 35] = [
+const OWNED_PLACEMENTS: [&str; 37] = [
+    crate::fluids::ELECTRIC_PUMP,
     "create:factory_gauge",
     crate::railway::station::ID,
     crate::fluids::SMART,
@@ -163,6 +164,7 @@ const OWNED_PLACEMENTS: [&str; 35] = [
     crate::fluids::HOSE,
     crate::transport::PSI,
     crate::pfi::PFI,
+    crate::pfi::PEI,
     crate::transport::CHUTE,
     crate::transport::SMART_CHUTE,
     crate::mech::ENCASED_FAN,

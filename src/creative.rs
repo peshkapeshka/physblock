@@ -135,7 +135,7 @@ impl BlockPart for Crate {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(CRATE).blocks(&[CRATE]).build();
     if let Err(e) = r.block_entity_part(&ty, Crate) {
-        eprintln!("physblock: творческий ящик не подключён: {e:?}");
+        eprintln!("physblock: creative crate not registered: {e:?}");
     }
     let key = r.block_key(CRATE);
     r.block_capability_before_game(&ITEMS, &key, |host, _side, _state, be| {

@@ -1,0 +1,31 @@
+{
+  "template": "minecraft:gold_block",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "map_color": 21,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "axis_along_first": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west",
+        "up",
+        "down"
+      ]
+    }
+  },
+  "default_state": {
+    "axis_along_first": "false",
+    "facing": "north"
+  }
+}

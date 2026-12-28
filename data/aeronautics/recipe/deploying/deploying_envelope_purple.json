@@ -1,0 +1,13 @@
+{
+  "type": "create:deploying",
+  "ingredients": [
+    "minecraft:purple_wool",
+    "minecraft:stick"
+  ],
+  "results": [
+    {
+      "count": 3,
+      "id": "aeronautics:purple_envelope"
+    }
+  ]
+}

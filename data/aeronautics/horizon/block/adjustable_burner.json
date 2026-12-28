@@ -1,0 +1,79 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block",
+    "map_color": 11
+  },
+  "state_properties": {
+    "powered": {
+      "type": "boolean"
+    },
+    "variant": {
+      "type": "enum",
+      "values": [
+        "fire",
+        "soulful"
+      ]
+    }
+  },
+  "default_state": {
+    "powered": "false",
+    "variant": "fire"
+  },
+  "state_light": {
+    "properties": [
+      "powered"
+    ],
+    "values": {
+      "true": 15,
+      "false": 0
+    }
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.5,
+        1.0
+      ],
+      [
+        0.1875,
+        0.5,
+        0.1875,
+        0.8125,
+        1.0,
+        0.8125
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.5,
+        1.0
+      ],
+      [
+        0.1875,
+        0.5,
+        0.1875,
+        0.8125,
+        0.999375,
+        0.8125
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

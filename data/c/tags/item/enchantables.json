@@ -2,6 +2,7 @@
   "replace": false,
   "values": [
     "create:potato_cannon",
-    "#create:pressurized_air_sources"
+    "#create:pressurized_air_sources",
+    "simulated:plunger_launcher"
   ]
 }

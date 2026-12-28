@@ -439,6 +439,7 @@ pub(crate) fn prepare(
 
 static LIMITS: PerLevel<(Op, f64)> = LazyLock::new(Default::default);
 pub(crate) fn clear() {
+    crate::torsion::clear();
     LIMITS.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SIGNALS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
@@ -513,6 +514,14 @@ pub(crate) fn propagate(dim: &str, nets: &[Net], all: &HashMap<IVec3, Sequence>)
             }
         }
     }
+    // Торсионная пружина отмеряет угол так же, но своей отдельной сети.
+    for (p, left) in crate::torsion::limits(dim, nets) {
+        limits.entry(p).or_insert((Angle, left));
+    }
+    // Так же и штурвал: вал поворачивается ровно на угол колеса.
+    for (p, left) in crate::steering::limits(dim, nets) {
+        limits.entry(p).or_insert((Angle, left));
+    }
     let mut map = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
     if limits.is_empty() {
         map.remove(dim);
@@ -532,6 +541,11 @@ fn limit(dim: &str, p: IVec3, rpm: f64, op: Op, per_tick: f64) -> f64 {
 }
 pub(crate) fn limit_distance(dim: &str, p: IVec3, rpm: f64) -> f64 {
     limit(dim, p, rpm, Distance, 1. / 512.)
+}
+/// Сколько градусов осталось блоку `p` до конца поворота на угол; None — его никто не отмеряет.
+pub(crate) fn angle_left(dim: &str, p: IVec3) -> Option<f64> {
+    let map = LIMITS.lock().unwrap_or_else(|e| e.into_inner());
+    map.get(dim)?.get(&p).filter(|(op, _)| *op == Angle).map(|(_, left)| *left)
 }
 pub(crate) fn limit_angle(dim: &str, p: IVec3, rpm: f64) -> f64 {
     limit(dim, p, rpm, Angle, 0.3)

@@ -82,7 +82,8 @@ pub enum Kind {
     WheelMount { facing: u8 },
     /// Шестерня в корпусе (`EncasedCogwheelBlock`): малая или большая, андезитовая или
     /// латунная; валы наружу — по оси вверх (`top`, к плюсу) и вниз (`bottom`, к минусу).
-    EncasedCog { large: bool, brass: bool, top: bool, bottom: bool },
+    /// Чей корпус — см. [`casing`].
+    EncasedCog { large: bool, casing: u8, top: bool, bottom: bool },
     /// Регулятор скорости вращения: вал по горизонтальной оси, большая шестерня над ним
     /// крутится со скоростью `rpm` (`SpeedControllerBlockEntity`).
     SpeedController,
@@ -148,7 +149,7 @@ pub enum Kind {
 /// Вал в корпусе и его разновидности (`SplitShaftBlockEntity`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Split {
-    Encased { brass: bool },
+    Encased { casing: u8 },
     Gearshift,
     Sequenced,
     Clutch,
@@ -167,9 +168,9 @@ pub fn gauge_axis(facing_axis: usize, along: bool) -> usize {
 
 /// Множитель половины раздельного вала в сторону `d`, если ведущая сторона — `src`
 /// (`GearshiftBlockEntity`, `ClutchBlockEntity.getRotationSpeedModifier`).
-pub fn split_factor(n: &Node, src: Option<IVec3>, d: IVec3) -> f64 {
+pub fn split_factor(n: &Node, src: Option<IVec3>, d: IVec3, speed: f64) -> f64 {
     if let Kind::Addon(a) = n.kind {
-        return if src.is_none_or(|s| s == d) || port_factor(n, d) == 0.0 { 1.0 } else { a.far() };
+        return if src.is_none_or(|s| s == d) || port_factor(n, d) == 0.0 { 1.0 } else { a.far_at(speed) };
     }
     let Kind::Split(k) = n.kind else { return 1.0 };
     let Some(src) = src else { return 1.0 };
@@ -453,6 +454,33 @@ pub fn rpm_name(v: i32) -> String {
     if v < 0 { format!("n{}", -v) } else { format!("p{v}") }
 }
 
+/// Корпуса валов и шестерён: андезитовый, латунный, дальше — цветные Loconautics.
+const CREATE_CASINGS: [&str; 2] = ["create:andesite", "create:brass"];
+
+/// Чей корпус у блока `<корпус>_encased_<что>` и что в нём.
+pub(crate) fn casing(block: &str) -> Option<(u8, &str)> {
+    let (name, what) = block.split_once("_encased_")?;
+    let n = CREATE_CASINGS.iter().position(|c| *c == name).or_else(|| crate::addons::loconautics::bolted(name).map(|i| i + CREATE_CASINGS.len()))?;
+    Some((n as u8, what))
+}
+
+/// Начало имени корпуса и его блоков.
+pub(crate) fn casing_name(casing: u8) -> String {
+    let n = usize::from(casing);
+    CREATE_CASINGS.get(n).map_or_else(|| crate::addons::loconautics::bolted_name(n - CREATE_CASINGS.len()), |c| (*c).to_owned())
+}
+
+/// Каким корпусом станет предмет в руке.
+pub(crate) fn casing_of_item(item: &str) -> Option<u8> {
+    let name = item.strip_suffix("_casing")?;
+    casing(&format!("{name}_encased_shaft")).map(|(n, _)| n)
+}
+
+/// Звук постановки корпуса (`EncasableBlock.playEncaseSound`).
+pub(crate) fn casing_sound(casing: u8) -> &'static str {
+    if usize::from(casing) < CREATE_CASINGS.len() { "minecraft:block.wood.place" } else { "minecraft:block.netherite_block.place" }
+}
+
 fn axis_index(s: &str) -> Option<usize> {
     match s {
         "x" => Some(0),
@@ -524,8 +552,7 @@ pub fn parse(state: &str) -> Option<Node> {
         "create:deployer" => Kind::Deployer { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
         "create:mechanical_saw" => Kind::Saw { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
         "create:gantry_carriage" => Kind::Gantry { facing: FACINGS.iter().position(|f| Some(*f) == prop(state, "facing"))? as u8 },
-        "create:andesite_encased_shaft" => Kind::Split(Split::Encased { brass: false }),
-        "create:brass_encased_shaft" => Kind::Split(Split::Encased { brass: true }),
+        b if casing(b).is_some_and(|(_, what)| what == "shaft") => Kind::Split(Split::Encased { casing: casing(b)?.0 }),
         "create:sequenced_gearshift" => Kind::Split(Split::Sequenced),
         "create:gearshift" => Kind::Split(Split::Gearshift),
         "create:clutch" => Kind::Split(Split::Clutch),
@@ -536,9 +563,9 @@ pub fn parse(state: &str) -> Option<Node> {
             along: prop(state, "axis_along_first") == Some("true"),
             stress: block_of(state) == "create:stressometer",
         },
-        "create:andesite_encased_cogwheel" | "create:brass_encased_cogwheel" | "create:andesite_encased_large_cogwheel" | "create:brass_encased_large_cogwheel" => Kind::EncasedCog {
+        b if casing(b).is_some_and(|(_, what)| matches!(what, "cogwheel" | "large_cogwheel")) => Kind::EncasedCog {
             large: block_of(state).ends_with("large_cogwheel"),
-            brass: block_of(state).starts_with("create:brass"),
+            casing: casing(b)?.0,
             top: prop(state, "top_shaft") == Some("true"),
             bottom: prop(state, "bottom_shaft") == Some("true"),
         },
@@ -796,9 +823,10 @@ pub fn impact(k: Kind) -> f64 {
         };
     }
     match k {
-        // `OffroadStress`: wheel_mount 16.
-        Kind::WheelMount { .. } => 16.0,
-        Kind::Winch { .. } | Kind::Propeller { .. } => 4.0,
+        Kind::WheelMount { .. } => of!("wheel_mount"),
+        Kind::Winch { .. } => of!("rope_winch"),
+        Kind::Propeller { andesite: true, .. } => of!("andesite_propeller"),
+        Kind::Propeller { .. } => of!("wooden_propeller"),
         Kind::Shaft => of!("shaft"),
         Kind::Cog => of!("cogwheel"),
         Kind::LargeCog => of!("large_cogwheel"),
@@ -1037,8 +1065,8 @@ impl Propagator<'_> {
                 Some(t) => (t, true),
                 None => {
                     let r = link(p, a, q, b)?;
-                    let fa = split_factor(a, self.source_dir(p), d);
-                    let fb = split_factor(b, Some(self.source_dir(q).unwrap_or(-d)), -d);
+                    let fa = split_factor(a, self.source_dir(p), d, s);
+                    let fb = split_factor(b, Some(self.source_dir(q).unwrap_or(-d)), -d, self.speed.get(&q).copied().unwrap_or(0.0));
                     // Обход от выхода к входу делит скорость на множитель.
                     return (fa != 0.0 && fb != 0.0).then(|| (s * r * fa / fb, s * r * fa));
                 }
@@ -1213,19 +1241,22 @@ pub fn phase(kind: Kind, axis: usize, cell: IVec3) -> f32 {
 }
 
 /// Скорость воздуха за винтом, м/с на 1 об/мин.
-pub(crate) const PROPELLER_AIRFLOW: f64 = 0.1;
+pub(crate) fn propeller_airflow(andesite: bool) -> f64 {
+    if andesite { cfg::AERO_ANDESITE_PROPELLER_AIRFLOW.wide() } else { cfg::AERO_WOODEN_PROPELLER_AIRFLOW.wide() }
+}
 
 /// Тяга пропеллера вдоль `facing` (кпг·м/с², у физики масса ещё ×`SABLE_MASS`) при скорости
 /// `speed` вокруг положительной оси и скорости тела `airspeed` (м/с) вдоль `facing`.
 /// Числа Aeronautics: 1 на 1 об/мин, поток воздуха 0.1 м/с на 1 об/мин. Воздух винт гонит вдоль
 /// `facing` при положительной скорости, а сам толкает тело в обратную сторону.
 pub fn thrust(n: &Node, speed: f64, airspeed: f64) -> f64 {
-    let Kind::Propeller { .. } = n.kind else { return 0.0 };
+    let Kind::Propeller { andesite } = n.kind else { return 0.0 };
+    let strength = if andesite { cfg::AERO_ANDESITE_PROPELLER_THRUST.wide() } else { cfg::AERO_WOODEN_PROPELLER_THRUST.wide() };
     let s = speed * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 };
-    let flow = PROPELLER_AIRFLOW * s;
+    let flow = propeller_airflow(andesite) * s;
     // Воздух, уже бегущий через винт, толкает слабее: на скорости потока тяга пропадает.
     let fall = if flow.abs() > 0.001 { ((flow + airspeed) / flow).clamp(0.0, 1.0) } else { 1.0 };
-    -s * fall
+    -s * strength * fall
 }
 
 // ───────────────────────── сервер ─────────────────────────
@@ -1241,7 +1272,7 @@ static N_CLIENT: AtomicUsize = AtomicUsize::new(0);
 /// Счётчики для `/physblock info`: отозвавшиеся блоки, взятые в расчёт, известные клиенту.
 pub fn debug_line() -> String {
     format!(
-        "тиков блок-сущностей {}, в последнем расчёте {}, у клиента крутится {}",
+        "block entity ticks {}, in the last calculation {}, turning on the client {}",
         N_RECORDED.load(Ordering::Relaxed),
         N_TAKEN.load(Ordering::Relaxed),
         N_CLIENT.load(Ordering::Relaxed)
@@ -1403,6 +1434,8 @@ pub fn on_msg(msg: KineticMsg) {
         k.carts = msg.carts.iter().map(|id| *id as u64).collect();
         k.turning = msg.bearings.iter().map(|b| (b.child as u64, IVec3::new(b.fx, b.fy, b.fz))).filter(|b| b.1 != IVec3::ZERO).collect();
         k.bearings = msg.bearings.iter().map(|b| ((b.body as u64, IVec3::new(b.x, b.y, b.z)), (b.child as u64, IVec3::new(b.ax, b.ay, b.az)))).collect();
+        let over = |n: Option<&(f32, f32)>| !cfg::DISABLE_STRESS.get() && n.is_some_and(|n| n.0 > n.1);
+        let (nets, net_of) = (std::mem::take(&mut k.nets), std::mem::take(&mut k.net_of));
         k.nets = msg.nets.iter().map(|n| (n.stress, n.capacity)).collect();
         k.net_of = msg
             .nets
@@ -1410,6 +1443,13 @@ pub fn on_msg(msg: KineticMsg) {
             .enumerate()
             .flat_map(|(i, n)| n.cells.iter().map(move |c| ((c.body as u64, IVec3::new(c.x, c.y, c.z)), (i, c.speed))))
             .collect();
+        // `KineticBlockEntity.read`: the network of a block became overstressed or recovered.
+        crate::kinetic_fx::stressed(k.net_of.iter().filter(|(_, v)| v.1 != 0.0).filter_map(|(c, v)| {
+            let now = over(k.nets.get(v.0));
+            let before = net_of.get(c).is_some_and(|o| over(nets.get(o.0)));
+            let base = if c.0 == 0 { IVec3::ZERO } else { *k.plots.get(&c.0)? };
+            (now != before).then_some((c.1 + base, now))
+        }));
         N_CLIENT.store(k.world.len() + k.bodies.len(), Ordering::Relaxed);
     });
 }
@@ -1435,6 +1475,17 @@ pub fn client_clear() {
 /// Начало участка тела на клиенте (None — у второй половины вагона в портале его нет).
 pub fn client_plot(body: u64) -> Option<IVec3> {
     with(|k| k.plots.get(&body).copied())
+}
+
+/// Клетка участка того кинетического блока постройки, что виден в точке мира `at`.
+pub(crate) fn client_nearest(at: rapier3d_f64::glamx::DVec3) -> Option<IVec3> {
+    let plots: Vec<(u64, IVec3)> = with(|k| k.plots.iter().map(|(id, b)| (*id, *b)).collect());
+    let near = |(id, base): (u64, IVec3)| {
+        let local = crate::client::body_pose(id)?.to_local(at);
+        let cell = local.floor().as_ivec3();
+        with(|k| k.net_of.contains_key(&(id, cell))).then(|| ((local - cell.as_dvec3() - 0.5).length_squared(), base + cell))
+    };
+    plots.into_iter().filter_map(near).min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1)
 }
 
 /// Ключ блока для клиентских таблиц: настоящий блок тела стоит на участке, а таблицы
@@ -1474,6 +1525,14 @@ pub(crate) fn client_state(host: &dyn mod_api::ClientHost, body: u64, cell: IVec
 /// Клиент: тело, которое вращает подшипник.
 pub(crate) fn bearing_child(body: u64, cell: IVec3) -> Option<u64> {
     with(|k| k.bearings.get(&(body, cell)).map(|b| b.0))
+}
+
+/// Клиент: подшипник, который вращает тело `body`: его ключ, клетка тела перед ним и куда он смотрит.
+pub(crate) fn bearing_of(body: u64) -> Option<((u64, IVec3), IVec3, IVec3)> {
+    with(|k| {
+        let f = *k.turning.get(&body)?;
+        k.bearings.iter().find(|(_, b)| b.0 == body).map(|(key, b)| (*key, b.1, f))
+    })
 }
 
 /// Клиент: стоит ли блок `pos` на постройке механизма Create.
@@ -1578,7 +1637,7 @@ pub(crate) fn body_burners() -> Vec<(u64, IVec3)> {
 pub(crate) fn body_burner_extra(body: u64, cell: IVec3) -> Option<String> {
     with(|k| {
         let key = (body, cell);
-        (block_of(k.blocks.get(&key)?) == crate::burner::BURNER)
+        crate::burner::is_burner(block_of(k.blocks.get(&key)?))
             .then(|| k.extras.get(&key).cloned())
             .flatten()
     })
@@ -1863,14 +1922,14 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
         }
         return Some(DisplaySpin { hide_base: false, whole: None, parts: vec![head] });
     }
-    if matches!(name,crate::transport::PSI|crate::pfi::PFI) {
+    if matches!(name,crate::transport::PSI|crate::pfi::PFI|crate::pfi::PEI) {
         // Интерфейс хранилища на теле: средняя часть и голова (втянуты).
         let (a, d) = facing_axis(&get("facing")?)?;
         let t = facing_turns_up(a, d);
         // Выдвигается навстречу неподвижному интерфейсу, пока они состыкованы.
-        let liquid=name==crate::pfi::PFI;
+        let liquid=name!=crate::transport::PSI;
         let ext=if liquid {crate::pfi::body_extension(p,clock(partial))} else {crate::transport::body_psi_extension(p)};
-        let (middle,lit,head)=if liquid {(crate::pfi::MIDDLE,crate::pfi::MIDDLE_POWERED,crate::pfi::TOP)}
+        let (middle,lit,head)=if liquid {crate::pfi::models(name).into()}
             else {(crate::transport::PSI_MIDDLE,crate::transport::PSI_MIDDLE_POWERED,crate::transport::PSI_TOP)};
         let fv = unit(a).as_vec3() * d as f32;
         let mut mid = part(if ext > 0.0 { lit } else { middle }, t, 0, 0.0);
@@ -1951,10 +2010,9 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
             let a = angle_at(speed, 0.0);
             let (model, turns) = if large {
                 let ext = get("extension").as_deref() == Some("true");
-                let m = if ext { "create:block/large_water_wheel/block_extension" } else { "create:block/large_water_wheel/block" };
-                (m, facing_turns_up(node.axis, 1))
+                (crate::wheelwood::model(None, true, ext), facing_turns_up(node.axis, 1))
             } else {
-                ("create:block/water_wheel/wheel", facing_turns_up(node.axis, node.dir))
+                (crate::wheelwood::model(None, false, false), facing_turns_up(node.axis, node.dir))
             };
             DisplaySpin { hide_base: large, whole: None, parts: vec![part(model, turns, node.axis, a)] }
         }
@@ -2075,6 +2133,8 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
                     parts.push(rope);
                     y += 1.0;
                 }
+            } else if node.kind == Kind::Pulley {
+                parts.push(part("create:block/rope_pulley/rope_half_magnet", (0, 0), 0, 0.0));
             }
             DisplaySpin { hide_base: false, whole: None, parts }
         }
@@ -2494,6 +2554,7 @@ pub const EXTRA_MODELS: &[&str] = &[
     "physblock:block/train_visual/train_door_block_bottom",
     "physblock:block/train_visual/train_door_block_top",
     "create:block/track_station/flag_off","create:block/track_station/flag_on","create:block/track_station/flag_assemble","create:block/track_overlay/station","create:block/track_overlay/assembling",
+    "create:block/track/bogey/coupling_head","create:block/track/bogey/coupling_cable","create:block/rope_pulley/rope_half_magnet",
     "create:block/track/bogey/bogey_frame","create:block/track/bogey/bogey_wheel","create:block/track/bogey/bogey_drive","create:block/track/bogey/bogey_drive_belt","create:block/track/bogey/bogey_drive_piston","create:block/track/bogey/bogey_drive_wheel","create:block/track/bogey/bogey_drive_wheel_pin",
     "create:block/track/tie","create:block/track/segment_left","create:block/track/segment_right",
     "create:block/metal_girder/segment_top","create:block/metal_girder/segment_middle","create:block/metal_girder/segment_bottom",
@@ -2535,6 +2596,8 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/blaze_burner/goggles",
     "create:block/blaze_burner/goggles_small",
     crate::burner::TRAIN_HAT,
+    crate::addons::crafts::LIQUID_HAT,
+    crate::addons::crafts::LIQUID_HAT_CANS,
     "create:block/blaze_burner/flame",
     "create:block/blaze_burner/rods_small",
     "create:block/blaze_burner/rods_large",
@@ -2594,6 +2657,9 @@ pub const EXTRA_MODELS: &[&str] = &[
     crate::blueprint::MODELS[0],
     crate::blueprint::MODELS[1],
     crate::blueprint::MODELS[2],
+    crate::simulated::diagram::MODELS[0],
+    crate::simulated::diagram::MODELS[1],
+    crate::simulated::diagram::MODELS[2],
     crate::frogport::MODELS[0],
     crate::frogport::MODELS[1],
     crate::frogport::MODELS[2],
@@ -2662,8 +2728,15 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/deployer/hand_pointing",
     "create:block/deployer/hand_punching",
     "create:block/deployer/hand_holding",
+    "create:block/symmetry_effect/plane",
+    "create:block/symmetry_effect/crossplane",
+    "create:block/symmetry_effect/tripleplane",
     "create:item/potato_cannon/item",
     "create:item/potato_cannon/cog",
+    "create:item/handheld_worldshaper/item",
+    "create:item/handheld_worldshaper/core",
+    "create:item/handheld_worldshaper/core_glow",
+    "create:item/handheld_worldshaper/accelerator",
     "create:block/copper_backtank/block_shaft_input",
     "create:block/copper_backtank/block_cogs",
     "create:block/netherite_backtank/block_shaft_input",
@@ -2925,7 +2998,7 @@ pub fn state_string(n: &Node) -> String {
         Kind::Split(k) => {
             let powered = if n.reversed { "true" } else { "false" };
             match k {
-                Split::Encased { brass } => format!("create:{}_encased_shaft[axis={}]", if brass { "brass" } else { "andesite" }, axes[n.axis]),
+                Split::Encased { casing } => format!("{}_encased_shaft[axis={}]", casing_name(casing), axes[n.axis]),
                 Split::Gearshift => format!("create:gearshift[axis={},powered={powered}]", axes[n.axis]),
                 Split::Sequenced => format!("create:sequenced_gearshift[axis={},state=0,vertical={}]", if n.axis == 2 { "z" } else { "x" }, n.axis == 1),
                 Split::Clutch => format!("create:clutch[axis={},powered={powered}]", axes[n.axis]),
@@ -2938,9 +3011,9 @@ pub fn state_string(n: &Node) -> String {
         Kind::Gauge { facing, along, stress, .. } => {
             format!("create:{}[axis_along_first={along},facing={}]", if stress { "stressometer" } else { "speedometer" }, FACINGS[facing as usize])
         }
-        Kind::EncasedCog { large, brass, top, bottom } => format!(
-            "create:{}_encased_{}cogwheel[axis={},bottom_shaft={bottom},top_shaft={top}]",
-            if brass { "brass" } else { "andesite" },
+        Kind::EncasedCog { large, casing, top, bottom } => format!(
+            "{}_encased_{}cogwheel[axis={},bottom_shaft={bottom},top_shaft={top}]",
+            casing_name(casing),
             if large { "large_" } else { "" },
             axes[n.axis]
         ),
@@ -3011,7 +3084,7 @@ pub fn place_helper(held: Kind, at: IVec3, target: &Node, hit: [f64; 3], face: [
     let helped = |k: Kind| matches!(k, Kind::Shaft | Kind::Cog | Kind::LargeCog | Kind::Motor | Kind::Propeller { .. });
     let pump = matches!(target.kind, Kind::Pump { .. });
     // Блок с наружной шестернёй ведёт себя так же.
-    let outer = outer_node(target).filter(|n| is_cog(n.kind));
+    let outer = outer_node(target).filter(|n| small_cog(n.kind) || large_cog(n.kind));
     let pump = pump || outer.is_some();
     let target = outer.as_ref().unwrap_or(target);
     if !helped(held) || !(helped(target.kind) || pump) {
@@ -3266,8 +3339,9 @@ mod tests {
             assert_eq!(thrust(&n(&format!("aeronautics:{block}_propeller[facing=up,reversed=true]")), 100.0, 0.0), 100.0);
         }
         // Летит так же быстро, как гонит воздух, — тяги нет.
-        assert_eq!(thrust(&p, 100.0, -10.0), 0.0);
-        assert_eq!(thrust(&p, 100.0, -5.0), -50.0);
+        // The settings are floats.
+        assert!(thrust(&p, 100.0, -10.0).abs() < 1e-4);
+        assert!((thrust(&p, 100.0, -5.0) + 50.0).abs() < 1e-4);
     }
 
     #[test]

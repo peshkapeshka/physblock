@@ -52,17 +52,24 @@ pub(crate) const MODELS: [&str; 11] = [
     "create:block/blaze_burner/superheated_rods_small",
 ];
 const SUPER_RODS_2: &str = "create:block/blaze_burner/superheated_rods_large";
+use crate::addons::crafts::{LIQUID_BURNER, LIQUID_HAT, LIQUID_HAT_CANS, STRAW};
 const LOGISTICS_HAT: &str = "create:entity/logistics_hat";
 pub(crate) const TRAIN_HAT: &str = "create:entity/train_hat";
 pub(crate) const BLAZE_LIGHT: u32 = 0xf0_f0;
 
+mod liquid;
 mod mounted;
 pub(crate) use mounted::{client_tick as tick_mounted, extra as mounted_extra, parts as mounted_parts};
 
 
+/// A blaze burner, or the liquid one of Crafts & Additions.
+pub(crate) fn is_burner(block: &str) -> bool {
+    block == BURNER || block == LIQUID_BURNER
+}
+
 /// `BasinBlockEntity.getHeatLevelOf` для состояния блока под чашей: 0 … 4.
 pub(crate) fn heat_of(state: &str) -> u8 {
-    if kinetics::block_of(state) != BURNER {
+    if !is_burner(kinetics::block_of(state)) {
         return NONE;
     }
     kinetics::prop(state, "blaze").and_then(|h| HEAT.iter().position(|x| *x == h)).unwrap_or(0) as u8
@@ -130,7 +137,7 @@ fn set_state(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str) {
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, s, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, s, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// `playSound`: выстрел всполоха.
@@ -221,6 +228,7 @@ fn try_update_fuel(
     f: &Fuel,
     stack: &ItemStack,
     force_overflow: bool,
+    liquid: bool,
 ) -> Option<(i32, i32)> {
     if f.creative {
         return None;
@@ -237,7 +245,7 @@ fn try_update_fuel(
             crate::filters::in_tag(host, stack, REGULAR_FUEL_TAG).then_some(1600)
         }
     })?;
-    merge_fuel(f, fuel, force_overflow)
+    if liquid { liquid::merged(f, fuel, force_overflow) } else { merge_fuel(f, fuel, force_overflow) }
 }
 
 fn merge_fuel(
@@ -269,7 +277,7 @@ fn merge_fuel(
 pub(crate) fn arm_feed(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, state: &str, stack: &ItemStack, simulate: bool) -> bool {
     if heat_of(state) == NONE || stack.count() == 0 { return false; }
     let f = fuel_at(&*host, level, pos);
-    let Some((fuel, burn)) = try_update_fuel(&*host, &f, stack, false) else { return false };
+    let Some((fuel, burn)) = try_update_fuel(&*host, &f, stack, false, kinetics::block_of(state) == LIQUID_BURNER) else { return false };
     if !simulate {
         update_fuel(host, level, pos, state, Fuel { fuel, burn, ..f });
     }
@@ -283,13 +291,22 @@ fn use_item(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Optio
     let pos = IVec3::from_array(click.pos);
     let state = transport::state_at(&*host, level, pos);
     match kinetics::block_of(&state) {
-        BURNER => {}
+        BURNER | LIQUID_BURNER => {}
         LIT => return use_lit(host, level, pos, &state, p, click),
         _ => return None,
     }
+    let liquid = kinetics::block_of(&state) == LIQUID_BURNER;
     let heat = heat_of(&state);
     let stack = click.stack.filter(|s| s.count() > 0);
     let id = stack.map(|s| s.item().id(&*host)).unwrap_or_default();
+    if id == STRAW && !liquid && crate::addons::crafts::ADDON.on() {
+        set_state(host, level, pos, &liquid::straw(&state));
+        if p.is_creative(&*host) != Some(true) {
+            let left = stack.and_then(|s| s.clone().shrink(1));
+            let _ = mod_api::LivingRef::new(p.entity()).set_hand_item(host, click.hand, left);
+        }
+        return Some(InteractionResult::Success);
+    }
     if id == "create:goggles" && heat != NONE {
         let mut f = fuel_at(&*host, level, pos);
         if f.goggles {
@@ -300,7 +317,7 @@ fn use_item(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Optio
         return Some(InteractionResult::Success);
     }
     // `stockKeeper`: горелка у складского тикера — открыть его окно.
-    if heat != NONE && let Some(ticker) = stock_ticker(&*host, level, pos) {
+    if heat != NONE && !liquid && let Some(ticker) = stock_ticker(&*host, level, pos) {
         crate::stockticker::open_at(p, level, ticker, &*host);
         return Some(InteractionResult::Success);
     }
@@ -331,8 +348,10 @@ fn use_item(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Optio
         return Some(InteractionResult::Success);
     }
     let f = fuel_at(&*host, level, pos);
-    let (fuel, burn) = try_update_fuel(&*host, &f, stack, true)?;
-    update_fuel(host, level, pos, &state, Fuel { fuel, burn, ..f });
+    if !(liquid && liquid::pour(host, level, pos, &f, &id)) {
+        let (fuel, burn) = try_update_fuel(&*host, &f, stack, true, liquid)?;
+        update_fuel(host, level, pos, &state, Fuel { fuel, burn, ..f });
+    }
     if !creative {
         let rest = stack.count() - 1;
         let remainder = host.item_crafting_remainder(stack);
@@ -366,17 +385,21 @@ fn hurt(host: &mut dyn ServerHost, p: PlayerRef, hand: mod_api::Hand) {
     }
 }
 
+fn ambient_sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3) {
+    let r = crate::fx::rand() as f32;
+    let r2 = crate::fx::rand() as f32;
+    sound(host, level, pos, "minecraft:entity.blaze.ambient", 0.125 + r * 0.125, 1.15 - r2 * 0.25);
+}
+
 /// Новое топливо: звук, состояние, «Огонь разгорелся» (`tryUpdateFuel` без симуляции).
 fn update_fuel(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, state: &str, f: Fuel) {
     let prev = heat_of(state);
     save(host, level, pos, &f);
     shoot_sound(host, level, pos);
-    let heat = f.heat();
+    let heat = if kinetics::block_of(state) == LIQUID_BURNER { liquid::heat_now(&f) } else { f.heat() };
     if heat != prev {
         set_state(host, level, pos, &with_heat(state, heat));
-        let r = crate::fx::rand() as f32;
-        let r2 = crate::fx::rand() as f32;
-        sound(host, level, pos, "minecraft:entity.blaze.ambient", 0.125 + r * 0.125, 1.15 - r2 * 0.25);
+        ambient_sound(host, level, pos);
     }
     effects(host, level, pos, Effect::Burst(f.fuel == FUEL_SPECIAL));
 }
@@ -428,10 +451,10 @@ fn stock_ticker(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<IVec3> {
 pub(crate) fn takes_click(host: &dyn Host, state: &str, held: &str) -> bool {
     let _ = host;
     match kinetics::block_of(state) {
-        BURNER => {
+        BURNER | LIQUID_BURNER => {
             let heat = heat_of(state);
             if heat == NONE {
-                return held == "minecraft:flint_and_steel";
+                return held == "minecraft:flint_and_steel" || held == STRAW;
             }
             // Топливо проверить на клиенте нельзя без данных — любой предмет, кроме блоков,
             // уходит серверу; блок в руке клиент поставил бы рядом.
@@ -680,6 +703,9 @@ impl BlockEntityPart for Heater {
         let Some(level) = crate::level_of(&*host, &dim) else { return };
         let pos = IVec3::from_array(e.pos);
         let state = transport::state_at(&*host, level, pos);
+        if kinetics::block_of(&state) == LIQUID_BURNER {
+            return liquid::tick(host, level, pos, &state, e);
+        }
         if kinetics::block_of(&state) != BURNER || heat_of(&state) == NONE {
             return;
         }
@@ -719,6 +745,7 @@ impl BlockEntityPart for Heater {
     fn block_entity_update_tag(&self, e: &mut mod_api::BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut c = Compound::new();
         Fuel::read(&e.entity.nbt).write(&mut c);
+        liquid::copy_tank(&e.entity.nbt, &mut c);
         Some(c)
     }
 
@@ -731,12 +758,12 @@ impl BlockEntityPart for Heater {
         let pos = IVec3::from_array(e.pos);
         let state = transport::state_at(&*host, level, pos);
         match kinetics::block_of(&state) {
-            BURNER => {
+            BURNER | LIQUID_BURNER => {
                 let heat = heat_of(&state);
                 let mut h = heads(|m| m.get(&pos).copied()).unwrap_or_default();
                 tick_head(&*host, level, pos, &state, &mut h);
                 // `lazyTick` (раз в 10 тиков у Create — здесь каждый тик, дёшево).
-                h.keeper = stock_ticker(&*host, level, pos).is_some();
+                h.keeper = kinetics::block_of(&state) == BURNER && stock_ticker(&*host, level, pos).is_some();
                 heads(|m| m.insert(pos, h));
                 client_particles(host, level, pos, heat);
                 if heat >= SMOULDERING && crate::fx::rand() < 0.1 {
@@ -753,9 +780,10 @@ impl BlockEntityPart for Heater {
         let Some(level) = host.local_player().and_then(|p| p.entity().level(host)) else { return };
         let pos = IVec3::from_array(e.pos);
         let state = transport::state_at(host, level, pos);
-        if kinetics::block_of(&state) != BURNER {
+        if !is_burner(kinetics::block_of(&state)) {
             return;
         }
+        let liquid = kinetics::block_of(&state) == LIQUID_BURNER;
         let heat = heat_of(&state);
         if heat == NONE {
             return;
@@ -801,7 +829,7 @@ impl BlockEntityPart for Heater {
             draw.pop();
         }
         let train = crate::ponder::show::frame().is_some() && e.entity.nbt.get(&"TrainHat".into()).is_some();
-        if h.keeper || train {
+        if h.keeper || train || liquid {
             // Шляпа кладовщика или машиниста.
             draw.push();
             draw.translate([0.0, head_y, 0.0]);
@@ -815,7 +843,10 @@ impl BlockEntityPart for Heater {
             }
             draw.rotate_about([0.0, 1.0, 0.0], angle + 180.0, [0.5, 0.0, 0.5]);
             draw.translate([0.5, 0.0, 0.5]);
-            model(draw, if train { TRAIN_HAT } else { LOGISTICS_HAT }, plain.with_material(mod_api::TerrainMaterial::CutoutMipped));
+            model(draw, if liquid { LIQUID_HAT } else if train { TRAIN_HAT } else { LOGISTICS_HAT }, plain.with_material(mod_api::TerrainMaterial::CutoutMipped));
+            if liquid {
+                model(draw, LIQUID_HAT_CANS, plain.with_material(mod_api::TerrainMaterial::CutoutMipped));
+            }
             draw.pop();
         }
         if let Some(rods) = rods {
@@ -1037,8 +1068,9 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     });
     let ty = r.block_entity_type("create:heater").blocks(&[BURNER, LIT]).build();
     if let Err(e) = r.block_entity_part(&ty, Heater) {
-        eprintln!("physblock: горелка не подключена: {e:?}");
+        eprintln!("physblock: blaze burner not registered: {e:?}");
     }
+    liquid::register(r);
     let k = r.item_key(EMPTY);
     r.item_part(k, EmptyItem);
 }
@@ -1279,29 +1311,29 @@ mod fuel_map_tests {
         let coal = ItemStack::new(host.item_key(&id).unwrap(), 1).unwrap();
         let empty = Fuel::default();
         assert_eq!(
-            try_update_fuel(&host, &empty, &coal, false),
+            try_update_fuel(&host, &empty, &coal, false, false),
             Some((FUEL_NORMAL, 1600))
         );
         host.regular = Some(Tag::Int(720));
         assert_eq!(
-            try_update_fuel(&host, &empty, &coal, false),
+            try_update_fuel(&host, &empty, &coal, false, false),
             Some((FUEL_NORMAL, 720))
         );
         host.superheated = Some(Tag::Compound(
             [("burn_time".into(), Tag::Int(930))].into_iter().collect(),
         ));
         assert_eq!(
-            try_update_fuel(&host, &empty, &coal, false),
+            try_update_fuel(&host, &empty, &coal, false, false),
             Some((FUEL_SPECIAL, 930))
         );
         host.superheated = None;
         assert_eq!(
-            try_update_fuel(&host, &empty, &coal, false),
+            try_update_fuel(&host, &empty, &coal, false, false),
             Some((FUEL_NORMAL, 720))
         );
         host.regular = None;
         assert_eq!(
-            try_update_fuel(&host, &empty, &coal, false),
+            try_update_fuel(&host, &empty, &coal, false, false),
             Some((FUEL_NORMAL, 1600))
         );
         assert_eq!(
@@ -1312,7 +1344,8 @@ mod fuel_map_tests {
                     ..empty
                 },
                 &coal,
-                false
+                false,
+                false,
             ),
             None
         );

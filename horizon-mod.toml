@@ -1,9 +1,9 @@
 id = "physblock"
-name = "physblock"
+name = "Create Rustified"
 version = "0.1.4"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
-license = "MIT"
+license = "GPL-3.0-only"
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
 api = "0.2"
 side = "both"
@@ -12,7 +12,7 @@ capabilities = ["registries"]
 # Блоки Create, Create Simulated и Create Aeronautics (их модели и текстуры — из jar-файлов ниже,
 # в мод они не копируются).
 # NeoForge-compatible block maps: fire, oxidation, waxing.
-namespaces = ["create", "simulated", "aeronautics", "offroad", "neoforge"]
+namespaces = ["create", "create_jei", "simulated", "aeronautics", "offroad", "createaddition", "fallingtrees", "farmersdelight", "loconautics", "createdeco", "dndecor", "neoforge"]
 
 # Optional native bridge; the machine mod remains playable without JEI.
 [dependencies]
@@ -20,7 +20,7 @@ jei = { version = "=0.6.3", optional = true }
 
 [native]
 game = "26.4.1"
-horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+horizon = "32847fd831fbc510add5a2596e3350a8df2d0790"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
@@ -70,7 +70,7 @@ bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 id = "carry_smooth"
 target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
 kind = "BEFORE_CALL"
-selector = "self.seat_own_stands"
+selector = "self.seat_own_passengers"
 require = 1
 ordinal = 0
 helper = "src/mixins/carry_smooth.rs"
@@ -212,7 +212,7 @@ bindings = [
 [[native.mixin]]
 id = "chest_lid"
 target = "horizon_client::game::minecarts::Game::special_block_model"
-fingerprint = "26908cf4efef9a07bbc0fa8693f1f1887a802608e4d5da3a77d8b1dfb33d2611"
+fingerprint = "c5326ba5bd31a1b567c4d4b1a6691848f52e971679ced76b5a1d890f24408f85"
 kind = "OVERWRITE"
 helper = "src/mixins/chest_lid.rs"
 bindings = [
@@ -378,6 +378,20 @@ sha512 = "d335337031fcef2b2d87f5d2d54b1dfecd024851c9d9892dd52060172186b2fc98703e
 url = "https://maven.createmod.net/net/createmod/ponder/ponder-neoforge/1.0.82+mc1.21.1/ponder-neoforge-1.0.82+mc1.21.1.jar"
 take = ["assets/ponder"]
 
+[[jar]]
+id = "loconautics"
+version = "0.1.5BETA"
+sha512 = "53d4a921b5dad147f49d81dfea06f523aafbc92b41da34f4772b5ca95df469261715eb9659cc1b44499164c0fff2486cabde67fbe6968468826caaaa141dbe67"
+url = "https://cdn.modrinth.com/data/VeDZqxHa/versions/dG5XuXq7/loconautics-0.1.5BETA.jar"
+take = ["assets/loconautics"]
+
+[[jar]]
+id = "dndecor"
+version = "2.2b"
+sha512 = "d888553c8a254c3654f8da2ae2cae0bb642594546c71988739c93bf6b18668145e0ce5b1c20ae0544b9b6019f17e4da944bd5bc17e4c6b73e7f1374cfa2c9db9"
+url = "https://cdn.modrinth.com/data/x49wilh8/versions/uQsIRky8/Design-n-Decor-1.21.1-2.2b.jar"
+take = ["assets/dndecor"]
+
 # Read the original engine selection/outline boxes for arm connection points.
 [[native.mixin]]
 id = "arm_outline_shape"
@@ -503,7 +517,7 @@ bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 
 [[native.mixin]]
 id = "ponder_hover_input"
-target = "horizon_client::game::window_handler::Game::handle_window_event_as"
+target = "horizon_client::game::window_handler::Game::handle_window_event"
 kind = "HEAD"
 cancellable = true
 helper = "src/mixins/ponder_hover_input.rs"

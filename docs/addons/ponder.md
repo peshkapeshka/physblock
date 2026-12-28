@@ -99,6 +99,36 @@ assets/<мод>/ponder/scenes/<имя>.json   сами сцены
 | `connect`, `board` | связать механические сборщики `a`, `b`; строка табло: `at`, `line`, `text`, `dye` |
 | `stall` | `link`, `on` — предмет на ремне стоит |
 
+### Flying structures and longer movements
+
+These steps were added for the scenes of Create Simulated, Aeronautics and Offroad (`scenes/flying/`).
+`ease` is a curve: `linear`, `cubic_smoothing`, `quintic_smoothing`, `quadratic_jump`, `quadratic_rise`, `quadratic_rise_out`,
+`quadratic_rise_in_out`, `cubic_rise`, `elastic_out`, `soft_elastic_out`, `["asymptotic_acceleration", s]` or a list of three or more values.
+`move` and `turn` take it as well. `run` is the number given with `as` to something that keeps running.
+
+| `do` | Keys |
+|---|---|
+| `camera` | also `tilt`, in degrees |
+| `zoom`, `lift` | `to`, `ticks`, `ease` (only `lift`): size and height of the whole scene |
+| `shadow` | no `by`: switch the plate's shadow; with `by`, `ticks`, `ease`: move it |
+| `signal` | `cells`, `power`: redstone strength |
+| `speed` | `swivel: true`: the second shaft of a block (swivel bearing, torsion spring, analog transmission) |
+| `value` | `at`, `key` (`Angle`, `TargetAngle`, `Needle`), `by`, `ticks` |
+| `height` | `at`, `a`, `b`, `ticks`, `ease`, `radial`: altitude sensor |
+| `propeller` | `as`, `at`, `link` (its sails), `side`, `rpm`, `sails` |
+| `spin` | `run` and one of `air` (`{}` = none), `add` (another piece), `rpm`, `stop` |
+| `air` | `as`, `at`, `side`, `ticks`, `amount`, `speed`, `radius`, `solid`, `link`: moving air alone |
+| `borehead`, `borehead_stop` | `as`, `at`, `link`, `axis`, `rpm`; `run`, `at`, `now` |
+| `end` | `run` |
+| `tilt` | `link`, `at`, `ticks`, `direct`, `back`: the gyroscopic bearing leans against the piece |
+| `rope`, `rope_to` | `as`, `a`, `b`, `length`, `sag`, `floor`; `link` and the values to change, `ticks`, `ease` |
+| `flutter`, `perch` | a parrot flaps (`link`, `speed`, `ticks`) or sits on a piece (`link`, `on`, `at`, `ticks`) |
+| `stretch`, `wind`, `airflow` | moving outlines: `slot`, `color`, `width`, `ticks`, `hold` and the corners |
+| `crumble` | `lo`, `hi`, `state`: block crumbs |
+
+More keys: `change` with `only` (just cells that hold this block), `box` with `link` and `lag` (goes along with a piece),
+`text` with `bare` (no pointer line), `input` with `key` (a key binding), `hide` of a `link` with `ticks`.
+
 ### Предметы и сущности
 
 `item` — id или `{"id": …, "count": …, "glint": true}`.

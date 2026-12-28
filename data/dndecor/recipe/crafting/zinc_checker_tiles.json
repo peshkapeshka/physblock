@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "I": "#c:ingots/zinc",
+    "Z": "#c:storage_blocks/zinc"
+  },
+  "pattern": [
+    "III",
+    "IZI",
+    "III"
+  ],
+  "result": {
+    "count": 8,
+    "id": "dndecor:zinc_checker_tiles"
+  }
+}

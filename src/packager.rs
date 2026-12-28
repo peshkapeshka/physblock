@@ -1023,7 +1023,7 @@ fn be_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, nb
     }
     let at = (pos.as_dvec3() + DVec3::splat(0.5)).to_array();
     for (snd, v, pi) in sounds {
-        let _ = level.play_sound(host, snd, at, mod_api::SoundSource::Blocks, v, pi);
+        crate::sounds::play(host, level, snd, at, mod_api::SoundSource::Blocks, v, pi);
     }
 
     let holding = items[SLOT_HELD].is_some();
@@ -1380,7 +1380,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 fn register_one(r: &mut dyn Registrar, id: &'static str) {
     let ty = r.block_entity_type(id).blocks(&[id]).build();
     if let Err(e) = r.block_entity_part(&ty, Packager) {
-        eprintln!("physblock: {id} не подключён: {e:?}");
+        eprintln!("physblock: {id} not registered: {e:?}");
     }
     let key = r.block_key(id);
     r.block_container(

@@ -1,0 +1,8 @@
+{
+  "parent": "create:block/portable_storage_interface/item",
+  "textures": {
+    "0": "createaddition:block/portable_energy_interface/block",
+    "1": "create:block/brass_casing",
+    "particle": "createaddition:block/portable_energy_interface/block"
+  }
+}

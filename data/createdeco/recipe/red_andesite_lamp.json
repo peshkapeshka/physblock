@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "n": "create:andesite_alloy",
+    "t": "minecraft:redstone_torch",
+    "p": "#c:plates/andesite_alloy"
+  },
+  "pattern": [
+    "n",
+    "t",
+    "p"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createdeco:red_andesite_lamp"
+  }
+}

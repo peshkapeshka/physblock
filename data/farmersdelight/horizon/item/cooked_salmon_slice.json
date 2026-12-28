@@ -1,0 +1,12 @@
+{
+  "template": "minecraft:paper",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 3,
+      "saturation": 4.8
+    },
+    "minecraft:consumable": {
+      "consume_seconds": 0.8
+    }
+  }
+}

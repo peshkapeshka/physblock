@@ -1113,7 +1113,7 @@ impl BlockPart for Chute {
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, id: &str, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, id, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, id, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// `ChuteItem`: жёлоб, поставленный на бок жёлоба, встаёт наклонным на клетку выше.
@@ -1271,7 +1271,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for id in [CHUTE, SMART_CHUTE] {
         let ty = r.block_entity_type(id).blocks(&[id]).build();
         if let Err(e) = r.block_entity_part(&ty, Chute) {
-            eprintln!("physblock: {id} не подключён: {e:?}");
+            eprintln!("physblock: {id} not registered: {e:?}");
         }
         let key = r.block_key(id);
         r.block_container(

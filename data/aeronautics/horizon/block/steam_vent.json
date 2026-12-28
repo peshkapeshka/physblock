@@ -1,0 +1,61 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 3.0,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": true,
+    "sounds": "minecraft:copper_block",
+    "map_color": 15
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    },
+    "variant": {
+      "type": "enum",
+      "values": [
+        "gold",
+        "iron"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "powered": "false",
+    "variant": "gold",
+    "waterlogged": "false"
+  },
+  "shapes": {
+    "default": [
+      [
+        0.0625,
+        0.0,
+        0.0625,
+        0.9375,
+        0.1875,
+        0.9375
+      ],
+      [
+        0.1875,
+        0.125,
+        0.1875,
+        0.8125,
+        1.0,
+        0.8125
+      ]
+    ]
+  },
+  "components": {
+    "minecraft:rarity": "common"
+  }
+}

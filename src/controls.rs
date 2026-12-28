@@ -427,7 +427,7 @@ pub(crate) fn short_interact(host: &mut dyn ServerHost, level: LevelRef, pos: IV
     if filter.as_ref().is_some_and(|s| !filters::in_tag(host, s, "create:contraption_controlled")) {
         let _ = player.action_bar(host, Text::translate("create.logistics.filter.invalid_item", Vec::new()));
         let at = player.entity().position(&*host).unwrap_or(pos.as_dvec3().to_array());
-        let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
         return;
     }
     let mut c = Compound::new();
@@ -869,7 +869,7 @@ pub(crate) fn scroll(host: &dyn ClientHost, dy: f64) -> bool {
     }
     p.selected.insert((hit.body, hit.cell), next);
     drop(p);
-    createui::play(host, "create:scroll_value", hit.point, 0.25, 1.0 + 0.5 * next as f32 / n as f32);
+    createui::play(host, "create:scroll_value", hit.point, 1.0, 1.0 + 0.5 * next as f32 / n as f32);
     true
 }
 

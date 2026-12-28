@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:bolted_casings",
+    "#c:dyes/lime"
+  ],
+  "result": {
+    "id": "loconautics:lime_bolted_casing",
+    "count": 1
+  }
+}

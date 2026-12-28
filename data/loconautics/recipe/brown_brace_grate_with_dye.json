@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/brace",
+    "#c:dyes/brown"
+  ],
+  "result": {
+    "id": "loconautics:brown_brace_grate",
+    "count": 1
+  }
+}

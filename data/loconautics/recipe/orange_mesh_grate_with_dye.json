@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/mesh",
+    "#c:dyes/orange"
+  ],
+  "result": {
+    "id": "loconautics:orange_mesh_grate",
+    "count": 1
+  }
+}

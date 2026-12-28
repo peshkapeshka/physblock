@@ -1,0 +1,1 @@
+{"textures": {"r": "simulated:block/rope_particle", "particle": "simulated:block/rope_particle"}, "elements": [{"from": [7, 0, 7], "to": [9, 16, 9], "faces": {"north": {"uv": [0, 2, 2, 4], "texture": "#r"}, "east": {"uv": [0, 2, 2, 4], "texture": "#r"}, "south": {"uv": [0, 2, 2, 4], "texture": "#r"}, "west": {"uv": [0, 2, 2, 4], "texture": "#r"}}}]}

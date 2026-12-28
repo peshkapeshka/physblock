@@ -1,0 +1,58 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "create:sequenced_assembly",
+  "ingredient": "create:iron_sheet",
+  "results": [
+    {
+      "id": "loconautics:industrial_iron_sheet"
+    }
+  ],
+  "sequence": [
+    {
+      "type": "create:filling",
+      "ingredients": [
+        "loconautics:unprocessed_reinforced_iron_sheet",
+        {
+          "fluid": "minecraft:lava",
+          "amount": 100
+        }
+      ],
+      "results": [
+        {
+          "id": "loconautics:unprocessed_reinforced_iron_sheet"
+        }
+      ]
+    },
+    {
+      "type": "create:pressing",
+      "ingredients": [
+        "loconautics:unprocessed_reinforced_iron_sheet"
+      ],
+      "results": [
+        {
+          "id": "loconautics:unprocessed_reinforced_iron_sheet"
+        }
+      ]
+    },
+    {
+      "type": "create:pressing",
+      "ingredients": [
+        "loconautics:unprocessed_reinforced_iron_sheet"
+      ],
+      "results": [
+        {
+          "id": "loconautics:unprocessed_reinforced_iron_sheet"
+        }
+      ]
+    }
+  ],
+  "transitional_item": {
+    "id": "loconautics:unprocessed_reinforced_iron_sheet"
+  },
+  "loops": 1
+}

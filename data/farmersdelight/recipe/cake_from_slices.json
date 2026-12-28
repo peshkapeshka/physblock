@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "cake",
+  "ingredients": [
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice",
+    "farmersdelight:cake_slice"
+  ],
+  "result": {
+    "count": 1,
+    "id": "minecraft:cake"
+  }
+}

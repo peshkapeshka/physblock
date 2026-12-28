@@ -72,6 +72,12 @@ const CATEGORIES: [(&str, &str, &str, &str); 10] = [
 ];
 
 pub(crate) fn sync_types(to: &mut Vec<String>) {
+    // `crate::viewer` reads these too.
+    for kind in crate::viewer::synced_types() {
+        if !to.iter().any(|id| id == kind) {
+            to.push(kind.to_owned());
+        }
+    }
     for (kind, ..) in CATEGORIES {
         // Sequenced assembly is also synced for the intermediate item tooltip.
         if !to.iter().any(|id| id == kind) {

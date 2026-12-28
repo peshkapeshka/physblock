@@ -68,6 +68,8 @@ impl Panel {
                     Stage::Deploy { first }
                 }
                 DisplayStep::Press => Stage::Press,
+                // Сцены пилы пока нет: рецепт показан словами.
+                DisplayStep::Cut => return None,
                 DisplayStep::Fill(id, amount) if id == "minecraft:lava" => {
                     Stage::Fill { id, amount }
                 }

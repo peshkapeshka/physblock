@@ -176,6 +176,11 @@ pub(crate) fn seen(pos: [i32; 3]) -> Option<String> {
 }
 /// Скорость вращения блока сцены.
 pub(crate) fn rpm(pos: [i32; 3]) -> Option<f32> {
+    // The second network of a block of the flying mods.
+    let outer = crate::kinetics::OUTER.y;
+    if pos[1] >= outer {
+        return at([pos[0], pos[1] - outer, pos[2]]).map(|(f, p)| f.stage.cells.get(&p).map_or(0.0, adapt::outer_speed));
+    }
     at(pos).map(|(f, p)| f.stage.cells.get(&p).map_or(0.0, |c| c.rpm))
 }
 /// Данные соседа по сцене в нашем формате.
@@ -199,6 +204,11 @@ pub(crate) fn anim(pos: [i32; 3], what: super::script::Anim) -> Option<f32> {
     let (f, p) = at(pos)?;
     let c = f.stage.cells.get(&p)?;
     Some(c.anim.get(&what).map_or_else(|| adapt::rest(c, what), |v| v.at(f.partial)))
+}
+/// A moving part of a block of the flying mods (`looks`). None: not in a scene.
+pub(crate) fn look(pos: [i32; 3], i: usize) -> Option<f32> {
+    let (f, p) = at(pos)?;
+    f.stage.cells.get(&p).map(|c| c.looks[i].at(f.partial))
 }
 /// Насколько опущен пресс (`PressingBehaviour`).
 pub(crate) fn press(pos: [i32; 3]) -> Option<f32> {
@@ -262,6 +272,7 @@ pub(super) struct Show {
     wait: u32,
     length: u32,
     yaw: (f32, f32),
+    pitch: (f32, f32),
     frozen: Option<f32>,
     /// Тики после конца (`finishingFlash`, `nextUp`).
     pub after: Option<u32>,
@@ -298,6 +309,7 @@ impl Show {
             wait: 0,
             length: 0,
             yaw: (0.0, 0.0),
+            pitch: (0.0, 0.0),
             frozen: None,
             after: None,
             skins: fan_parrot::choose(0) as u32,
@@ -324,6 +336,7 @@ impl Show {
         self.frozen = None;
         self.stamp = Instant::now();
         self.yaw.0 = self.yaw.1;
+        self.pitch.0 = self.pitch.1;
         if self.wait > 0 {
             self.wait -= 1;
             return;
@@ -332,6 +345,7 @@ impl Show {
         st.tick(&Eyes(h));
         self.clock = self.clock.wrapping_add(1);
         self.yaw.1 += (st.turn - self.yaw.1) * 0.1;
+        self.pitch.1 += (st.tilt - self.pitch.1) * 0.1;
         self.length = if slow && st.texts.iter().any(Option::is_some) { 2 } else { 0 };
         self.wait = self.length;
         self.after = if st.time >= st.script.total.saturating_sub(1) { Some(self.after.map_or(0, |n| n + 1)) } else { None };
@@ -342,6 +356,7 @@ impl Show {
         let st = Arc::make_mut(&mut self.stage);
         st.seek(time, &Eyes(h));
         self.yaw = (st.turn, st.turn);
+        self.pitch = (st.tilt, st.tilt);
         self.floor = next_floor();
         self.after = None;
         self.wait = 0;
@@ -364,7 +379,7 @@ impl Show {
     fn view(&self, partial: f32) -> SceneView {
         let s = &self.stage.script;
         let side = s.plate[2] as f32 / 2.0;
-        SceneView::new([s.plate[0] as f32 + side, 1.0 - s.y, s.plate[1] as f32 + side], 325.0 + self.yaw.0 + (self.yaw.1 - self.yaw.0) * partial, 35.0, 30.0 * s.scale)
+        SceneView::new([s.plate[0] as f32 + side, 1.0 - self.stage.lift.at(partial), s.plate[1] as f32 + side], 325.0 + self.yaw.0 + (self.yaw.1 - self.yaw.0) * partial, 35.0 + self.pitch.0 + (self.pitch.1 - self.pitch.0) * partial, 30.0 * self.stage.zoom.at(partial))
     }
     fn block(&mut self, h: &dyn ClientHost, state: &str) -> Option<BlockState> {
         if let Some(b) = self.known.get(state) {
@@ -372,7 +387,7 @@ impl Show {
         }
         let b = h.block_state_id(state);
         if b.is_none() {
-            eprintln!("physblock: Ponder {}: нет состояния {state}", self.stage.script.id);
+            eprintln!("physblock: Ponder {}: no state {state}", self.stage.script.id);
         }
         self.known.insert(state.to_owned(), b);
         b
@@ -465,8 +480,11 @@ impl Show {
             }
         });
 
-        if stage.script.shadow {
-            super::platform_shadow_of(d, view, size, stage.script.plate.map(|v| v as f32), flash(self.after, partial));
+        if stage.shadow {
+            let by = stage.shade.at(partial);
+            let mut under = view;
+            under.center = std::array::from_fn(|i| view.center[i] - by[i]);
+            super::platform_shadow_of(d, under, size, stage.script.plate.map(|v| v as f32), flash(self.after, partial));
         }
         let mut lifted = view;
         lifted.center[1] += self.floor as f32;
@@ -650,6 +668,9 @@ fn extras(h: &dyn ClientHost, f: &Frame, d: &mut dyn BlockEntityDrawContext) {
             );
         }
     }
+    for r in f.stage.ropes.values() {
+        rope(d, &r.points(f.partial));
+    }
     d.set_light(0xF0F0);
     for o in f.stage.outlines.values() {
         outline(d, o, f.partial);
@@ -775,6 +796,34 @@ fn living_entity(e: &Entity, partial: f32, floor: i32) -> SceneEntity {
 
 // ───────────────────────── обводки ─────────────────────────
 
+/// `RopeStrandElement.renderLast`: a link between every two points and a knot at each inner one.
+fn rope(d: &mut dyn BlockEntityDrawContext, points: &[V]) {
+    use rapier3d_f64::glamx::{DQuat, DVec3};
+    let points: Vec<DVec3> = points.iter().map(|p| DVec3::from_array(p.map(f64::from))).collect();
+    let mut last = DQuat::IDENTITY;
+    for (i, w) in points.windows(2).enumerate() {
+        let len = w[0].distance(w[1]);
+        if len < 1e-3 {
+            continue;
+        }
+        let q = crate::rope::turn((w[1] - w[0]) / len);
+        let mut part = |name: &str, q: DQuat, at: DVec3, long: f64, low: f32| {
+            d.push();
+            d.translate(at.as_vec3().to_array());
+            crate::bigprops::turn(d, q, DVec3::ZERO);
+            d.scale([1.0, long as f32, 1.0]);
+            d.translate([-0.5, low, -0.5]);
+            crate::create::draw_model(d, name, &[], None);
+            d.pop();
+        };
+        part("simulated:block/rope/rope", q, w[0], len, 0.0);
+        if i > 0 {
+            part("simulated:block/rope/knot", last.slerp(q, 0.5), w[0], 1.0, -0.5);
+        }
+        last = q;
+    }
+}
+
 fn outline(d: &mut dyn BlockEntityDrawContext, o: &Outline, partial: f32) {
     let a = o.alpha(partial);
     if a < 0.125 {
@@ -784,7 +833,15 @@ fn outline(d: &mut dyn BlockEntityDrawContext, o: &Outline, partial: f32) {
     let color = o.color & 0xFF_FFFF;
     let face = Some(bounds::white());
     let (lo, hi) = o.bounds(partial);
-    match &o.shape {
+    let ends;
+    let shape = if let Shape::Stretch(..) = o.shape {
+        ends = Shape::Line(lo, hi);
+        &ends
+    } else {
+        &o.shape
+    };
+    match shape {
+        Shape::Stretch(..) => {}
         Shape::Box(..) => {
             let e = 1.0 / 128.0;
             for (from, to) in bounds::edges(lo.map(|v| v - e), hi.map(|v| v + e), r) {
@@ -855,7 +912,7 @@ fn cluster_edges(cells: &super::script::Cells) -> Vec<(P, P)> {
 
 // ───────────────────────── частицы ─────────────────────────
 
-const PARTICLES: [&str; 12] = [
+const PARTICLES: [&str; 15] = [
     "minecraft:dust",
     "minecraft:block",
     "minecraft:large_smoke",
@@ -868,6 +925,9 @@ const PARTICLES: [&str; 12] = [
     "minecraft:happy_villager",
     "create:wifi",
     "create:air",
+    "physblock:air_propeller",
+    "minecraft:soul_fire_flame",
+    "minecraft:lava",
 ];
 static KEYS: OnceLock<Vec<ParticleKey>> = OnceLock::new();
 pub(super) fn register(r: &mut dyn mod_api::Registrar) {
@@ -904,6 +964,10 @@ fn sparks(h: &dyn ClientHost, stage: &Stage, floor: i32, seed: u32) -> Vec<Scene
                     "minecraft:block" => crumb(h, text("state")),
                     // Своей частицы жидкости в Horizon нет: крошка с её текстурой.
                     "create:fluid_particle" => particle("minecraft:block").map(|k| ParticleOptions::block(k, crate::material_fluids::sprite(text("fluid")).unwrap_or("block/water_still").to_owned(), 0xFF_FFFF)),
+                    "minecraft:dust" => particle("minecraft:dust").map(|k| {
+                        let color = kind.get("color").and_then(Value::as_u64).unwrap_or(0xFF_0000);
+                        ParticleOptions::dust(k, [16, 8, 0].map(|i| (color >> i & 255) as f32 / 255.0), kind.get("size").and_then(Value::as_f64).unwrap_or(1.0) as f32)
+                    }),
                     id => particle(id).map(ParticleOptions::simple),
                 };
                 if let Some(o) = o {
@@ -915,6 +979,18 @@ fn sparks(h: &dyn ClientHost, stage: &Stage, floor: i32, seed: u32) -> Vec<Scene
                 for i in 0..64 {
                     let q: V = [i & 3, i >> 2 & 3, i >> 4 & 3].map(|v| (v as f32 + 0.5) / 4.0);
                     out.push(SceneParticle::new(o.clone(), up(std::array::from_fn(|j| at[j] as f32 + q[j])), vel(q.map(|v| v - 0.5))));
+                }
+            }
+            Spark::Gust { at, motion, .. } => {
+                if let Some(k) = particle("physblock:air_propeller") {
+                    out.push(SceneParticle::new(ParticleOptions::simple(k), up(*at), vel(*motion)));
+                }
+            }
+            Spark::Crumble { lo, hi, state } => {
+                let Some(o) = crumb(h, state) else { continue };
+                for i in 0..64 {
+                    let q: V = [i & 3, i >> 2 & 3, i >> 4 & 3].map(|v| (v as f32 + 0.5) / 4.0);
+                    out.push(SceneParticle::new(o.clone(), up(std::array::from_fn(|j| lo[j] + (hi[j] - lo[j]) * q[j])), vel(q.map(|v| v - 0.5))));
                 }
             }
             Spark::Rotation { at, direction } => {
@@ -981,7 +1057,7 @@ fn text(h: &dyn ClientHost, d: &mut dyn DrawContext, view: SceneView, size: [f32
     match t.at {
         Some(p) => {
             let [x, y, _] = super::projection(view, size, p);
-            super::box_text(d, &s, [x, y], size, tint, t.near, fade);
+            super::box_text(d, &s, [x, y], size, tint, t.near, t.bare, fade);
         }
         None => super::free_text(d, &s, size, (size[1] - 200.0) / 2.0 + t.y - 8.0, tint, fade),
     }
@@ -1028,6 +1104,8 @@ fn input(h: &dyn ClientHost, d: &mut dyn DrawContext, view: SceneView, size: [f3
         let (key, plain) = if k == "sneak" { ("sneak_and", "Shift +") } else { ("ctrl_and", "Ctrl +") };
         h.translate(&format!("ponder.ponder.shared.{key}")).unwrap_or_else(|| plain.to_owned())
     });
+    // A key binding of the player, like the original's `Keybind` text.
+    let label = label.or_else(|| i.key.as_deref().map(|k| format!("{} +", h.translate(k).unwrap_or_else(|| k.to_owned()))));
     let sign = i.mouse.as_deref().map(|m| {
         (WIDGETS, match m {
             "left" => [0.0, 64.0],
@@ -1132,7 +1210,7 @@ mod state_tests {
                     bad.entry(why).or_default().insert(s.id.clone());
                 };
                 let Some(def) = known.get(id) else {
-                    note(format!("нет блока {id}"));
+                    note(format!("no block {id}"));
                     continue;
                 };
                 let Some((_, list)) = state.trim_end_matches(']').split_once('[') else { continue };
@@ -1142,7 +1220,7 @@ mod state_tests {
                         Value::Null if def["state_properties"].is_null() => {}
                         // Свойства ванильного образца.
                         Value::Null if matches!(k, "waterlogged" | "facing" | "axis" | "shape" | "powered") => {}
-                        Value::Null => note(format!("{id}: нет свойства {k}={v}")),
+                        Value::Null => note(format!("{id}: no property {k}={v}")),
                         p => {
                             let ok = match p["type"].as_str() {
                                 Some("int") => v.parse::<i64>().is_ok_and(|v| p["min"].as_i64().is_none_or(|m| v >= m) && p["max"].as_i64().is_none_or(|m| v <= m)),
@@ -1150,7 +1228,7 @@ mod state_tests {
                                 _ => p["values"].as_array().is_none_or(|a| a.iter().any(|x| x.as_str() == Some(v))),
                             };
                             if !ok {
-                                note(format!("{id}: {k}={v} вне значений"));
+                                note(format!("{id}: {k}={v} is not a value"));
                             }
                         }
                     }

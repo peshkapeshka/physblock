@@ -1,0 +1,28 @@
+{
+  "template": "minecraft:paper",
+  "crafting_remainder": "minecraft:glass_bottle",
+  "max_stack_size": 16,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 7,
+      "saturation": 8.4,
+      "can_always_eat": true
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:glowing",
+              "duration": 100
+            }
+          ]
+        }
+      ]
+    },
+    "minecraft:use_remainder": {
+      "id": "minecraft:glass_bottle"
+    }
+  }
+}

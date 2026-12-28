@@ -1,0 +1,9 @@
+{
+  "template": "minecraft:amethyst_block",
+  "properties": {
+    "hardness": 7.0,
+    "explosion_resistance": 20.0,
+    "light": 10,
+    "requires_tool": false
+  }
+}

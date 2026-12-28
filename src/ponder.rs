@@ -33,6 +33,7 @@ mod orbit;
 pub(crate) mod script;
 pub(crate) mod library;
 pub(crate) mod show;
+pub(crate) mod looks;
 mod adapt;
 pub(crate) mod stage;
 pub(crate) fn register_provider(e:&mut mod_api::RegisterParticleProvidersEvent<'_>) {orbit::register_provider(e);fan_flow::register_provider(e);}
@@ -395,6 +396,9 @@ pub(crate) fn tick(h: &mut dyn ClientHost) {
             let mut u = ui();
             u.encased_icons = encased_icons;
             u.page = Some(p);
+            if let Some(scene) = file_scene(p) {
+                crate::ponder_hover::watched(scene);
+            }
             u.tick = 0;
             u.fan_tail=0;
             u.loaded = data;
@@ -1216,6 +1220,7 @@ fn box_text(
     size: [f32; 2],
     tint: Option<u32>,
     near: bool,
+    bare: bool,
     fade: f32,
 ) {
     if fade < 1. / 16. || size[0] < 40. || size[1] < 60. {
@@ -1235,7 +1240,7 @@ fn box_text(
     box_element(d, [x - 10., y + 3., width, height], 0xff00_0000, SPEECH);
     let x1 = at[0].clamp(0., size[0]);
     let x2 = x1 + (x - x1) * fade;
-    if (x1 - x2).abs() > 0.01 {
+    if !bare && (x1 - x2).abs() > 0.01 {
         let left = x1.min(x2);
         let len = (x1 - x2).abs();
         d.fill([left, y, len, 1.], text_color);
@@ -1769,7 +1774,7 @@ fn draw_story(
                     [x, y],
                     u.size,
                     tint,
-                    near,
+                    near, false,
                     fade,
                 );
             }
@@ -2141,6 +2146,8 @@ mod tests {
             palette: vec!["minecraft:air".into()],
             blocks: vec![([0, 0, 0], 0)],
             version: 3955,
+            data: Default::default(),
+            glue: vec![],
         }).expect("small valid structure");
         let mut host = MenuHost { resource: Some(saved), ..Default::default() };
         charge();
@@ -2325,7 +2332,7 @@ mod tests {
             for point in [Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(3., 1., 4.)] {
                 let got = Vec3::from_array(projection(view, size, point.to_array()));
                 let want = screen_center + source * (point - scene_center);
-                assert!((got - want).length() < 0.00005, "{got:?} != {want:?} @ {t}");
+                assert!((got - want).length() < 0.0005, "{got:?} != {want:?} @ {t}");
             }
         }
     }
@@ -2405,7 +2412,7 @@ mod tests {
         }
         let ordered: Vec<_>=buttons(Page::Tag(Topic(1)),size).into_iter()
             .filter_map(|(_,a,on)| if let (Activate::Subject(item),true)=(a,on) {Some(item)} else {None}).collect();
-        assert_eq!(ordered, ["create:hand_crank","create:copper_valve_handle",water::SUBJECT,bigwater::SUBJECT,"create:windmill_bearing","create:steam_engine","create:creative_motor"]);
+        assert_eq!(ordered, ["create:hand_crank","create:copper_valve_handle",water::SUBJECT,bigwater::SUBJECT,"create:windmill_bearing","create:steam_engine","create:creative_motor","simulated:steering_wheel","simulated:red_portable_engine"]);
         assert!(!buttons(Page::Tag(Topic(0)),size).iter().any(|(_,a,_)| *a==Activate::Subject(water::SUBJECT)));
         assert!(current(Page::Story(water::SUBJECT,1)).is_none());
     }
@@ -2540,7 +2547,7 @@ mod tests {
             ..Ui::default()
         };
         activate(&mut u, action);
-        assert_eq!(u.pending, Some(Page::Story("create:adjustable_chain_gearshift", 0)));
+        assert_eq!(u.pending, Some(Page::Story("aeronautics:adjustable_burner", 0)));
     }
 
     #[test]

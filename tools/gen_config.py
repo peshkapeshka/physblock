@@ -195,11 +195,7 @@ for i, (path, ty, d, lo, hi, note) in enumerate(specs):
     names.add(name)
     o.append(f"/// {'.'.join(path)}")
     o.append(f"pub(crate) const {name}: {ty} = {ty}({i});")
-o += ["", f"pub(crate) static VALUES: [AtomicU32; {len(specs)}] = ["]
-for path, ty, d, *_ in specs:
-    bits = f"{'%r' % d}f32.to_bits()" if ty in ("Float", "Stress") else str(int(d) & 0xFFFFFFFF)
-    o.append(f"    AtomicU32::new({bits}),")
-o += ["];", "", "pub(crate) static SPECS: &[Spec] = &["]
+o += ["", "pub(crate) static VALUES: [AtomicU32; SPECS.len()] = super::defaults(SPECS);", "", "pub(crate) static SPECS: &[Spec] = &["]
 for i, (path, ty, d, lo, hi, note) in enumerate(specs):
     if ty == "Bool":
         t = f"Type::Bool({str(d).lower()})"

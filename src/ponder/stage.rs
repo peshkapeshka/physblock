@@ -3,7 +3,7 @@
 //! `FadeIntoScene/FadeOutOfScene/DisplayWorldSection/AnimateElement/ReplaceBlocks…Instruction`,
 //! `WorldSectionElementImpl`, `PonderLevel`, `ParrotElementImpl`, `Outliner`) и Create 6.0.10
 //! (`CreateSceneBuilder`, `AnimateBlockEntityInstruction`), MIT.
-use super::script::{Anim, Cells, Change, Input, Link, Op, P, Pose, Script, Stack, Text, V, Who};
+use super::script::{Air, Anim, Cells, Change, Ease, Input, Link, Op, P, Pose, Script, Spin, Stack, Strand, Text, V, Who};
 use crate::beltinv::{self, Item as BeltItem};
 use crate::kinetics::{self, block_of, prop};
 use mod_api::Compound;
@@ -15,6 +15,8 @@ use std::sync::Arc;
 pub const AIR: &str = "minecraft:air";
 /// Затухание обводки (`OutlineEntry.FADE_TICKS`).
 const OUTLINE_FADE: i32 = 8;
+/// A step that goes on until another one ends it.
+const ENDLESS: u32 = u32::MAX;
 
 /// Что проигрывателю нужно знать об игре.
 pub trait World {
@@ -60,6 +62,9 @@ pub struct Cell {
     /// Тик, на котором сменилось состояние, и тик, на котором сменилась скорость.
     pub changed: u32,
     pub spun: u32,
+    /// Where a gyroscopic bearing leans to; without a tilt it stands on its base.
+    pub lean: Option<Pair<V>>,
+    pub looks: super::looks::Looks,
 }
 #[derive(Clone, Debug)]
 pub enum Call {
@@ -200,6 +205,8 @@ pub struct Outline {
 pub enum Shape {
     Box(V, V),
     Line(V, V),
+    /// A line whose ends run from the first point to the second in this tick.
+    Stretch([V; 2], [V; 2]),
     Cells(Cells),
 }
 impl Outline {
@@ -223,6 +230,9 @@ pub enum Spark {
     Kind { at: V, motion: V, kind: Map<String, Value> },
     /// Осколки блока.
     Break { at: P, state: String },
+    Crumble { lo: V, hi: V, state: String },
+    /// Air from a propeller.
+    Gust { at: V, motion: V, solid: bool },
     Rotation { at: P, direction: bool },
     Glue { at: P, side: P, full: bool },
 }
@@ -232,20 +242,89 @@ pub enum Spark {
 struct Run {
     left: u32,
     total: u32,
+    /// Its number, for the steps that change or end it.
+    id: Option<Link>,
     what: Act,
 }
 #[derive(Clone, Debug)]
 enum Act {
     FadeIn { obj: Obj, into: Option<Target> },
     FadeOut { obj: Obj },
-    Move { obj: Obj, by: V, goal: V },
-    Turn { obj: Obj, by: V, goal: V },
+    Move { obj: Obj, by: V, goal: V, ease: Ease },
+    Turn { obj: Obj, by: V, goal: V, ease: Ease },
     Animate { what: Anim, at: P, by: f32, goal: f32 },
     Text(usize),
     Input(usize),
     Outline { slot: String, color: u32, width: f32, shape: Shape, point: Option<V> },
-    Particles { at: V, kind: Map<String, Value>, motion: V, jitter: f32, spread: bool, n: f32, polish: bool },
+    Particles { at: V, kind: Map<String, Value>, motion: V, jitter: f32, spread: f32, n: f32, polish: bool },
     Dust { at: P, color: u32, n: f32 },
+    Follow { slot: String, color: u32, lo: V, hi: V, link: Link, lag: f32, was: V },
+    Stretch { slot: String, color: u32, width: f32, a: [V; 2], b: [V; 2], grow: u32, ease: Ease, was: [V; 2] },
+    Wind { slot: String, color: u32, width: f32, lo: V, hi: V, dir: V, grow: u32, line: [V; 2], was: [V; 2] },
+    Airflow { slot: String, color: u32, lo: V, hi: V, side: P, speed: f32, spacing: f32, start: bool, stop: bool },
+    Zoom { from: f32, to: f32 },
+    Lift { from: f32, to: f32, ease: Ease },
+    Shadow { by: V, ease: Ease },
+    Height { at: P, a: f32, b: f32, ease: Ease, radial: bool },
+    Tilt { link: Link, at: P, direct: bool, back: bool },
+    Rotor(Box<Rotor>),
+    Air { side: P, air: Air },
+    Borehead { at: P, link: Link, axis: usize, slowing: bool },
+    Rope { link: Link, from: Strands, to: Strands, ease: Ease },
+    Flutter { link: Link, speed: Option<f32> },
+    Perch { link: Link, on: Link, at: V },
+}
+
+/// `PropellerRotateInstruction`: a propeller that speeds up slowly and glides out.
+#[derive(Clone, Debug)]
+struct Rotor {
+    at: P,
+    side: P,
+    links: Vec<Link>,
+    rpm: f32,
+    speed: f32,
+    sails: f32,
+    air: Option<Air>,
+    slow: Option<crate::bigprops::Slowdown>,
+}
+/// `PonderRopePose`
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Strands {
+    pub a: V,
+    pub b: V,
+    pub length: f32,
+    pub sag: f32,
+    pub floor: f32,
+}
+impl Strands {
+    fn to(self, o: Self, t: f32) -> Self {
+        let l = |a: f32, b: f32| a + (b - a) * t;
+        Self { a: std::array::from_fn(|i| l(self.a[i], o.a[i])), b: std::array::from_fn(|i| l(self.b[i], o.b[i])), length: l(self.length, o.length), sag: l(self.sag, o.sag), floor: self.floor }
+    }
+    /// `RopeStrandElement.renderLast`: the points the rope is drawn through, from its end to its start.
+    fn points(self) -> Vec<V> {
+        let knots = self.length.ceil() as i32 + 1;
+        let extra = self.length - knots as f32;
+        (0..knots)
+            .map(|i| {
+                let t = 1.0 - i as f32 / (knots as f32 + extra);
+                let y = (t - 0.5) * (t - 0.5) * 4.0;
+                let mut p: V = std::array::from_fn(|k| self.a[k] + (self.b[k] - self.a[k]) * t.max(0.0));
+                p[1] = (p[1] - (1.0 - y).clamp(0.0, 1.0) * self.sag).max(self.floor);
+                p
+            })
+            .collect()
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Rope {
+    pub pose: Pair<Strands>,
+    goal: Strands,
+}
+impl Rope {
+    pub fn points(&self, partial: f32) -> Vec<V> {
+        self.pose.0.to(self.pose.1, partial).points()
+    }
 }
 #[derive(Clone, Copy, Debug)]
 enum Target {
@@ -271,6 +350,13 @@ pub struct Stage {
     /// Предметы на ремнях по первой клетке ремня.
     pub belts: Belts,
     pub cracks: BTreeMap<P, i32>,
+    pub ropes: BTreeMap<Link, Rope>,
+    /// Scale and height of the view, and the shadow of the base plate.
+    pub zoom: Pair<f32>,
+    pub lift: Pair<f32>,
+    pub shadow: bool,
+    pub shade: Pair<V>,
+    pub tilt: f32,
     /// Частицы этого тика.
     pub sparks: Vec<Spark>,
     links: HashMap<Link, Obj>,
@@ -404,6 +490,12 @@ impl Stage {
             outlines: BTreeMap::new(),
             belts: BTreeMap::new(),
             cracks: BTreeMap::new(),
+            ropes: BTreeMap::new(),
+            zoom: Pair::default(),
+            lift: Pair::default(),
+            shadow: true,
+            shade: Pair::default(),
+            tilt: 0.0,
             sparks: vec![],
             links: HashMap::new(),
             runs: vec![],
@@ -432,6 +524,12 @@ impl Stage {
         self.outlines.clear();
         self.belts.clear();
         self.cracks.clear();
+        self.ropes.clear();
+        self.zoom = Pair::still(self.script.scale);
+        self.lift = Pair::still(self.script.y);
+        self.shadow = self.script.shadow;
+        self.shade = Pair::default();
+        self.tilt = 0.0;
         self.sparks.clear();
         self.links.clear();
         self.runs.clear();
@@ -480,12 +578,22 @@ impl Stage {
             for p in c.anim.values_mut() {
                 p.0 = p.1;
             }
+            if let Some(p) = &mut c.lean {
+                p.0 = p.1;
+            }
         }
         for s in &mut self.sections {
             s.fade.0 = s.fade.1;
             s.offset.0 = s.offset.1;
             s.turn.0 = s.turn.1;
         }
+        self.zoom.0 = self.zoom.1;
+        self.lift.0 = self.lift.1;
+        self.shade.0 = self.shade.1;
+        for r in self.ropes.values_mut() {
+            r.pose.0 = r.pose.1;
+        }
+        super::looks::tick(self);
         self.tick_actors();
         for t in self.texts.iter_mut().flatten() {
             t.fade.0 = t.fade.1;
@@ -509,7 +617,10 @@ impl Stage {
     }
 
     fn push_run(&mut self, total: u32, what: Act) {
-        let mut r = Run { left: total, total, what };
+        self.push_named(total, None, what);
+    }
+    fn push_named(&mut self, total: u32, id: Option<Link>, what: Act) {
+        let mut r = Run { left: total, total, id, what };
         if self.run(&mut r) {
             self.runs.push(r);
         }
@@ -551,8 +662,9 @@ impl Stage {
                     self.set_visible(*obj, false);
                 }
             }
-            Act::Move { obj, by, .. } | Act::Turn { obj, by, .. } => {
+            Act::Move { obj, by, ease, .. } | Act::Turn { obj, by, ease, .. } => {
                 let (obj, by) = (*obj, *by);
+                let ease = ease.clone();
                 let turn = matches!(r.what, Act::Turn { .. });
                 let Some(mut p) = self.pose(obj, turn) else { return false };
                 let goal = match &mut r.what {
@@ -562,7 +674,14 @@ impl Stage {
                 if first {
                     *goal = add(p.1, by);
                 }
-                p.1 = if left == 0 { *goal } else { std::array::from_fn(|i| p.1[i] + by[i] / total as f32) };
+                if ease != Ease::Linear && total > 0 {
+                    // `CustomAnimateElementInstruction`: only the step of the curve is added.
+                    let t = |left: u32| ease.at((total - left) as f32 / total as f32);
+                    let step = t(left) - t(left + 1);
+                    p.1 = std::array::from_fn(|i| p.1[i] + by[i] * step);
+                } else {
+                    p.1 = if left == 0 { *goal } else { std::array::from_fn(|i| p.1[i] + by[i] / total as f32) };
+                }
                 if total == 0 {
                     p.0 = p.1;
                 }
@@ -620,8 +739,8 @@ impl Stage {
                 for _ in 0..self.count(n) {
                     let mut p = at;
                     let mut v = motion;
-                    if spread {
-                        p = std::array::from_fn(|i| at[i].floor() + self.random());
+                    if spread > 0.0 {
+                        p = std::array::from_fn(|i| at[i].floor() + 0.5 + (self.random() - 0.5) * spread);
                     }
                     if jitter > 0.0 {
                         v = std::array::from_fn(|i| motion[i] + (self.random() * 2.0 - 1.0) * jitter);
@@ -633,8 +752,212 @@ impl Stage {
                     self.sparks.push(Spark::Kind { at: p, motion: v, kind: kind.clone() });
                 }
             }
+            what => {
+                if self.run_special(what, first, left, total) {
+                    r.left = 0;
+                }
+            }
         }
         r.left > 0
+    }
+
+    /// Steps of the flying mods; true — it ended by itself.
+    fn run_special(&mut self, what: &mut Act, first: bool, left: u32, total: u32) -> bool {
+        let done = if total == 0 { 1.0 } else { 1.0 - left as f32 / total as f32 };
+        let grown = |ticks: u32| if ticks == 0 { 1.0 } else { ((total - left) as f32 / ticks as f32).clamp(0.0, 1.0) };
+        let mix = |a: V, b: V, t: f32| -> V { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+        match what {
+            Act::Follow { slot, color, lo, hi, link, lag, was } => {
+                let Some(o) = self.section(*link).map(|s| s.offset.1) else { return true };
+                if first {
+                    *was = o;
+                }
+                let by = mix(*was, o, *lag);
+                *was = o;
+                self.outline(slot.clone(), Shape::Box(add(*lo, by), add(*hi, by)), *color, 1.0 / 16.0);
+            }
+            Act::Stretch { slot, color, width, a, b, grow, ease, was } => {
+                if first {
+                    *was = [a[0], b[0]];
+                }
+                let t = ease.at(grown(*grow));
+                let now = [mix(a[0], a[1], t), mix(b[0], b[1], t)];
+                self.outline(slot.clone(), Shape::Stretch([was[0], now[0]], [was[1], now[1]]), *color, *width);
+                *was = now;
+            }
+            Act::Wind { slot, color, width, lo, hi, dir, grow, line, was } => {
+                if first {
+                    let from: V = std::array::from_fn(|i| lo[i] + (hi[i] - lo[i]) * self.random());
+                    *line = [from, add(from, *dir)];
+                    *was = [from, from];
+                }
+                let (come, go) = (grown(*grow), if *grow == 0 { 1.0 } else { (left.saturating_sub(1) as f32 / *grow as f32).clamp(0.0, 1.0) });
+                let t = come.min(go);
+                let now = [mix(line[1], line[0], t), mix(line[0], line[1], t)];
+                let shape = if go < come { Shape::Stretch([line[1], line[1]], [was[0], now[0]]) } else { Shape::Stretch([was[1], now[1]], [line[0], line[0]]) };
+                self.outline(slot.clone(), shape, *color, *width);
+                *was = now;
+            }
+            Act::Airflow { slot, color, lo, hi, side, speed, spacing, start, stop } => {
+                let axis = side.iter().position(|v| *v != 0).unwrap_or(1);
+                let length = hi[axis] - lo[axis];
+                let (offset, whole) = (*speed / 20.0 * (total - left) as f32, *speed / 20.0 * total as f32);
+                let from = if *start { (offset - length).max(0.0) } else { offset - length };
+                let to = if *stop { offset.min(whole - length) } else { offset };
+                let (mut a, mut b) = (*lo, *hi);
+                if side[axis] > 0 { b[axis] = a[axis] } else { a[axis] = b[axis] }
+                for i in (from / *spacing).ceil() as i32..=(to / *spacing).floor() as i32 {
+                    let by = (offset - i as f32 * *spacing) * side[axis] as f32;
+                    let (mut p, mut q) = (a, b);
+                    p[axis] += by;
+                    q[axis] += by;
+                    self.outline(format!("{slot} {i}"), Shape::Box(p, q), *color, 1.0 / 32.0);
+                }
+            }
+            Act::Zoom { from, to } => {
+                if first {
+                    *from = self.zoom.1;
+                }
+                self.zoom.1 = *from + (*to - *from) * Ease::Smooth.at(done);
+            }
+            Act::Lift { from, to, ease } => {
+                if first {
+                    *from = self.lift.1;
+                }
+                // One tick longer than its movement.
+                self.lift.1 = *from + (*to - *from) * ease.at(grown(total.saturating_sub(1)));
+            }
+            Act::Shadow { by, ease } => {
+                if total <= 1 {
+                    self.shade = Pair::still(by.map(|v| v * ease.at(1.0)));
+                } else {
+                    let step = ease.at(done) - ease.at(1.0 - (left + 1) as f32 / total as f32);
+                    self.shade.1 = std::array::from_fn(|i| self.shade.1[i] + by[i] * step);
+                }
+            }
+            Act::Height { at, a, b, ease, radial } => {
+                let v = if total == 0 { *b } else { *a + (*b - *a) * ease.at(done) };
+                let Some(c) = self.cells.get_mut(at) else { return true };
+                c.data.insert("Radial".into(), Value::Bool(*radial));
+                let p = c.anim.entry(Anim::Height).or_insert(Pair::still(v));
+                p.1 = v;
+                if first {
+                    p.0 = v;
+                }
+            }
+            Act::Tilt { link, at, direct, back } => {
+                let turn = self.section(*link).map_or([0.0; 3], |s| s.turn.1);
+                // `rotateX(-x).rotateZ(-z).rotateY(-y)` of the upward vector.
+                let mut v = rotate([0.0, 1.0, 0.0], [-turn[0], 0.0, 0.0]);
+                v = rotate(v, [0.0, 0.0, -turn[2]]);
+                v = rotate(v, [0.0, -turn[1], 0.0]);
+                let mut t = if *direct { 1.0 } else { done };
+                if *back {
+                    t = 1.0 - t;
+                }
+                let v = mix([0.0, 1.0, 0.0], v, t);
+                if let Some(c) = self.cells.get_mut(at) {
+                    c.lean.get_or_insert(Pair::still([0.0, 1.0, 0.0])).1 = v;
+                }
+            }
+            Act::Rotor(r) => return self.run_rotor(r),
+            Act::Air { side, air } => self.gust(*side, &air.clone(), air.speed / 20.0, air.amount),
+            Act::Borehead { at, link, axis, slowing } => {
+                let speed = super::looks::borehead(self, *at);
+                let Some(s) = self.section_mut(*link) else { return false };
+                s.turn.1[*axis] += speed;
+                return *slowing && s.turn.1.iter().map(|v| v * v).sum::<f32>().sqrt() < 0.1;
+            }
+            Act::Rope { link, from, to, ease } => {
+                let Some(r) = self.ropes.get_mut(link) else { return true };
+                if first {
+                    *from = r.pose.1;
+                }
+                r.pose.1 = from.to(*to, ease.at(done));
+            }
+            Act::Flutter { link, speed } => {
+                let time = self.time;
+                if let Some(Obj::Actor(i)) = self.links.get(link) {
+                    self.actors[*i].flap.1 = speed.map_or(0.0, |s| ((time % 100) as f32 * s).sin() + 1.0);
+                }
+            }
+            Act::Perch { link, on, at } => {
+                let Some(s) = self.section(*on) else { return true };
+                let (o, turn, pivot) = (s.offset.1, s.turn.1, s.pivot);
+                let d = rotate(std::array::from_fn(|i| at[i] - pivot[i]), turn);
+                let to: V = std::array::from_fn(|i| d[i] + pivot[i] + o[i] - at[i]);
+                if let Some(Obj::Actor(i)) = self.links.get(link) {
+                    let a = &mut self.actors[*i].offset;
+                    a.1 = to;
+                    if left + 2 >= total {
+                        a.0 = to;
+                    }
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Whether a borehead turns now.
+    pub fn drilling(&self) -> bool {
+        self.runs.iter().any(|r| matches!(r.what, Act::Borehead { slowing: false, .. }))
+    }
+    fn section(&self, l: Link) -> Option<&Section> {
+        self.target(Target::Link(l)).map(|i| &self.sections[i])
+    }
+    fn section_mut(&mut self, l: Link) -> Option<&mut Section> {
+        self.target(Target::Link(l)).map(|i| &mut self.sections[i])
+    }
+
+    /// `PropellerRotateInstruction.tick`
+    fn run_rotor(&mut self, r: &mut Rotor) -> bool {
+        let Some(angle) = self.cells.get(&r.at).map(|c| c.anim.get(&Anim::Bearing).map_or(0.0, |p| p.1)) else { return true };
+        let (mut angle, mut stopped) = (angle, false);
+        if let Some(s) = &mut r.slow {
+            stopped = s.step();
+            r.speed = s.speed() as f32;
+            angle = s.angle() as f32;
+        } else {
+            r.speed += (r.rpm * 0.3 - r.speed) * 0.4 / r.sails.sqrt();
+            angle += r.speed;
+        }
+        if let Some(a) = r.air.clone() {
+            self.gust(r.side, &a, r.speed * a.speed / 200.0, r.speed.abs() * a.amount / 10.0);
+        }
+        for l in r.links.clone() {
+            self.face(l, r.side, angle, false);
+        }
+        if let Some(c) = self.cells.get_mut(&r.at) {
+            c.anim.entry(Anim::Bearing).or_default().1 = angle;
+        }
+        stopped
+    }
+    /// Turn a section to `angle` around the axis of `side`.
+    fn face(&mut self, l: Link, side: P, angle: f32, jump: bool) {
+        let Some(s) = self.section_mut(l) else { return };
+        for i in (0..3).filter(|&i| side[i] != 0) {
+            s.turn.1[i] = angle;
+        }
+        if jump {
+            s.turn.0 = s.turn.1;
+        }
+    }
+    /// `ParticleSpawner.tick`
+    fn gust(&mut self, side: P, a: &Air, speed: f32, amount: f32) {
+        let (offset, turn, pivot) = a.link.and_then(|l| self.section(l)).map_or(([0.0; 3], [0.0; 3], [0.0; 3]), |s| (s.offset.1, s.turn.1, s.pivot));
+        let axis = side.iter().position(|v| *v != 0).unwrap_or(1);
+        let n = amount + self.random() - 1.0;
+        for _ in 0..n.ceil().max(0.0) as u32 {
+            let r = a.radius * self.random().sqrt();
+            let (sin, cos) = (std::f32::consts::TAU * self.random()).sin_cos();
+            let mut p = center(a.at);
+            p[(axis + 1) % 3] += cos * r + self.random() - 0.5;
+            p[(axis + 2) % 3] += sin * r + self.random() - 0.5;
+            let p = rotate(std::array::from_fn(|i| p[i] - pivot[i]), turn);
+            let at = std::array::from_fn(|i| p[i] + pivot[i] + offset[i]);
+            self.sparks.push(Spark::Gust { at, motion: rotate(side.map(|v| v as f32 * speed), turn), solid: a.solid });
+        }
     }
 
     fn count(&mut self, n: f32) -> u32 {
@@ -692,10 +1015,15 @@ impl Stage {
     fn outline(&mut self, slot: String, shape: Shape, color: u32, width: f32) {
         let (lo, hi) = match shape {
             Shape::Box(a, b) => (a, b),
+            Shape::Stretch(a, b) => (a[0], b[0]),
             _ => ([0.0; 3], [0.0; 3]),
         };
+        let ends = if let Shape::Stretch(a, b) = &shape { Some((*a, *b)) } else { None };
         let o = self.outlines.entry(slot).or_insert_with(|| Outline { shape: shape.clone(), color, width, lo: Pair::still(lo), hi: Pair::still(hi), keep: 1 });
         (o.shape, o.color, o.width, o.keep) = (shape, color, width, 1);
+        if let Some((a, b)) = ends {
+            (o.lo, o.hi) = (Pair(a[0], a[1]), Pair(b[0], b[1]));
+        }
     }
     fn tick_outlines(&mut self) {
         self.outlines.retain(|_, o| {
@@ -731,7 +1059,102 @@ impl Stage {
             Op::Wait(_) | Op::Keyframe { .. } => {}
             Op::Finish => self.finished = true,
             Op::NextUp(on) => self.next_up = *on,
-            Op::Camera(t) => self.turn += t,
+            Op::Camera { turn, tilt } => {
+                self.turn += turn;
+                self.tilt += tilt;
+            }
+            Op::Zoom { to, ticks } => self.push_run(*ticks, Act::Zoom { from: 0.0, to: *to }),
+            Op::Lift { to, ticks, ease } => self.push_run(ticks + 1, Act::Lift { from: 0.0, to: *to, ease: ease.clone() }),
+            Op::Shadow { by: None, .. } => self.shadow = !self.shadow,
+            Op::Shadow { by: Some(by), ticks, ease } => self.push_run(*ticks, Act::Shadow { by: *by, ease: ease.clone() }),
+            Op::Signal { cells, power } => {
+                for p in cells.each() {
+                    let Some(c) = self.cells.get_mut(&p).filter(|c| !c.air()) else { continue };
+                    let key = match c.block() {
+                        b if b.ends_with("nixie_tube") => Some("RedstoneStrength"),
+                        "create:analog_lever" => Some("State"),
+                        "aeronautics:adjustable_burner" | "aeronautics:steam_vent" => Some("SignalStrength"),
+                        _ => None,
+                    };
+                    if let Some(k) = key {
+                        let set = Map::from_iter([(k.to_owned(), Value::from(*power))]);
+                        c.data.extend(set.clone());
+                        c.calls.push((time, Call::Data(set)));
+                    }
+                    let on = if *power > 0 { "true" } else { "false" };
+                    for (key, v) in [("lit", on), ("powered", on), ("power", power.to_string().as_str())] {
+                        if prop(&c.state, key).is_some() {
+                            c.state = with(&c.state, key, v);
+                            break;
+                        }
+                    }
+                }
+            }
+            Op::Height { at, a, b, ticks, ease, radial } => self.push_run(*ticks, Act::Height { at: *at, a: *a, b: *b, ease: ease.clone(), radial: *radial }),
+            Op::Tilt { link, at, ticks, direct, back } => self.push_run(*ticks, Act::Tilt { link: *link, at: *at, direct: *direct, back: *back }),
+            Op::Propeller { run, at, link, side, rpm, sails } => {
+                let r = Rotor { at: *at, side: *side, links: vec![*link], rpm: *rpm, speed: 0.0, sails: *sails, air: None, slow: None };
+                self.push_named(ENDLESS, Some(*run), Act::Rotor(Box::new(r)));
+            }
+            Op::Spin { run, what } => {
+                let mut runs = std::mem::take(&mut self.runs);
+                if let Some(Run { what: Act::Rotor(r), .. }) = runs.iter_mut().find(|r| r.id == Some(*run)) {
+                    let angle = self.cells.get(&r.at).and_then(|c| c.anim.get(&Anim::Bearing)).map_or(0.0, |p| p.1);
+                    match what {
+                        Spin::Air(a) => r.air = a.clone(),
+                        Spin::Add(l) => {
+                            r.links.push(*l);
+                            self.face(*l, r.side, angle, true);
+                        }
+                        Spin::Rate(v) => r.rpm = *v,
+                        Spin::Stop(ticks) => r.slow = Some(crate::bigprops::Slowdown::lasting(f64::from(*ticks), f64::from(angle), f64::from(r.speed), 90.0)),
+                    }
+                }
+                self.runs = runs;
+            }
+            Op::Air { run, side, ticks, air } => self.push_named(*ticks, Some(*run), Act::Air { side: *side, air: air.clone() }),
+            Op::End(run) => self.runs.retain(|r| r.id != Some(*run)),
+            Op::Borehead { run, at, link, axis, rpm } => {
+                if let Some(c) = self.cells.get_mut(at) {
+                    c.rpm = *rpm;
+                }
+                self.push_named(ENDLESS, Some(*run), Act::Borehead { at: *at, link: *link, axis: *axis, slowing: false });
+            }
+            Op::BoreheadStop { run, at, now } => {
+                if let Some(c) = self.cells.get_mut(at) {
+                    c.rpm = 0.0;
+                }
+                if *now {
+                    self.runs.retain(|r| r.id != Some(*run));
+                } else if let Some(Run { what: Act::Borehead { slowing, .. }, .. }) = self.runs.iter_mut().find(|r| r.id == Some(*run)) {
+                    *slowing = true;
+                }
+            }
+            Op::Rope { link, a, b, length, sag, floor } => {
+                let s = Strands { a: *a, b: *b, length: *length, sag: *sag, floor: *floor };
+                self.ropes.insert(*link, Rope { pose: Pair::still(s), goal: s });
+            }
+            Op::RopeTo { link, to: Strand { a, b, length, sag }, ticks, ease } => {
+                let Some(r) = self.ropes.get_mut(link) else { return };
+                r.goal = Strands { a: a.unwrap_or(r.goal.a), b: b.unwrap_or(r.goal.b), length: length.unwrap_or(r.goal.length), sag: sag.unwrap_or(r.goal.sag), floor: r.goal.floor };
+                let to = r.goal;
+                self.push_run(*ticks, Act::Rope { link: *link, from: to, to, ease: ease.clone() });
+            }
+            Op::Flutter { link, speed, ticks } => self.push_run(*ticks, Act::Flutter { link: *link, speed: *speed }),
+            Op::Perch { link, on, at, ticks } => self.push_run(*ticks, Act::Perch { link: *link, on: *on, at: *at }),
+            Op::Stretch { color, slot, a, b, width, ticks, hold, ease } => {
+                let act = Act::Stretch { slot: slot.clone(), color: *color, width: *width, a: *a, b: *b, grow: *ticks, ease: ease.clone(), was: [a[0], b[0]] };
+                self.push_run(ticks + hold, act);
+            }
+            Op::Wind { color, slot, lo, hi, dir, width, ticks, hold } => {
+                let act = Act::Wind { slot: slot.clone(), color: *color, width: *width, lo: *lo, hi: *hi, dir: *dir, grow: *ticks, line: [[0.0; 3]; 2], was: [[0.0; 3]; 2] };
+                self.push_run(2 * ticks + hold + 1, act);
+            }
+            Op::Airflow { color, lo, hi, side, speed, spacing, ticks, start, stop } => {
+                let act = Act::Airflow { slot: format!("air {}", self.next), color: *color, lo: *lo, hi: *hi, side: *side, speed: *speed, spacing: *spacing, start: *start, stop: *stop };
+                self.push_run(*ticks, act);
+            }
+            Op::Crumble { lo, hi, state } => self.sparks.push(Spark::Crumble { lo: *lo, hi: *hi, state: w.full(state) }),
             Op::Show { cells, side, into, link, ticks } => {
                 let i = self.sections.len();
                 self.sections.push(Section::new(cells, *side));
@@ -749,7 +1172,7 @@ impl Stage {
                 let i = self.split(cells, *side);
                 self.push_run(15, Act::FadeOut { obj: Obj::Section(i) });
             }
-            Op::HideLink { link, side } => {
+            Op::HideLink { link, side, ticks } => {
                 let Some(&obj) = self.links.get(link) else { return };
                 // Исчезают в сторону `side`: вектор появления — обратный.
                 let dir = side.map(|v| -v * 0.5);
@@ -758,20 +1181,20 @@ impl Stage {
                     Obj::Actor(i) => self.actors[i].fade_dir = dir,
                     _ => {}
                 }
-                self.push_run(15, Act::FadeOut { obj });
+                self.push_run(*ticks, Act::FadeOut { obj });
             }
             Op::Detach { cells, link } => {
                 let i = self.split(cells, [0.0; 3]);
                 self.links.insert(*link, Obj::Section(i));
             }
-            Op::Turn { link, by, ticks } => {
+            Op::Turn { link, by, ticks, ease } => {
                 if let Some(&obj) = self.links.get(link) {
-                    self.push_run(*ticks, Act::Turn { obj, by: *by, goal: [0.0; 3] });
+                    self.push_run(*ticks, Act::Turn { obj, by: *by, goal: [0.0; 3], ease: ease.clone() });
                 }
             }
-            Op::Move { link, by, ticks } => {
+            Op::Move { link, by, ticks, ease } => {
                 if let Some(&obj) = self.links.get(link) {
-                    self.push_run(*ticks, Act::Move { obj, by: *by, goal: [0.0; 3] });
+                    self.push_run(*ticks, Act::Move { obj, by: *by, goal: [0.0; 3], ease: ease.clone() });
                 }
             }
             Op::Pivot { link, at } => {
@@ -793,7 +1216,7 @@ impl Stage {
             }
             Op::Change { cells, change, dust } => {
                 for p in cells.each().collect::<Vec<_>>() {
-                    let Some(c) = self.cells.get(&p).filter(|c| !c.air()) else { continue };
+                    let Some(c) = self.cells.get(&p).filter(|c| !c.air() && change.only.as_deref().is_none_or(|b| b == c.block())) else { continue };
                     let state = changed(&c.state, change, w);
                     self.debris(p, *dust);
                     self.put_state(p, state);
@@ -824,10 +1247,14 @@ impl Stage {
                     self.cracks.insert(*p, n);
                 }
             }
-            Op::Speed { cells, rpm, times } => {
+            Op::Speed { cells, rpm, times, swivel } => {
                 for p in cells.each() {
                     if let Some(c) = self.cells.get_mut(&p) {
                         let new = rpm.unwrap_or(c.rpm) * times;
+                        if *swivel && c.block() == "simulated:swivel_bearing" {
+                            c.data.insert("SwivelCog".into(), Value::Object(Map::from_iter([("Speed".to_owned(), Value::from(-new))])));
+                            continue;
+                        }
                         if new != c.rpm {
                             c.spun = time;
                         }
@@ -842,7 +1269,12 @@ impl Stage {
             Op::Data { cells, set } => {
                 for p in cells.each() {
                     if let Some(c) = self.cells.get_mut(&p) {
-                        c.data.extend(set.iter().map(|(k, v)| (k.clone(), v.clone())));
+                        for (k, v) in set {
+                            match (c.data.get_mut(k), v) {
+                                (Some(Value::Object(old)), Value::Object(new)) => old.extend(new.clone()),
+                                _ => _ = c.data.insert(k.clone(), v.clone()),
+                            }
+                        }
                         c.calls.push((time, Call::Data(set.clone())));
                     }
                 }
@@ -925,6 +1357,7 @@ impl Stage {
                     if let Some(Obj::Entity(i)) = self.links.get(l) {
                         self.entities[*i] = None;
                     }
+                    self.ropes.remove(l);
                 }
                 Who::Type(k, below) => {
                     for e in &mut self.entities {
@@ -958,7 +1391,10 @@ impl Stage {
                 self.inputs.push(Some(Shown { what: input.clone(), fade: Pair::default() }));
                 self.push_run(ticks + 10, Act::Input(self.inputs.len() - 1));
             }
-            Op::Box { color, slot, lo, hi, ticks } => {
+            Op::Box { color, slot, lo, hi, ticks, follow: Some((link, lag)) } => {
+                self.push_run(*ticks, Act::Follow { slot: slot.clone(), color: *color, lo: *lo, hi: *hi, link: *link, lag: *lag, was: [0.0; 3] })
+            }
+            Op::Box { color, slot, lo, hi, ticks, .. } => {
                 self.push_run(*ticks, Act::Outline { slot: slot.clone(), color: *color, width: 1.0 / 16.0, shape: Shape::Box(*lo, *hi), point: None })
             }
             Op::Outline { color, slot, cells, ticks } => {
@@ -1378,6 +1814,7 @@ pub(crate) mod tests {
         let mut out: Vec<_> = std::fs::read_dir(root().join("assets/physblock/ponder/scenes"))
             .unwrap()
             .flatten()
+            .filter(|f| f.path().is_file())
             .map(|f| {
                 let text = std::fs::read_to_string(f.path()).unwrap();
                 Arc::new(Script::parse(&text, "physblock").unwrap_or_else(|e| panic!("{:?}: {e}", f.file_name())))

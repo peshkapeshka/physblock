@@ -20,6 +20,9 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         generation: u64,
         /// Вершины в координатах тела; в `light` — собственный свет блока (0..15).
         vertices: Vec<Vertex>,
+        /// The same for water and blocks with see-through faces. Drawn after everything else of the body:
+        /// they hide what is drawn behind them later, such as the digits in a nixie tube.
+        clear: Vec<Vertex>,
         live: Vec<Live>,
         /// Клетки, где может стоять блок-сущность, и была ли она, когда собирали сетку.
         present: Vec<(usize, bool)>,
@@ -62,6 +65,182 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         }
     }
 
+    /// The block's faces as the world draws them next to the body's own blocks: connected textures
+    /// (`ConnectedTextureBehaviour`, here the game's `optifine/ctm` rules), and no faces between
+    /// blocks that hide them (`skipRendering`: glass beside glass).
+    fn join(game: &Game<'_>, id: BlockStateId, cell: [i32; 3], at: &std::collections::HashMap<[i32; 3], BlockStateId>, drawn: &mut Vec<Vertex>) {
+        use horizon_client_render::connected::{Pick, TileLayer};
+        use horizon_optifine::ctm::connect::{Axes, Face};
+        let render = &game.pack.render;
+        let sprite = |layer: u32| game.pack.layer_names.get(&layer).and_then(|name| game.gui.atlas.sprites.get(name)).copied();
+        let Ok(models) = render.model_catalog.collect_seeded(id, 42) else { return };
+        let faces: Vec<_> = models.iter().flat_map(|(_, m)| &m.faces).filter_map(|f| Some((f, sprite(f.layer)?))).collect();
+        // `emit_model_faces` gives four vertices per face, in this order.
+        if faces.len() * 4 != drawn.len() {
+            return;
+        }
+        let beside = |d: [i32; 3]| at.get(&std::array::from_fn(|i| cell[i] + d[i])).copied();
+        const STEPS: [[i32; 3]; 6] = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
+        let mut kept = 0;
+        for (i, (face, own)) in faces.iter().enumerate() {
+            if let Some(side) = face.quad.cull
+                && let Some(other) = beside(STEPS[side as usize])
+                && game.pack.context.tables.visibility.skip_rendering(id, other, horizon_core::geometry::Direction::ALL[side as usize], true).unwrap_or(false)
+            {
+                continue;
+            }
+            let pick = if render.connected.is_empty() {
+                Pick::Keep
+            } else {
+                render.connected.pick(
+                    id.0,
+                    face.layer as u16,
+                    Face::ALL[face.quad.facing as usize],
+                    cell,
+                    |d| beside(d).map_or(0, |s| s.0),
+                    || None,
+                    || Axes::texture(&face.quad.positions, &face.quad.uv),
+                    |_| {},
+                )
+            };
+            let tile = match pick {
+                Pick::Tile(TileLayer::Layer { layer, .. }) => sprite(u32::from(layer)),
+                _ => None,
+            };
+            for k in 0..4 {
+                let mut v = drawn[i * 4 + k];
+                if let Some(t) = tile {
+                    let part = |x: f32, from: f32, to: f32| if to == from { 0.0 } else { (x - from) / (to - from) };
+                    v.uv = [
+                        t.u0 + part(v.uv[0], own.u0, own.u1) * (t.u1 - t.u0),
+                        t.v0 + part(v.uv[1], own.v0, own.v1) * (t.v1 - t.v0),
+                    ];
+                }
+                drawn[kept] = v;
+                kept += 1;
+            }
+        }
+        drawn.truncate(kept);
+    }
+
+    /// The liquid of a state and its level: water, lava and everything waterlogged.
+    fn liquid(state: &str) -> Option<(bool, u8)> {
+        let level = || state.split_once("level=").and_then(|(_, l)| l.trim_end_matches(']').split(',').next()?.parse().ok()).unwrap_or(0);
+        match state.split('[').next() {
+            Some("minecraft:water") => Some((false, level())),
+            Some("minecraft:lava") => Some((true, level())),
+            _ => state.contains("waterlogged=true").then_some((false, 0)),
+        }
+    }
+
+    /// `LiquidBlockRenderer.tesselate`: the surface slopes to the neighbours, and sides against the same
+    /// liquid or a full block are left out.
+    fn pour(
+        game: &Game<'_>,
+        cell: [i32; 3],
+        (lava, level): (bool, u8),
+        wet: &std::collections::HashMap<[i32; 3], (bool, u8)>,
+        solid: &std::collections::HashSet<[i32; 3]>,
+        out: &mut Vec<Vertex>,
+    ) {
+        let sprite = |name: &str| {
+            let render = &game.pack.render;
+            let layer = render.sprite_layers.get(name).or_else(|| render.sprite_layers.get(name.strip_prefix("minecraft:")?))?;
+            game.pack.layer_names.get(layer).and_then(|n| game.gui.atlas.sprites.get(n)).map(|s| [s.u0, s.v0, s.u1, s.v1])
+        };
+        let (still, flow) = if lava { ("minecraft:block/lava_still", "minecraft:block/lava_flow") } else { ("minecraft:block/water_still", "minecraft:block/water_flow") };
+        let Some(still) = sprite(still) else { return };
+        let flow = sprite(flow).unwrap_or(still);
+        let at = |d: [i32; 3]| -> [i32; 3] { std::array::from_fn(|i| cell[i] + d[i]) };
+        let same = |p: [i32; 3]| wet.get(&p).is_some_and(|w| w.0 == lava);
+        let tall = |level: u8| if level == 0 || level > 7 { 8.0 / 9.0 } else { f32::from(8 - level) / 9.0 };
+        let height = |d: [i32; 3]| {
+            let p = at(d);
+            match wet.get(&p) {
+                Some(w) if w.0 == lava => if same([p[0], p[1] + 1, p[2]]) { 1.0 } else { tall(w.1) },
+                _ if solid.contains(&p) => -1.0,
+                _ => 0.0,
+            }
+        };
+        let own = if same(at([0, 1, 0])) { 1.0 } else { tall(level) };
+        // `calculateAverageHeight`
+        let corner = |x: i32, z: i32| -> f32 {
+            let (a, b) = (height([x, 0, 0]), height([0, 0, z]));
+            if own >= 1.0 || a >= 1.0 || b >= 1.0 {
+                return 1.0;
+            }
+            let (mut sum, mut weight) = (0.0, 0.0);
+            let mut add = |h: f32| {
+                if h >= 0.8 {
+                    sum += h * 10.0;
+                    weight += 10.0;
+                } else if h >= 0.0 {
+                    sum += h;
+                    weight += 1.0;
+                }
+            };
+            if a > 0.0 || b > 0.0 {
+                let c = height([x, 0, z]);
+                if c >= 1.0 {
+                    return 1.0;
+                }
+                add(c);
+            }
+            add(own);
+            add(a);
+            add(b);
+            sum / weight
+        };
+        let (nw, ne, sw, se) = (corner(-1, -1), corner(1, -1), corner(-1, 1), corner(1, 1));
+        let color = horizon_client::mobs::render::abgr(if lava { 0xFFFF_FFFF } else { 0xFF3F_76E4 });
+        let light = if lava { 15 } else { 0 };
+        let mut quad = |n: [i8; 3], [u0, v0, u1, v1]: [f32; 4], corners: [([f32; 3], [f32; 2]); 4], both: bool| {
+            let mut put = |sign: i8, order: [usize; 4]| {
+                for k in order {
+                    let (pos, uv) = corners[k];
+                    out.push(Vertex {
+                        pos: std::array::from_fn(|i| pos[i] + cell[i] as f32),
+                        uv: [u0 + uv[0] * (u1 - u0), v0 + uv[1] * (v1 - v0)],
+                        layer: 0,
+                        color,
+                        light,
+                        normal: horizon_client::mesher::cull_back([n[0] * sign, n[1] * sign, n[2] * sign, 127]),
+                        glint_uv: [0.0, 0.0],
+                    });
+                }
+            };
+            put(1, [0, 1, 2, 3]);
+            if both {
+                put(-1, [3, 2, 1, 0]);
+            }
+        };
+        if !same(at([0, 1, 0])) {
+            quad([0, 127, 0], still, [([0.0, nw, 0.0], [0.0, 0.0]), ([0.0, sw, 1.0], [0.0, 1.0]), ([1.0, se, 1.0], [1.0, 1.0]), ([1.0, ne, 0.0], [1.0, 0.0])], true);
+        }
+        let shut = |d: [i32; 3]| same(at(d)) || solid.contains(&at(d));
+        if !shut([0, -1, 0]) {
+            quad([0, -127, 0], still, [([0.0, 0.001, 1.0], [0.0, 1.0]), ([0.0, 0.001, 0.0], [0.0, 0.0]), ([1.0, 0.001, 0.0], [1.0, 0.0]), ([1.0, 0.001, 1.0], [1.0, 1.0])], false);
+        }
+        // Left and right corner of each side, seen from outside.
+        for (d, l, r) in [
+            ([0, 0, -1], ([1.0, 0.001], ne), ([0.0, 0.001], nw)),
+            ([0, 0, 1], ([0.0, 0.999], sw), ([1.0, 0.999], se)),
+            ([-1, 0, 0], ([0.001, 0.0], nw), ([0.001, 1.0], sw)),
+            ([1, 0, 0], ([0.999, 1.0], se), ([0.999, 0.0], ne)),
+        ] {
+            if shut(d) {
+                continue;
+            }
+            let (([lx, lz], lh), ([rx, rz], rh)) = (l, r);
+            quad(d.map(|v| v as i8 * 127), flow, [
+                ([lx, lh, lz], [0.0, (1.0 - lh) * 0.5]),
+                ([lx, 0.0, lz], [0.0, 0.5]),
+                ([rx, 0.0, rz], [0.5, 0.5]),
+                ([rx, rh, rz], [0.5, (1.0 - rh) * 0.5]),
+            ], true);
+        }
+    }
+
     fn build(game: &Game<'_>, b: &body::DrawBody, plot: Option<[i32; 3]>, generation: u64) -> Mesh {
         let ids: Vec<Option<BlockStateId>> = b.cells.iter().map(|c| state_id(game, &c.state)).collect();
         let tables = &game.pack.context.tables;
@@ -70,12 +249,21 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             .filter(|(c, id)| !c.sliding && id.is_some_and(|id| tables.opaque_cube(id)))
             .map(|(c, _)| c.cell)
             .collect();
-        let mut mesh = Mesh { version: b.version, generation, vertices: Vec::new(), live: Vec::new(), present: Vec::new() };
+        let at: std::collections::HashMap<[i32; 3], BlockStateId> = b.cells.iter().zip(&ids)
+            .filter(|(c, _)| !c.sliding)
+            .filter_map(|(c, id)| Some((c.cell, (*id)?)))
+            .collect();
+        let wet: std::collections::HashMap<[i32; 3], (bool, u8)> =
+            b.cells.iter().filter(|c| !c.sliding).filter_map(|c| Some((c.cell, liquid(&c.state)?))).collect();
+        let mut mesh = Mesh { version: b.version, generation, vertices: Vec::new(), clear: Vec::new(), live: Vec::new(), present: Vec::new() };
         let mut drawn: Vec<Vertex> = Vec::new();
         for (index, (c, id)) in b.cells.iter().zip(&ids).enumerate() {
             let real = plot_entity(game, plot, c).is_some();
             if !c.own {
                 mesh.present.push((index, real));
+            }
+            if let Some(w) = wet.get(&c.cell) {
+                pour(game, c.cell, *w, &wet, &solid, &mut mesh.clear);
             }
             let Some(id) = *id else { continue };
             let facts = game.res.facts().get(id);
@@ -91,7 +279,13 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             drawn.clear();
             // BlockModelResolver.update: seed модели 42 (как у block display).
             game.tinted_block_model_vertices(id, 42, glam::Mat4::IDENTITY, |_| 0, true, |i| game.default_block_tint(id, i), &mut drawn);
+            if !c.sliding {
+                join(game, id, c.cell, &at, &mut drawn);
+            }
             let own = u32::from(facts.emission.min(15));
+            let see_through = game.pack.render.model_catalog.collect_seeded(id, 42)
+                .is_ok_and(|models| models.iter().any(|(_, model)| model.faces.iter().any(|f| f.translucent)));
+            let list = if see_through { &mut mesh.clear } else { &mut mesh.vertices };
             for face in drawn.chunks(4) {
                 let hidden = face.len() == 4 && (0..3).any(|axis| {
                     [(0.0f32, -1), (1.0, 1)].into_iter().any(|(plane, step)| {
@@ -105,7 +299,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
                 if hidden {
                     continue;
                 }
-                mesh.vertices.extend(face.iter().map(|v| Vertex {
+                list.extend(face.iter().map(|v| Vertex {
                     pos: std::array::from_fn(|i| v.pos[i] + c.cell[i] as f32),
                     light: own,
                     // Задние стороны граней не рисуются, как у блоков мира: иначе у пыли редстоуна
@@ -135,11 +329,11 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
 
     /// Сетка в позе кадра. Свет — плавный, как у ванильных блоков: каждая вершина берёт среднее
     /// света клеток мира вокруг точки в полублоке от грани (так же, как `kin_display`).
-    fn place(game: &Game<'_>, mesh: &Mesh, origin: glam::DVec3, camera: glam::DVec3, q: glam::Quat, lights: &mut Lights, out: &mut Vec<Vertex>) {
+    fn place(game: &Game<'_>, vertices: &[Vertex], origin: glam::DVec3, camera: glam::DVec3, q: glam::Quat, lights: &mut Lights, out: &mut Vec<Vertex>) {
         let from = (origin - camera).as_vec3();
         let turn = glam::Mat3::from_quat(q);
-        out.reserve(mesh.vertices.len());
-        for v in &mesh.vertices {
+        out.reserve(vertices.len());
+        for v in vertices {
             let pos = turn * glam::Vec3::from_array(v.pos) + from;
             let normal = turned(turn, v.normal);
             let p: [f64; 3] = std::array::from_fn(|i| f64::from(pos[i]) + camera[i] + f64::from(normal[i]) / 127.0 * 0.5 - 0.5);
@@ -215,7 +409,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             meshes.insert(b.body, build(game, b, plot, generation));
         }
         let mesh = &meshes[&b.body];
-        place(game, mesh, origin, camera, q, &mut lights, out);
+        place(game, &mesh.vertices, origin, camera, q, &mut lights, out);
         let inverse = q.inverse();
         for live in &mesh.live {
             let c = &b.cells[live.index];
@@ -294,7 +488,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             if !live.meshed {
                 game.block_model_vertices(id, 42, matrix, light, true, out);
             }
-            if name == "create:blaze_burner" {
+            if name == "create:blaze_burner" || name == "createaddition:liquid_blaze_burner" {
                 // Add its actor parts after static per-vertex lighting; only
                 // the Blaze, not the cage or nearby cells, is full-bright.
                 for (asset, local) in body::mounted_blaze_parts(&c.state, b.body, c.cell, partial, game.animation_time()) {
@@ -315,6 +509,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             }
             body::end_drawing();
         }
+        place(game, &mesh.clear, origin, camera, q, &mut lights, out);
         if seen.camera {
             game.lit_entity(start..out.len());
         } else {

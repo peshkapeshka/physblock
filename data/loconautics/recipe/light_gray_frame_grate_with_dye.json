@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "#loconautics:grates/frame",
+    "#c:dyes/light_gray"
+  ],
+  "result": {
+    "id": "loconautics:light_gray_frame_grate",
+    "count": 1
+  }
+}

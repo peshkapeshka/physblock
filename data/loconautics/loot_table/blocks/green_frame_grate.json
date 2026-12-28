@@ -1,0 +1,34 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "loconautics:green_frame_grate",
+          "modifier": {
+            "type": "minecraft:copy_state",
+            "block": "loconautics:green_frame_grate",
+            "properties": [
+              "wrap"
+            ],
+            "condition": {
+              "type": "minecraft:inverted",
+              "term": {
+                "type": "minecraft:match_block",
+                "blocks": "loconautics:green_frame_grate",
+                "state": {
+                  "wrap": "none"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "condition": {
+        "type": "minecraft:survives_explosion"
+      }
+    }
+  ]
+}

@@ -486,6 +486,10 @@ fn keeper(dim:&str,graph:u128)->Option<&'static str>{
     if !network::spans_portal(dim,graph) || !server().worlds.contains_key(other){return None;}
     Some(other)
 }
+/// Signals and signal groups of one rail network.
+pub(super) fn signals_on(dim:&str,graph:u128)->(usize,usize){
+    server().worlds.get(dim).and_then(|w|w.sections.get(&graph)).map_or((0,0),sections::Graph::counts)
+}
 fn shifted(p:EdgePosition,from:&str,to:&str)->Option<EdgePosition>{network::convert_edge(p,from,to)}
 fn shifted_route(route:&[Nodes],from:&str,to:&str)->Vec<Nodes>{
     route.iter().map(|n|n.map(|k|network::convert_node(k,from,to))).collect()

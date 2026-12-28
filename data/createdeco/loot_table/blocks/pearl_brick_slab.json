@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:block",
+  "pools": [
+    {
+      "rolls": 1.0,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "createdeco:pearl_brick_slab",
+          "modifier": {
+            "type": "minecraft:set_count",
+            "count": 2.0,
+            "condition": {
+              "type": "minecraft:match_block",
+              "blocks": "createdeco:pearl_brick_slab",
+              "state": {
+                "type": "double"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

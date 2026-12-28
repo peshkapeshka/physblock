@@ -6,6 +6,9 @@
     "create:ochrum",
     "create:scoria",
     "create:scorchia",
-    "create:veridium"
+    "create:veridium",
+    "dndecor:weathered_limestone",
+    "dndecor:gabbro",
+    "dndecor:dolomite"
   ]
 }

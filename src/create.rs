@@ -129,16 +129,33 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::copycats::register(r);
     crate::materials::register(r);
     crate::sequencer::register(r);
+    crate::transmission::register(r);
+    crate::torsion::register(r);
+    crate::spring::register(r);
+    crate::swivel::register(r);
+    crate::steering::register(r);
+    crate::merging_glue::register(r);
+    crate::docking::register(r);
+    crate::auger::register(r);
+    crate::borehead::register(r);
+    crate::portable::register(r);
+    crate::addons::register(r);
     crate::crafter::register(r);
     crate::roller::register(r);
     let kinetic = r.block_entity_type("create:kinetic").blocks(&KINETIC_BLOCKS).build();
     if let Err(e) = r.block_entity_part(&kinetic, Kinetic) {
-        eprintln!("physblock: часть кинетических блоков не подключена: {e:?}");
+        eprintln!("physblock: some kinetic blocks not registered: {e:?}");
+    }
+    let bolted = crate::addons::loconautics::kinetic_blocks();
+    let bolted: Vec<&str> = bolted.iter().map(String::as_str).collect();
+    let bolted = r.block_entity_type("loconautics:encased").blocks(&bolted).build();
+    if let Err(e) = r.block_entity_part(&bolted, Kinetic) {
+        eprintln!("physblock: bolted casings not registered: {e:?}");
     }
     let lever = r.block_entity_type("simulated:physics_assembler").blocks(&[kinetics::ASSEMBLER]).build();
     // Часть блок-сущности сама цепляется и к блоку (клики по сборщику — тоже в ней).
     if let Err(e) = r.block_entity_part(&lever, crate::assembler::Assembler) {
-        eprintln!("physblock: ручка сборщика не подключена: {e:?}");
+        eprintln!("physblock: crafter handle not registered: {e:?}");
     }
     // Сегменты ремня — контейнер для воронок (`ItemHandlerBeltSegment`).
     let belt = r.block_key("create:belt");
@@ -167,6 +184,12 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::controller::register(r);
     crate::lectern::register(r);
     crate::burner::register(r);
+    crate::operators::register(r);
+    crate::balloon::register(r);
+    crate::bigprops::register(r);
+    crate::bigcannon::register(r);
+    crate::symsail::register(r);
+    crate::levitite::register(r);
     crate::engine::register(r);
     crate::whistle::register(r);
     crate::railway::register(r);
@@ -188,6 +211,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::schematics::register(r);
     crate::blueprint::register(r);
     crate::worldshaper::register(r);
+    crate::symmetry::register(r);
     crate::diving::register(r);
     crate::displaylink::register(r);
     crate::deployer::register(r);
@@ -198,6 +222,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     crate::vault::register(r);
     crate::redlink::register(r);
     crate::redstone::register(r);
+    crate::simulated::register(r);
     crate::filters::register(r);
     crate::chainconv::register(r);
     crate::processing::register(r);
@@ -351,6 +376,11 @@ struct WheelStructure;
 
 #[mod_api::horizon_part]
 impl BlockPart for WheelStructure {
+    fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
+        let s = host.block_state_string(e.state)?;
+        crate::wheelwood::click(host, e.click, &s)
+    }
+
     fn update_shape(&self, level: &mut dyn mod_api::LevelTicksHost, e: &mut mod_api::UpdateShapeEvent) -> Option<BlockState> {
         let s = level.state_string(e.state)?;
         let at = |p: IVec3| level.block_state(p.to_array()).and_then(|b| level.state_string(b));
@@ -502,6 +532,7 @@ impl BlockPart for Kinetic {
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<InteractionResult> {
         let s = host.block_state_string(e.state)?;
         if let Some(result) = crate::girders::click(host, e.click, &s) { return Some(result); }
+        if let Some(result) = crate::wheelwood::click(host, e.click, &s) { return Some(result); }
         if crate::backtank::is_tank(kinetics::block_of(&s)) {
             return crate::backtank::click(host, e.click, &s);
         }
@@ -569,21 +600,21 @@ impl BlockPart for Kinetic {
             return Some(InteractionResult::Success);
         }
         if kinetics::block_of(&s) == "create:shaft" {
-            let Some(brass) = encases(&s, &held) else { return None };
-            let encased = if brass { "create:brass_encased_shaft" } else { "create:andesite_encased_shaft" };
+            let Some(casing) = encases(&s, &held) else { return None };
+            let encased = format!("{}_encased_shaft", kinetics::casing_name(casing));
             let axis = kinetics::prop(&s, "axis").unwrap_or("y");
             let dim = e.click.dimension.key().id().to_owned();
             if set_state(host, &dim, e.click.pos, &format!("{encased}[axis={axis}]")) {
                 if let Some(level) = level_of(&*host, &dim) {
                     let at = IVec3::from_array(e.click.pos).as_dvec3() + 0.5;
-                    let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
+                    let _ = level.play_sound(host, kinetics::casing_sound(casing), arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
                 }
             }
             return Some(InteractionResult::Success);
         }
         // Корпус на шестерню (`EncasedCogwheelBlock` через `EncasableBlock`): валы наружу —
         // туда, где сосед подводит вал.
-        if let Some(brass) = encases(&s, &held) {
+        if let Some(casing) = encases(&s, &held) {
             let dim = e.click.dimension.key().id().to_owned();
             let level = level_of(&*host, &dim)?;
             let pos = IVec3::from_array(e.click.pos);
@@ -594,10 +625,10 @@ impl BlockPart for Kinetic {
             };
             let (top, bottom) = (shaft_toward(a), shaft_toward(-a));
             let large = kinetics::block_of(&s) == "create:large_cogwheel";
-            let enc = kinetics::Node { kind: Kind::EncasedCog { large, brass, top, bottom }, ..node };
+            let enc = kinetics::Node { kind: Kind::EncasedCog { large, casing, top, bottom }, ..node };
             if set_state(host, &dim, e.click.pos, &kinetics::state_string(&enc)) {
                 let at = pos.as_dvec3() + 0.5;
-                let _ = level.play_sound(host, "minecraft:block.wood.place", arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
+                let _ = level.play_sound(host, kinetics::casing_sound(casing), arr(at), mod_api::SoundSource::Blocks, 1.0, 0.8);
             }
             return Some(InteractionResult::Success);
         }
@@ -734,7 +765,7 @@ impl BlockEntityPart for Kinetic {
                     &*host, level, e.pos, &mut e.entity.nbt, mech::speed_at(dim, pos),
                 )),
                 crate::processing::MIXER => Some(crate::processing::mixer_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
-                crate::processing::MILLSTONE => Some(crate::processing::mill_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
+                crate::processing::MILLSTONE => Some(crate::processing::mill_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt, false)),
                 crate::ejector::EJECTOR => Some(crate::ejector::be_tick(host, &dim.to_owned(), level, pos, &s, &mut e.entity.nbt)),
                 crate::arm::ARM => Some(crate::arm::be_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
                 crate::rope::WINCH => Some(crate::rope::be_tick(dim, pos, &mut e.entity.nbt)),
@@ -742,6 +773,7 @@ impl BlockEntityPart for Kinetic {
                 b if crate::backtank::is_tank(b) => Some(crate::backtank::be_tick(host, &dim.to_owned(), level, pos, &s, &mut e.entity.nbt)),
                 crate::fluids::VALVE => Some(crate::valve::valve_tick(host, &dim.to_owned(), pos, &s, &mut e.entity.nbt)),
                 b if crate::valve::is_handle(b) => Some(crate::valve::handle_tick(host, &dim.to_owned(), pos, &mut e.entity.nbt)),
+                "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => Some(crate::propellers::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::wheel::MOUNT => Some(crate::wheel::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::chainconv::CONVEYOR => Some(crate::chainconv::be_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
                 crate::crushing::WHEEL => {
@@ -790,6 +822,7 @@ impl BlockEntityPart for Kinetic {
         if let Some(c) = crate::soundscape::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::brackets::sync_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::roller::update_tag(&e.entity.nbt) { return Some(c); }
+        if let Some(c) = crate::wheelwood::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::crafter::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::sequencer::update_tag(&e.entity.nbt) { return Some(c); }
         if let Some(c) = crate::engine::shaft_tag(&e.entity.nbt) { return Some(c); }
@@ -1034,10 +1067,9 @@ impl BlockEntityPart for Kinetic {
                 spin(draw, node.axis, speed, 0.0);
                 let (model, turns) = if large {
                     let ext = kinetics::prop(&s, "extension") == Some("true");
-                    let m = if ext { "create:block/large_water_wheel/block_extension" } else { "create:block/large_water_wheel/block" };
-                    (m, kinetics::facing_turns_up(node.axis, 1))
+                    (crate::wheelwood::model(Some(&e.entity.nbt), true, ext), kinetics::facing_turns_up(node.axis, 1))
                 } else {
-                    ("create:block/water_wheel/wheel", kinetics::facing_turns_up(node.axis, node.dir))
+                    (crate::wheelwood::model(Some(&e.entity.nbt), false, false), kinetics::facing_turns_up(node.axis, node.dir))
                 };
                 draw_model(draw, model, &kinetics::turn_steps(turns), None);
             }
@@ -1260,6 +1292,12 @@ impl BlockEntityPart for Kinetic {
                         draw_model(draw, "create:block/rope_pulley/rope", &[], None);
                         draw.pop();
                         y += 1.0;
+                    }
+                } else {
+                    // `offset == 0`: the magnet is half inside; let down, it is a block of its own.
+                    let below = host.local_player().and_then(|p| p.entity().level(host)).map(|l| crate::transport::state_at(host, l, pos - IVec3::Y));
+                    if !below.is_some_and(|b| matches!(kinetics::block_of(&b), crate::bearing::ROPE | crate::bearing::MAGNET)) {
+                        draw_model(draw, "create:block/rope_pulley/rope_half_magnet", &[], None);
                     }
                 }
             }
@@ -1527,13 +1565,13 @@ pub(crate) fn model_ref(name: &str) -> Option<ModelRef> {
 /// Найти отдельные модели после загрузки ресурсов (и после каждой перезагрузки).
 pub(crate) fn resolve_models(host: &dyn ClientHost) {
     let mut out = HashMap::new();
-    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::cart::visual::MODELS).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
+    for name in kinetics::EXTRA_MODELS.iter().copied().chain(crate::simulated::plunger::MODELS).chain(crate::simulated::staff::MODELS).chain(crate::cart::visual::MODELS).chain(crate::wheelwood::models()).chain(crate::ponder::water::models()).chain(crate::ponder::bigwater::MODELS).chain(crate::api::kinetics::models()) {
         let Ok(id) = mod_api::Identifier::parse(name) else { continue };
         match host.render_assets().model(&id) {
             Ok(m) => {
                 out.insert(name, m);
             }
-            Err(e) => eprintln!("physblock: модель {name} не найдена: {e:?}"),
+            Err(e) => eprintln!("physblock: model {name} not found: {e:?}"),
         }
     }
     *MODELS.lock().unwrap_or_else(|e| e.into_inner()) = out;
@@ -1637,6 +1675,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     crate::propellers::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
     crate::api::bodies::server_tick(host, world, dim, level);
     let addon_stall = crate::api::contraptions::server_tick(host, world, dim, level);
+    crate::borehead::server_tick(host, dim, level);
     let actor_speeds = crate::actors::server_tick(host, world, dim, level, &nodes, &speeds, &on_body, tick);
     crate::actors::add_stalled(dim, addon_stall);
     crate::elevator::server_tick(host, dim, level);
@@ -1644,6 +1683,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     crate::railway::train::doors::contraptions(host, level, dim, world);
     crate::deployer::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
     crate::fluids::server_tick(host, dim, level, &nodes, &speeds, &on_body);
+    crate::kinetic_fx::server_tick(host, dim, level, &nodes, &speeds, &on_body);
     crate::crafter::server_tick(host, dim, level, &ticked, &speeds, tick);
     crate::rope::server_tick(host, world, dim, level, &speeds);
     crate::wheel::server_tick(host, world, dim, level, &nodes, &speeds, &on_body);
@@ -1690,7 +1730,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             let Some(s) = host.block_state_string(v.state) else { continue };
             if on_client(&s) {
                 let extra = match sub.plot {
-                    Some(base) if kinetics::block_of(&s) == crate::burner::BURNER => {
+                    Some(base) if crate::burner::is_burner(kinetics::block_of(&s)) => {
                         crate::burner::mounted_extra(&*host, level, base + v.local)
                     }
                     Some(base) if kinetics::block_of(&s) == crate::controls::ID => crate::controls::filter_id(&*host, level, base + v.local).unwrap_or_default(),
@@ -1986,13 +2026,15 @@ fn feedback(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
 
 fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: f32, pitch: f32) {
     let c = plot::plot_to_world(c.to_array()).map_or(c, |(_, w)| w);
-    plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    for (sound, volume, pitch) in crate::sounds::parts(sound, volume, pitch) {
+        plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    }
 }
 
 /// Число блока аддона с окошка на грани `face` (`api::values::Amount`).
 pub(crate) fn apply_amount(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef, pos: IVec3, center: DVec3, face: IVec3, value: i32) {
     let Some(s) = level.block_state(&*host, pos.to_array()).and_then(|b| host.block_state_string(b)) else { return };
-    let Some(set) = crate::api::values::amount(kinetics::block_of(&s)) else { return };
+    let Some(set) = crate::api::values::amount_on(&s, face.to_array()) else { return };
     if p.may_build(&*host) != Some(true) || p.is_spectator(&*host) != Some(false) {
         return;
     }
@@ -2100,6 +2142,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
         if m.kind == createui::UI_ELEVATOR { crate::elevator::edit(host, level, p, &m); continue; }
         if m.kind == crate::railway::curve_break::UI { crate::railway::curve_break::destroy(host, level, p, &m); continue; }
         if m.kind == createui::UI_SHAPER { crate::worldshaper::configure(host, p, &m); continue; }
+        if m.kind == createui::UI_SYMMETRY { crate::symmetry::configure(host, p, &m); continue; }
         if m.kind==createui::UI_TRAIN_THROTTLE {
             crate::railway::train::hud::apply(p,m.body,m.value);
             continue;
@@ -2128,6 +2171,14 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 let expected = GlueBox::new(m.pos(), m.other());
                 crate::glue_removal::remove(host, level, p, Some(expected), scene);
             }
+            continue;
+        }
+        if m.kind == createui::UI_SPRING {
+            crate::spring::from_player(host, st.world(&dim), level, p, &m);
+            continue;
+        }
+        if m.kind == createui::UI_MERGE {
+            crate::merging_glue::from_player(host, st.world(&dim), level, &dim, p, &m);
             continue;
         }
         if m.kind == createui::UI_HONEY {
@@ -2160,6 +2211,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 apply_value(host, &dim, level, p, pos, center, m.kind, m.value);
             }
             createui::UI_THRESHOLD => crate::detector::configure(host,level,&dim,pos,&m),
+            createui::UI_SIM => crate::simulated::configure(host, level, p, pos, &m),
             createui::UI_GAUGE => crate::factory::ui(host, level, p, pos, &m),
             createui::UI_CONTROLLER => crate::controller::ui(host, level, p, &m),
             createui::UI_SEQUENCE => crate::sequencer::configure(host, level, &dim, pos, &m.state),
@@ -2181,6 +2233,7 @@ pub(crate) fn run_ui(host: &mut dyn ServerHost, st: &mut State, level: LevelRef)
                 crate::shop::set_price(host, level, pos, p, Some(m.value));
             }
             createui::UI_FILTER => crate::transport::smart_set_amount(host, level, pos, p, m.value / 100, m.value % 100),
+            createui::UI_STEER => crate::steering::from_player(host, level, p, pos, &m),
             createui::UI_LEVER => crate::assembler::from_player(host, level, &dim, p, pos, center),
             _ => {}
         }
@@ -2201,8 +2254,9 @@ fn ui_place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef,
         .then(|| kinetics::prop(&m.state, "facing").and_then(kinetics::facing_axis))
         .flatten()
         .map(|(a, d)| format!("{block}[facing={}]", mech::facing_name(a, d)));
-    let sail = sail.or(pole);
-    let node = if block == "create:gantry_shaft" { None } else { node };
+    let auger = crate::auger::is_auger(&block).then(|| kinetics::prop(&m.state, "axis").filter(|a| matches!(*a, "x" | "y" | "z"))).flatten().map(|a| format!("{block}[axis={a}]"));
+    let sail = sail.or(pole).or(auger);
+    let node = if block == "create:gantry_shaft" || crate::auger::is_auger(&block) { None } else { node };
     if node.is_none() && sail.is_none() {
         return;
     }
@@ -2249,6 +2303,7 @@ fn ui_place(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: PlayerRef,
         None if block == "create:sail_frame" => "minecraft:block.scaffolding.place",
         None if block == "create:piston_extension_pole" => "minecraft:block.wood.place",
         None if block == "create:gantry_shaft" => "minecraft:block.metal.place",
+        None if crate::auger::is_auger(&block) => "minecraft:block.netherite_block.place",
         None => "minecraft:block.wool.place",
         Some(Kind::Propeller { andesite: false } | Kind::Cog | Kind::LargeCog) => "minecraft:block.wood.place",
         Some(_) => "minecraft:block.metal.place",
@@ -2323,15 +2378,11 @@ mod tests {
 
 /// Корпус в руке на вал или шестерню (`EncasableBlock.tryEncase`): Some(латунный ли) — клик
 /// забирает сервер. Одно правило для сервера и клиента (`clicks::client_takes_click`).
-pub(crate) fn encases(state: &str, held: &str) -> Option<bool> {
+pub(crate) fn encases(state: &str, held: &str) -> Option<u8> {
     if !matches!(kinetics::block_of(state), "create:shaft" | "create:cogwheel" | "create:large_cogwheel") {
         return None;
     }
-    match held {
-        "create:andesite_casing" => Some(false),
-        "create:brass_casing" => Some(true),
-        _ => None,
-    }
+    kinetics::casing_of_item(held)
 }
 
 

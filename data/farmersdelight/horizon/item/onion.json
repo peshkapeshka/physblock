@@ -1,0 +1,11 @@
+{
+  "template": "minecraft:wheat_seeds",
+  "block": "farmersdelight:onions",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 1.6
+    },
+    "minecraft:consumable": {}
+  }
+}

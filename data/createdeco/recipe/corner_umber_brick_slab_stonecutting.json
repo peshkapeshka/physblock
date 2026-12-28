@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:umber_brick_slab",
+    "createdeco:short_umber_brick_slab",
+    "createdeco:tiled_umber_brick_slab",
+    "createdeco:long_umber_brick_slab"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createdeco:corner_umber_brick_slab"
+  }
+}

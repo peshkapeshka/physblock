@@ -1,0 +1,21 @@
+{
+  "values": [
+    "loconautics:white_net_grate",
+    "loconautics:light_gray_net_grate",
+    "loconautics:gray_net_grate",
+    "loconautics:black_net_grate",
+    "loconautics:brown_net_grate",
+    "loconautics:red_net_grate",
+    "loconautics:orange_net_grate",
+    "loconautics:yellow_net_grate",
+    "loconautics:lime_net_grate",
+    "loconautics:green_net_grate",
+    "loconautics:cyan_net_grate",
+    "loconautics:light_blue_net_grate",
+    "loconautics:blue_net_grate",
+    "loconautics:purple_net_grate",
+    "loconautics:magenta_net_grate",
+    "loconautics:pink_net_grate",
+    "loconautics:industrial_net_grate"
+  ]
+}

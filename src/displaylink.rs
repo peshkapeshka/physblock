@@ -66,7 +66,7 @@ fn quote(s: &str) -> String {
     o
 }
 
-fn literal_json(s: &str) -> String {
+pub(crate) fn literal_json(s: &str) -> String {
     format!("{{\"text\":{}}}", quote(s))
 }
 
@@ -541,6 +541,7 @@ pub(crate) fn sources_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Vec<Sr
         "create:speedometer" => vec![Src::KineticSpeed],
         "create:stressometer" => vec![Src::KineticStress],
         "create:andesite_tunnel" | "create:brass_tunnel" => vec![Src::Accumulate, Src::Throughput],
+        b if crate::auger::is_auger(b) => vec![Src::Throughput],
         crate::detector::OBS => vec![Src::CountItems, Src::ListItems, Src::CountFluids, Src::ListFluids, Src::PackageAddress],
         b if crate::nixie::is_nixie(b) => vec![Src::Nixie],
         b if crate::seat::is_seat(b) => vec![Src::EntityName],
@@ -2799,7 +2800,7 @@ fn shape_bounds(host: &dyn ClientHost, pos: IVec3) -> (DVec3, DVec3) {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:display_link").blocks(&[LINK]).build();
     if let Err(e) = r.block_entity_part(&ty, Link) {
-        eprintln!("physblock: передатчик информации не подключён: {e:?}");
+        eprintln!("physblock: display link not registered: {e:?}");
     }
     let k = r.item_key(LINK);
     r.item_part(k, LinkItem);

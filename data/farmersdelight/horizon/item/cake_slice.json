@@ -1,0 +1,25 @@
+{
+  "template": "minecraft:paper",
+  "components": {
+    "minecraft:food": {
+      "nutrition": 2,
+      "saturation": 0.4
+    },
+    "minecraft:consumable": {
+      "consume_seconds": 0.8,
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "minecraft:speed",
+              "duration": 400,
+              "ambient": false,
+              "show_particles": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

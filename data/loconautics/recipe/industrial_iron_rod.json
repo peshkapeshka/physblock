@@ -1,0 +1,22 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "A",
+    "A",
+    "A"
+  ],
+  "key": {
+    "A": "loconautics:industrial_iron_sheet"
+  },
+  "result": {
+    "id": "loconautics:industrial_iron_rod",
+    "count": 6
+  }
+}

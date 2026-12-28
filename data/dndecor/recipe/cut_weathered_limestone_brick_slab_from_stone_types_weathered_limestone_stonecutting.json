@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "#dndecor:stone_types/weathered_limestone",
+  "result": {
+    "count": 2,
+    "id": "dndecor:cut_weathered_limestone_brick_slab"
+  }
+}

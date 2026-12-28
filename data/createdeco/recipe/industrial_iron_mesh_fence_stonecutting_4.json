@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "createdeco:industrial_iron_ingot",
+  "result": {
+    "count": 4,
+    "id": "createdeco:industrial_iron_mesh_fence"
+  }
+}

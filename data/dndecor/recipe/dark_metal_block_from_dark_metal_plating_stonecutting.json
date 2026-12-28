@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "dndecor:dark_metal_plating",
+  "result": {
+    "count": 1,
+    "id": "dndecor:dark_metal_block"
+  }
+}

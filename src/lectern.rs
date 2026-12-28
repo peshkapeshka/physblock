@@ -110,7 +110,7 @@ fn in_range(host: &dyn Host, p: PlayerRef, pos: IVec3) -> bool {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, sound: &str) {
-    let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
 }
 
 /// `LecternControllerBlock.replaceLectern` + `setController`.
@@ -161,7 +161,7 @@ fn drop_controller(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: I
 
 /// `replaceWithLectern` (с `onRemove` → `dropController`).
 fn replace_with_lectern(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, state: &str) {
-    play(host, level, pos, "minecraft:entity.item_frame.remove_item");
+    play(host, level, pos, "create:controller_take");
     drop_controller(host, dim, level, pos, state);
     let facing = kinetics::prop(state, "facing").unwrap_or("north").to_owned();
     let powered = kinetics::prop(state, "powered").unwrap_or("false").to_owned();
@@ -432,6 +432,6 @@ impl BlockPart for Lectern {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(LECTERN_CONTROLLER).blocks(&[LECTERN_CONTROLLER]).build();
     if let Err(e) = r.block_entity_part(&ty, Lectern) {
-        eprintln!("physblock: контроллер на кафедре не подключён: {e:?}");
+        eprintln!("physblock: lectern controller not registered: {e:?}");
     }
 }

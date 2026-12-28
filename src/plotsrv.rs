@@ -16,7 +16,7 @@ pub(crate) fn run_logged(host: &mut dyn ServerHost, line: &str) -> bool {
     static FAILED: AtomicU32 = AtomicU32::new(0);
     let ok = host.commands().run_command(line);
     if !ok && FAILED.fetch_add(1, Ordering::Relaxed) < 100 {
-        eprintln!("physblock: команда не выполнена: {line}");
+        eprintln!("physblock: command failed: {line}");
     }
     ok
 }
@@ -155,6 +155,84 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
     });
     jobs.append(&mut world.jobs);
     world.jobs = jobs;
+}
+
+/// How many pieces a tick may move: a crash makes dozens at once.
+const PIECES: usize = 4;
+
+/// Pieces of a broken structure lie on one plot at first. Each gets its own, as in Sable; otherwise
+/// a block placed in the gap between two of them belongs to either.
+pub(crate) fn separate(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &mut LevelWorld) {
+    for id in crowded(world).into_iter().take(PIECES) {
+        move_to_own_plot(host, dim, level, world, id);
+    }
+}
+
+/// Bodies that lie on the plot of another one: all but the biggest, or the one a mechanism holds.
+fn crowded(world: &LevelWorld) -> Vec<u64> {
+    let mut plots: std::collections::BTreeMap<[i32; 3], Vec<u64>> = Default::default();
+    for (id, s) in &world.subs {
+        if let (Some(base), true) = (s.plot, s.plot_ready) {
+            plots.entry(base.to_array()).or_default().push(*id);
+        }
+    }
+    let mut out = Vec::new();
+    for mut ids in plots.into_values().filter(|ids| ids.len() > 1) {
+        ids.sort_by_key(|id| {
+            let s = &world.subs[id];
+            (!crate::transport::is_contraption(s), std::cmp::Reverse(s.visuals.len()), *id)
+        });
+        out.extend(ids.into_iter().skip(1).filter(|id| {
+            let s = &world.subs[id];
+            !crate::transport::is_contraption(s) && s.visuals.iter().all(|v| v.display.is_some())
+        }));
+    }
+    out
+}
+
+fn move_to_own_plot(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &mut LevelWorld, id: u64) {
+    let Some(sub) = world.subs.get(&id) else { return };
+    let (Some(old), Some(air)) = (sub.plot, host.block_state_id("minecraft:air")) else { return };
+    let mut write = Vec::with_capacity(sub.visuals.len());
+    for v in &sub.visuals {
+        let state = cell_state(&*host, level, sub, v.local).filter(|s| !is_air(&block_id(&*host, *s))).unwrap_or(v.state);
+        if block_id(&*host, state) == "minecraft:moving_piston" {
+            return; // when it has arrived
+        }
+        write.push((v.local, state, cell_data(&*host, level, sub, v.local)));
+    }
+    let Some(lo) = write.iter().map(|w| w.0).reduce(|a, b| a.min(b)) else { return };
+    let hi = write.iter().map(|w| w.0).fold(lo, |a, b| a.max(b));
+    let glue = create::body_glue(&*host, dim, sub);
+    let others: HashSet<IVec3> = world.subs.iter().filter(|(o, s)| **o != id && s.plot == Some(old)).flat_map(|(_, s)| s.visuals.iter().map(|v| v.local)).collect();
+    plot::bind_world(host.world_dir());
+    let new = plot::base(dim, id.wrapping_mul(0x1_0000_01B3) ^ world.tick, lo, hi, world.scene.kill_y as i32 + 128, world.top_y as i32);
+    let mut order: Vec<_> = write.iter().map(|w| (w.0, w.1)).collect();
+    order.sort_by_key(|(_, s)| !contraption::brittle_state(&*host, *s));
+    for (local, _) in order {
+        let _ = level.set_block(host, arr_i(old + local), air, quiet() | BlockUpdateFlags::SKIP_BLOCK_ENTITY_SIDE_EFFECTS);
+    }
+    for b in &glue {
+        if !others.iter().any(|p| b.contains(*p)) {
+            create::remove_glue(host, dim, b.shift(old));
+        }
+    }
+    let moves = write.iter().map(|w| (old + w.0, new + w.0)).collect();
+    let tick = world.tick;
+    if let Some(sub) = world.subs.get_mut(&id) {
+        for d in sub.visuals.iter().filter_map(|v| v.display) {
+            let _ = d.entity().remove_tag(host, &cell_tag("pbq", old));
+            let _ = d.entity().add_tag(host, &cell_tag("pbq", new));
+        }
+        sub.plot = Some(new);
+        sub.plot_ready = false;
+        sub.bearing_glue = glue;
+        sub.last_pose = None;
+        sub.rev = next_rev();
+    }
+    world.jobs.push(Job::new(new, lo, hi, Some(write), tick));
+    crate::rope::moved(dim, &moves);
+    crate::bearing::moved(host, dim, world, &moves);
 }
 
 /// Что сделать с клеткой тела по изменению на участке.
@@ -477,19 +555,19 @@ pub(crate) enum Used {
 /// Поставить блок `state` на участок тела в клетку `cell` (если там пусто): запасной
 /// путь, когда ванильная установка через фейкового игрока не сработала.
 pub(crate) fn place_plain(host: &mut dyn ServerHost, st:&State, dim:&str, id:u64, cell:IVec3, state:BlockState) -> Result<(),String> {
-    let level = level_of(host, dim).ok_or("нет уровня")?;
-    let sub = st.worlds.get(dim).and_then(|w|w.subs.get(&id)).ok_or("нет тела")?;
-    let base = sub.plot.filter(|_|sub.plot_ready).ok_or("участок не готов")?;
-    let pos = base.checked_add(cell).ok_or("нет координаты")?;
+    let level = level_of(host, dim).ok_or("no level")?;
+    let sub = st.worlds.get(dim).and_then(|w|w.subs.get(&id)).ok_or("no body")?;
+    let base = sub.plot.filter(|_|sub.plot_ready).ok_or("plot not ready")?;
+    let pos = base.checked_add(cell).ok_or("no coordinate")?;
     if let Some(train) = sub.train && !railway::train::cells::can_place(dim,train,id,base,cell,1) {
-        return Err(format!("участок {pos:?}: нет права роста вагона"));
+        return Err(format!("plot {pos:?}: carriage may not grow"));
     }
-    let before = level.block_state(host,pos.to_array()).ok_or_else(||format!("участок {pos:?}: не загружен"))?;
-    if !is_air(&block_id(host,before)) {return Err(format!("участок {pos:?} занят {}",block_id(host,before)));}
+    let before = level.block_state(host,pos.to_array()).ok_or_else(||format!("plot {pos:?}: not loaded"))?;
+    if !is_air(&block_id(host,before)) {return Err(format!("plot {pos:?} is taken by {}",block_id(host,before)));}
     let wrote=level.set_block(host,pos.to_array(),state,BlockUpdateFlags::NEIGHBORS | BlockUpdateFlags::CLIENTS);
-    if !matches!(wrote,Ok(true)) {return Err(format!("участок {pos:?}: запись {wrote:?}"));}
+    if !matches!(wrote,Ok(true)) {return Err(format!("plot {pos:?}: write {wrote:?}"));}
     if sub.train.is_some() && level.block_state(host,pos.to_array())!=Some(state) {
-        return Err(format!("участок {pos:?}: чтение после записи отличается"));
+        return Err(format!("plot {pos:?}: reads back differently"));
     }
     plot::push_change(pos);
     Ok(())
@@ -529,10 +607,10 @@ fn use_on_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, di
     if let Some(train) = sub.train
         && stack.as_ref().is_some_and(|s|host.item_block(s.item()).is_some())
         && !railway::train::cells::can_place(dim,train,id,base,local+face,2)
-    { return Used::Refused("за пределами вагона".into()); }
+    { return Used::Refused("outside the carriage".into()); }
     let sneaking = e.is_shift_key_down(&*host).unwrap_or(false);
     let pos = base + local;
-    let Some(fake) = host.fake_player(level, FAKE, "physblock") else { return Used::Refused("фейковый игрок не создан".into()) };
+    let Some(fake) = host.fake_player(level, FAKE, "physblock") else { return Used::Refused("no fake player".into()) };
     let setup = mod_api::PlayerActionSetup::new(stack.clone(), arr(to_plot(eye)), yaw, pitch, sneaking);
     let action = mod_api::PlayerAction::UseOn {
         hand: Hand::Main,
@@ -567,7 +645,7 @@ fn use_on_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, di
         // Ничего не произошло: если в руке блок и рядом пусто — поставить его по-старому.
         let placed = level.block_state(&*host, arr_i(pos + face)) != before;
         if !placed && stack.as_ref().is_some_and(|s| host.item_block(s.item()).is_some()) {
-            return Used::Refused("ваниль не поставила блок (Passed)".into());
+            return Used::Refused("vanilla did not place the block (Passed)".into());
         }
         return Used::Done;
     }
@@ -617,7 +695,7 @@ pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelR
     if let Some(s) = host.block_states().sound(state) {
         match except {
             None => {
-                let _ = level.play_sound(host, &s.break_sound, arr(at), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
+                crate::sounds::play(host, level, &s.break_sound, arr(at), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
             }
             Some(name) => {
                 run_logged(host, &format!(
@@ -913,7 +991,7 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
     m.progress += delta * gained as f32;
     if m.ticks % 4 == 0 {
         if let Some(s) = host.block_states().sound(state) {
-            let _ = level.play_sound(host, &s.hit, arr(center), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 8.0, s.pitch * 0.5);
+            crate::sounds::play(host, level, &s.hit, arr(center), mod_api::SoundSource::Blocks, (s.volume + 1.0) / 8.0, s.pitch * 0.5);
         }
     }
     m.ticks += 1;

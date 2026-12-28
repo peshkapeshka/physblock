@@ -495,7 +495,7 @@ fn dye_colors(host: &dyn Host, stack: &ItemStack) -> Vec<&'static str> {
 }
 
 /// Жидкость в предмете (`Capabilities.FluidHandler.ITEM`): у Horizon она есть только у вёдер.
-fn item_fluids(host: &dyn Host, stack: &ItemStack) -> Option<Vec<String>> {
+pub(crate) fn item_fluids(host: &dyn Host, stack: &ItemStack) -> Option<Vec<String>> {
     let id = id_of(host, stack);
     if id == "minecraft:bucket" {
         return Some(vec!["minecraft:empty".into()]);
@@ -603,6 +603,7 @@ pub(crate) fn applies(host: &dyn ServerHost, level: LevelRef, a: &Attr, s: &Item
         "has_name" => custom_name(host, s) == a.value,
         "book_author" => book_author(host, s) == a.value,
         "book_copy" => a.value.parse::<i32>().is_ok_and(|g| book_generation(host, s) == g),
+        k if crate::blockprops::ATTRIBUTES.contains(&k) => crate::blockprops::applies(host, k, &a.value, s),
         k => singleton(host, level, k, s),
     }
 }
@@ -648,6 +649,11 @@ pub(crate) fn all_attributes(host: &dyn ServerHost, level: LevelRef, s: &ItemSta
     let generation = book_generation(host, s);
     if generation >= 0 {
         out.push(at("book_copy", generation.to_string()));
+    }
+    for k in crate::blockprops::ATTRIBUTES {
+        if let Some(v) = crate::blockprops::attribute(host, k, s) {
+            out.push(at(k, v));
+        }
     }
     out
 }
@@ -706,7 +712,7 @@ pub(crate) fn format_attr(host: &dyn ClientHost, a: &Attr, inverted: bool) -> St
             };
             (k.into(), String::new())
         }
-        k => (k.into(), String::new()),
+        k => (k.into(), a.value.clone()),
     };
     let full = format!("create.item_attributes.{key}{}", if inverted { ".inverted" } else { "" });
     tr(host, &full).replace("%1$s", &param).replace("%s", &param)
@@ -744,6 +750,8 @@ pub const ACT_ADDRESS: u8 = 7;
 pub const ACT_REQUESTER: u8 = 8;
 /// `GhostItemSubmitPacket`: предмет `item` в призрачный слот `slot`.
 pub const ACT_GHOST: u8 = 9;
+/// `TypewriterKeySavePacket`: all keys of the typewriter, in `item`.
+pub const ACT_KEYS: u8 = 10;
 
 pub const CLICK_PICKUP: i32 = 0;
 pub const CLICK_QUICK_MOVE: i32 = 1;
@@ -819,6 +827,10 @@ enum Kind {
     Gauge,
     /// `LinkedControllerMenu`: 12 призрачных слотов (по две частоты на кнопку), повторы можно.
     Controller,
+    /// `LinkedTypewriterMenu`: the two frequencies of the key that is changed.
+    Typewriter,
+    /// `BindFrequencyMenu` of Loconautics: two frequencies in a row.
+    Frequencies,
 }
 
 struct Session {
@@ -892,7 +904,8 @@ fn ghost_count(kind: Kind) -> usize {
         Kind::Requester => 9,
         Kind::Gauge => 1,
         Kind::Controller => 12,
-        Kind::Attr => 2,
+        Kind::Frequencies => 4,
+        Kind::Attr | Kind::Typewriter => 2,
     }
 }
 
@@ -971,10 +984,40 @@ pub(crate) fn open_gauge_menu(host: &mut dyn ServerHost, p: PlayerRef, dim: Stri
     sync(host, p);
 }
 
+pub(crate) fn open_typewriter(host: &mut dyn ServerHost, p: PlayerRef, dim: String, pos: IVec3) {
+    close(host, p, true);
+    let Some(key) = mod_api::Identifier::parse(crate::simulated::TYPEWRITER).ok().and_then(|k| host.item_key(&k)) else { return };
+    let Some(holder) = ItemStack::new(key, 1) else { return };
+    let list = ListData { items: vec![None; 2], blacklist: false, respect: false };
+    let address = format!("{} {} {}", pos.x, pos.y, pos.z);
+    sessions(|m| {
+        m.insert(
+            p.uuid(),
+            Session { panel: None, kind: Kind::Typewriter, slot: 36, holder, list, reference: None, attrs: AttrData::default(), requester: Some((dim, pos)), amounts: Vec::new(), address, carried: None, sent: None },
+        )
+    });
+    sync(host, p);
+}
+
+/// `BindFrequencyMenu` for the block at `pos`, with what it is bound to now.
+pub(crate) fn open_frequencies(host: &mut dyn ServerHost, p: PlayerRef, dim: String, pos: IVec3, items: Vec<Option<ItemStack>>) {
+    close(host, p, true);
+    let Some(key) = mod_api::Identifier::parse("loconautics:transmission").ok().and_then(|k| host.item_key(&k)) else { return };
+    let Some(holder) = ItemStack::new(key, 1) else { return };
+    let list = ListData { items, blacklist: false, respect: false };
+    sessions(|m| {
+        m.insert(
+            p.uuid(),
+            Session { panel: None, kind: Kind::Frequencies, slot: 36, holder, list, reference: None, attrs: AttrData::default(), requester: Some((dim, pos)), amounts: Vec::new(), address: String::new(), carried: None, sent: None },
+        )
+    });
+    sync(host, p);
+}
+
 fn state_of(host: &dyn ServerHost, p: PlayerRef, s: &Session) -> FilterSync {
     let inv = inventory(host, p);
     let ghosts: Vec<Vec<u8>> = match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller => s.list.items.iter().map(|g| encode(host, g.as_ref())).collect(),
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => s.list.items.iter().map(|g| encode(host, g.as_ref())).collect(),
         Kind::Attr => vec![encode(host, s.reference.as_ref()), Vec::new()],
         Kind::Package => Vec::new(),
     };
@@ -993,6 +1036,8 @@ fn state_of(host: &dyn ServerHost, p: PlayerRef, s: &Session) -> FilterSync {
             Kind::List => 1,
             Kind::Package => 3,
             Kind::Attr => 2,
+            Kind::Typewriter => 7,
+            Kind::Frequencies => 8,
         },
         selected_slot: s.slot as i32,
         holder: encode(host, Some(&s.holder)),
@@ -1060,7 +1105,7 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
             if item.as_ref().is_some_and(|i| is_filter_item(&*host, i)) {
                 let _ = p.action_bar(host, mod_api::Text::translate("create.logistics.filter.invalid_item", Vec::new()));
                 if let Some(at) = p.entity().position(&*host) {
-                    let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+                    crate::sounds::play(host, level, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
                 }
             } else {
                 crate::factory::set_filter(host, level, *at, item);
@@ -1068,6 +1113,10 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
                 let _ = level.play_sound(host, "minecraft:entity.item_frame.add_item", c, mod_api::SoundSource::Blocks, 0.25, 0.1);
             }
         }
+    } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Typewriter) {
+        crate::simulated::typewriter::closed(host, p, dim, *pos);
+    } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Frequencies) {
+        crate::addons::loconautics::transmission::save(host, p, dim, *pos, &s.list.items);
     } else if let Some((dim,pos)) = &s.requester {
         if let Some(level)=crate::requester::allowed(host,p,dim,*pos) {
             let stacks=s.list.items.iter().enumerate().filter_map(|(i,it)|Some((one_of(it.as_ref()?)?,s.amounts[i]))).collect();
@@ -1084,7 +1133,7 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
                 l.items.resize(18, None);
                 save_list(&*host, &mut cur, &l)
             }
-            Kind::Requester | Kind::Gauge => return,
+            Kind::Requester | Kind::Gauge | Kind::Typewriter | Kind::Frequencies => return,
             Kind::Attr => save_attrs(&mut cur, &s.attrs),
             Kind::Package if s.address.trim().is_empty() => crate::package::clear_address(&mut cur),
             Kind::Package => crate::package::set_address(&mut cur, &s.address),
@@ -1106,9 +1155,11 @@ pub(crate) fn player_logged_out(host: &mut dyn ServerHost, uuid: u128) {
 
 /// Тик игрока: проверка меню (`HeldItemGhostItemMenu.stillValid`) и рассылка перемен.
 pub(crate) fn player_tick(host: &mut dyn ServerHost, p: PlayerRef) {
-    let Some((slot, holder, requester, panel)) = sessions(|m| m.get(&p.uuid()).map(|s| (s.slot, s.holder.clone(), s.requester.clone(), s.panel.clone()))) else { return };
+    let Some((slot, holder, requester, panel, kind)) = sessions(|m| m.get(&p.uuid()).map(|s| (s.slot, s.holder.clone(), s.requester.clone(), s.panel.clone(), s.kind))) else { return };
     let alive = mod_api::LivingRef::new(p.entity()).health(&*host).is_some_and(|h| h > 0.0);
     let still = alive && if let Some((dim, at)) = panel { crate::factory::menu_level(host, p, &dim, at).is_some() } else { match requester {
+        Some((dim, pos)) if kind == Kind::Typewriter => crate::simulated::typewriter::allowed(&*host, p, &dim, pos).is_some(),
+        Some((dim, pos)) if kind == Kind::Frequencies => crate::addons::loconautics::transmission::allowed(&*host, p, &dim, pos).is_some(),
         Some((dim,pos)) => crate::requester::allowed(host,p,&dim,pos).is_some(),
         None => p.selected_slot(&*host) == Some(slot) && inv_slot(&*host, p, slot as u32).is_some_and(|c| stack_matches(&c, &holder)),
     } };
@@ -1184,14 +1235,21 @@ fn run_acts(host: &mut dyn ServerHost, p: PlayerRef) {
                     }
                 });
             }
+            ACT_KEYS => {
+                let at = sessions(|m| m.get(&p.uuid()).filter(|s| s.kind == Kind::Typewriter).and_then(|s| s.requester.clone()));
+                if let Some((dim, pos)) = at {
+                    crate::simulated::typewriter::save(host, p, &dim, pos, &a.item);
+                }
+            }
             ACT_CLEAR => sessions(|m| {
                 let Some(s) = m.get_mut(&p.uuid()) else { return };
                 match s.kind {
                     Kind::List => s.list.items = vec![None; 18],
                     Kind::Controller => s.list.items = vec![None; 12],
+                    Kind::Frequencies => s.list.items = vec![None; 4],
                     Kind::Attr => s.attrs.attrs.clear(),
                     Kind::Package => s.address.clear(),
-                    Kind::Requester | Kind::Gauge => {},
+                    Kind::Requester | Kind::Gauge | Kind::Typewriter => {},
                 }
             }),
             _ => {}
@@ -1201,7 +1259,7 @@ fn run_acts(host: &mut dyn ServerHost, p: PlayerRef) {
 
 fn ghost_get(s: &Session, i: usize) -> Option<ItemStack> {
     match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller => s.list.items.get(i).cloned().flatten(),
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => s.list.items.get(i).cloned().flatten(),
         Kind::Attr if i == 0 => s.reference.clone(),
         Kind::Attr | Kind::Package => None,
     }
@@ -1209,7 +1267,7 @@ fn ghost_get(s: &Session, i: usize) -> Option<ItemStack> {
 
 fn ghost_set(s: &mut Session, i: usize, v: Option<ItemStack>) {
     match s.kind {
-        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller => {
+        Kind::List | Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => {
             if s.kind==Kind::Requester && v.is_none() && i<9 { s.amounts[i]=1; }
             if let Some(slot) = s.list.items.get_mut(i) {
                 *slot = v;
@@ -1346,7 +1404,7 @@ fn click(host: &mut dyn ServerHost, p: PlayerRef, slot: i32, button: i32, ty: i3
                 match s.kind {
                     Kind::Attr => s.reference = Some(copy),
                     Kind::Package => {},
-                    Kind::Requester | Kind::Gauge | Kind::Controller => { if let Some(slot)=s.list.items.iter_mut().find(|it|it.is_none()){ *slot=Some(copy); } },
+                    Kind::Requester | Kind::Gauge | Kind::Controller | Kind::Typewriter | Kind::Frequencies => { if let Some(slot)=s.list.items.iter_mut().find(|it|it.is_none()){ *slot=Some(copy); } },
                     Kind::List => {
                         for i in 0..18 {
                             let g = &s.list.items[i];

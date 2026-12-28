@@ -1,0 +1,82 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 6.0,
+    "sounds": "minecraft:lantern",
+    "requires_tool": false,
+    "occludes": false,
+    "map_color": 6
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west"
+      ]
+    },
+    "support": {
+      "type": "enum",
+      "values": [
+        "none",
+        "tray",
+        "handle"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "support": "none"
+  },
+  "components": {
+    "minecraft:max_stack_size": 1
+  },
+  "shapes": {
+    "properties": [
+      "support"
+    ],
+    "values": {
+      "none": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "handle": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ]
+      ],
+      "tray": [
+        [
+          0.125,
+          0.0,
+          0.125,
+          0.875,
+          0.625,
+          0.875
+        ],
+        [
+          0.0,
+          -0.0625,
+          0.0,
+          1.0,
+          0.0,
+          1.0
+        ]
+      ]
+    }
+  }
+}

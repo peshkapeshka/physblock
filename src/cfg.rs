@@ -96,6 +96,10 @@ impl Float {
     pub fn get(self) -> f32 {
         f32::from_bits(VALUES[self.0].load(Relaxed))
     }
+    /// `getF()` where the sums are in doubles.
+    pub fn wide(self) -> f64 {
+        f64::from(self.get())
+    }
 }
 impl Enum {
     pub fn get(self) -> &'static str {
@@ -109,22 +113,36 @@ impl Enum {
     }
 }
 
-/// Место настройки нагрузки (`impact`) или мощности (`capacity`) блока; для `const`-таблиц.
-const fn stress_at(part: &str, block: &str) -> Option<usize> {
-    const fn same(a: &str, b: &str) -> bool {
-        let (a, b) = (a.as_bytes(), b.as_bytes());
-        if a.len() != b.len() {
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
             return false;
         }
-        let mut i = 0;
-        while i < a.len() {
-            if a[i] != b[i] {
-                return false;
-            }
-            i += 1;
-        }
-        true
+        i += 1;
     }
+    true
+}
+
+/// The setting `group.name`; a name that does not exist stops the build. Its number may change freely.
+pub(crate) const fn at(group: &str, name: &str) -> usize {
+    let mut i = 0;
+    while i < SPECS.len() {
+        let p = SPECS[i].path;
+        if same(p[0], group) && same(p[p.len() - 1], name) {
+            return i;
+        }
+        i += 1;
+    }
+    panic!("no such setting")
+}
+
+/// Место настройки нагрузки (`impact`) или мощности (`capacity`) блока; для `const`-таблиц.
+const fn stress_at(part: &str, block: &str) -> Option<usize> {
     let mut i = 0;
     while i < SPECS.len() {
         let p = SPECS[i].path;
@@ -144,18 +162,25 @@ impl Stress {
     pub const fn impact(block: &str) -> Self {
         match stress_at("impact", block) {
             Some(i) => Self(i),
-            None => panic!("у блока нет настройки impact"),
+            None => panic!("the block has no impact setting"),
         }
     }
     pub const fn capacity(block: &str) -> Self {
         match stress_at("capacity", block) {
             Some(i) => Self(i),
-            None => panic!("у блока нет настройки capacity"),
+            None => panic!("the block has no capacity setting"),
         }
     }
     pub fn get(self) -> f64 {
         f32::from_bits(VALUES[self.0].load(Relaxed)) as f64
     }
+}
+
+/// The setting of a block of Simulated, Aeronautics or Offroad, by its full id.
+pub(crate) fn addon_stress(part: &str, id: &str) -> Option<Stress> {
+    let (space, block) = id.split_once(':')?;
+    let i = stress_at(part, block)?;
+    (SPECS[i].path[0] == space).then_some(Stress(i))
 }
 
 /// Нагрузка (`impact`) или мощность (`capacity`) блока Create по имени.
@@ -165,7 +190,27 @@ pub(crate) fn stress(part: &str, block: &str) -> Option<f64> {
 
 // ───────────────────────── значения ─────────────────────────
 
-fn default(ty: &Type) -> u32 {
+/// The switch of one of the other mods in this one (`addons.<id>`).
+pub(crate) fn addon_switch(id: &str) -> Option<Bool> {
+    SPECS.iter().position(|s| s.kind == Kind::Common && matches!(s.path, ["addons", name] if *name == id)).map(Bool)
+}
+
+/// The first line of the comment of `addons.<id>`.
+pub(crate) fn addon_comment(id: &str) -> Option<&'static str> {
+    addon_switch(id).and_then(|s| SPECS[s.0].comment.first().copied())
+}
+
+const fn defaults<const N: usize>(specs: &[Spec]) -> [AtomicU32; N] {
+    let mut out = [const { AtomicU32::new(0) }; N];
+    let mut i = 0;
+    while i < N {
+        out[i] = AtomicU32::new(default(&specs[i].ty));
+        i += 1;
+    }
+    out
+}
+
+const fn default(ty: &Type) -> u32 {
     match *ty {
         Type::Bool(v) => v as u32,
         Type::Int(v, ..) => v as u32,
@@ -230,7 +275,10 @@ fn write(kind: Kind, value: impl Fn(usize) -> u32) -> String {
                 Type::Enum(_, all) => out += &format!("{tab}\t#Allowed Values: {}\n", all.join(", ")),
                 _ => {}
             }
-            out += &format!("{tab}\t{} = {}\n", s.path[s.path.len() - 1], show(&s.ty, value(i)));
+            let key = s.path[s.path.len() - 1];
+            // As TOML wants it, names with a space stand in quotes.
+            let key = if key.contains(' ') { format!("\"{key}\"") } else { key.to_owned() };
+            out += &format!("{tab}\t{key} = {}\n", show(&s.ty, value(i)));
         }
     }
     out
@@ -443,6 +491,9 @@ pub(crate) fn set_enum(e: Enum, index: usize) {
         set_own(e.0, all[index % all.len()]);
     }
 }
+pub(crate) fn set_bool(e: Bool, v: bool) {
+    set_own(e.0, &v.to_string());
+}
 pub(crate) fn set_int(e: Int, v: i32) {
     set_own(e.0, &v.to_string());
 }
@@ -585,8 +636,9 @@ mod tests {
             let e = doc::parse(&t, Format::Toml);
             let all: Vec<_> = SPECS.iter().filter(|s| s.kind == kind).collect();
             assert_eq!(e.len(), all.len());
-            for (e, s) in e.iter().zip(all) {
-                assert_eq!(e.path, s.path);
+            for s in all {
+                // The file lists them by group, the table by age.
+                let e = e.iter().find(|e| e.path == s.path).unwrap_or_else(|| panic!("{:?} is missing", s.path));
                 assert_eq!(e.default.as_ref(), Some(&e.value), "{:?}", s.path);
                 assert_eq!(bits(&s.ty, &e.value), Some(default(&s.ty)));
                 assert_eq!(e.comment, s.comment);

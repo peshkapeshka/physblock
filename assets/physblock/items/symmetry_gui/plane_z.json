@@ -1,0 +1,7 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "physblock:item/symmetry_gui/plane_z"
+  },
+  "oversized_in_gui": true
+}

@@ -60,6 +60,10 @@ struct State {
     inbox: Vec<Value>,
     /// Нажатие ушло к JEI: движение и отпускание — тоже ему.
     given: bool,
+    /// Запасы кладовщика для своего просмотра (`crate::viewer`).
+    stocked: Vec<(String, i32)>,
+    /// Предметы, брошенные в призрачные слоты.
+    dropped: Vec<(i32, ItemStack)>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -91,19 +95,41 @@ pub fn loaded() -> bool {
     with(|s| s.jei.present)
 }
 
+/// Открытое окно Create для своего просмотра рецептов (`crate::viewer`).
+pub fn current() -> Option<View> {
+    with(|s| s.view.clone())
+}
+
+pub fn stocked() -> Vec<(String, i32)> {
+    with(|s| s.stocked.clone())
+}
+
+/// Добавить рецепт в заказ кладовщика.
+pub fn order(id: &str, max: bool) {
+    with(|s| s.inbox.push(json!({"t": "stock", "id": id, "max": max})));
+}
+
+/// Бросить предмет в призрачный слот под курсором; false — слота там нет.
+pub fn drop_ghost(m: [f32; 2], stack: ItemStack) -> bool {
+    with(|s| {
+        let slot = s.view.as_ref().and_then(|v| v.ghosts.iter().find(|(_, r)| m[0] >= r[0] && m[1] >= r[1] && m[0] < r[0] + r[2] && m[1] < r[1] + r[3])).map(|g| g.0);
+        slot.map(|i| s.dropped.push((i, stack))).is_some()
+    })
+}
+
 /// Открыт просмотр рецептов: окно под ним ввода не получает.
 pub fn covers() -> bool {
-    with(|s| s.view.is_some() && s.jei.open)
+    with(|s| s.view.is_some() && s.jei.open) && !crate::viewer::on()
 }
 
 /// Клавиши — для JEI: открыт просмотр или набирают в его поиске.
 pub fn takes_keys() -> bool {
-    with(|s| s.view.is_some() && (s.jei.open || s.jei.focus))
+    with(|s| s.view.is_some() && (s.jei.open || s.jei.focus)) && !crate::viewer::on()
 }
 
 /// Нажатие или прокрутка в этом месте — для JEI.
 pub fn takes_mouse(host: &dyn ClientHost, m: [f32; 2]) -> bool {
-    if !with(|s| s.view.is_some() && s.jei.present) {
+    if crate::viewer::on() || !with(|s| s.view.is_some() && s.jei.present) {
         return false;
     }
     let take = covers() || host.screen_exclusion().iter().any(|r| m[0] >= r[0] && m[1] >= r[1] && m[0] < r[0] + r[2] && m[1] < r[1] + r[3]);
@@ -113,12 +139,12 @@ pub fn takes_mouse(host: &dyn ClientHost, m: [f32; 2]) -> bool {
 
 /// Движение с нажатой кнопкой — для JEI.
 pub fn drags() -> bool {
-    with(|s| s.view.is_some() && (s.jei.open || s.given))
+    with(|s| s.view.is_some() && (s.jei.open || s.given)) && !crate::viewer::on()
 }
 
 /// Отпускание кнопки — для JEI.
 pub fn released() -> bool {
-    with(|s| std::mem::take(&mut s.given) || s.view.is_some() && s.jei.open)
+    with(|s| std::mem::take(&mut s.given) || s.view.is_some() && s.jei.open) && !crate::viewer::on()
 }
 
 /// Строка поиска JEI, если в ней набирают (`getIngredientListOverlay().hasKeyboardFocus()`).
@@ -189,6 +215,21 @@ pub fn tick(host: &mut dyn ClientHost) {
         s.sent = s.view.clone();
         (view, s.stock.take(), s.push_search.take())
     });
+    if crate::viewer::on() {
+        if let Some(items) = stock {
+            with(|s| s.stocked = items);
+        }
+        if let Some(text) = search {
+            crate::viewer::set_search(&text);
+        }
+        if let Some((open, focus, search)) = crate::viewer::search_state() {
+            with(|s| s.jei = Jei { present: true, open, focus, search });
+        }
+        for (slot, stack) in with(|s| std::mem::take(&mut s.dropped)) {
+            ghost(&*host, slot, stack);
+        }
+        return picks(host);
+    }
     if let Some(v) = view {
         send(host, &wire(&v));
     }
@@ -207,16 +248,25 @@ pub fn tick(host: &mut dyn ClientHost) {
     if let Some(text) = search {
         send(host, &json!({"t": "search", "text": text}));
     }
+    picks(host);
+}
+
+fn ghost(host: &dyn ClientHost, slot: i32, mut stack: ItemStack) {
+    let _ = stack.set_count(1);
+    let _ = crate::filterui::jei_ghost(host, slot, &stack)
+        || crate::blueprint::jei_ghost(host, slot, &stack)
+        || crate::railway::operations::schedule::ui::jei_ghost(host, slot, &stack);
+}
+
+/// Что выбрали в JEI.
+fn picks(host: &mut dyn ClientHost) {
     for v in with(|s| std::mem::take(&mut s.inbox)) {
         let text = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         match v["t"].as_str() {
             Some("ghost") => {
                 let slot = v["slot"].as_i64().unwrap_or(-1) as i32;
-                if let Some(mut stack) = host.item_from_snbt(&text("snbt")) {
-                    let _ = stack.set_count(1);
-                    let _ = crate::filterui::jei_ghost(&*host, slot, &stack)
-                        || crate::blueprint::jei_ghost(&*host, slot, &stack)
-                        || crate::railway::operations::schedule::ui::jei_ghost(&*host, slot, &stack);
+                if let Some(stack) = host.item_from_snbt(&text("snbt")) {
+                    ghost(&*host, slot, stack);
                 }
             }
             Some("blueprint") => crate::blueprint::jei_recipe(text("id")),

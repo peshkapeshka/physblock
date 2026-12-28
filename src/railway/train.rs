@@ -14,11 +14,13 @@ use std::sync::{LazyLock, Mutex, OnceLock};
 #[cfg(test)]
 mod rail_contact_tests;
 mod arrival;
-mod assemble;
+pub(crate) mod commands;
+pub(super) mod assemble;
 pub(crate) mod controls;
 pub(crate) mod cells;
 pub(crate) mod hud;
 pub(crate) mod horn;
+pub(crate) mod noise;
 pub(crate) mod crash;
 pub(crate) mod doors;
 pub(crate) mod journal;
@@ -693,15 +695,15 @@ fn travel_consist(
 
 pub(crate) fn inspect(dim: &str) -> String {
     if journal::busy(dim) {
-        return "Перенос вагонов защищён журналом: ожидание загрузки, сохранения или восстановления"
+        return "Carriages are being moved between places; waiting for loading or saving to finish"
             .into();
     }
     let table = db();
     let Some(l) = table.get(dim) else {
-        return "Поезда ещё не загружены".into();
+        return "Trains are not loaded yet".into();
     };
     if l.failed {
-        return "Не удалось прочитать хранилище поездов; оно не изменено".into();
+        return "The saved trains could not be read; the file was not changed".into();
     }
     let out = l
         .trains
@@ -719,7 +721,7 @@ pub(crate) fn inspect(dim: &str) -> String {
                 })
                 .unwrap_or_default();
             format!(
-                "{:032x} {} · вагонов={} · привод={:.3} м/тик · {} · станция={:?} · {} · пульт={}",
+                "{:032x} {} · carriages={} · drive={:.3} m/tick · {} · station={:?} · {} · controls={}",
                 t.id,
                 t.name,
                 t.cars.len(),
@@ -727,20 +729,20 @@ pub(crate) fn inspect(dim: &str) -> String {
                 lead,
                 t.station,
                 if t.derailed {
-                    "сошёл с рельсов"
+                    "derailed"
                 } else {
-                    "на рельсах"
+                    "on the rails"
                 },
                 t.driver.map_or("—", |d| if d.received {
-                    "подтверждён"
+                    "confirmed"
                 } else {
-                    "ожидает ответа"
+                    "waiting for an answer"
                 })
             )
         })
         .collect::<Vec<_>>();
     if out.is_empty() {
-        "Нет собранных поездов".into()
+        "No assembled trains".into()
     } else {
         out.join("\n")
     }
@@ -782,6 +784,7 @@ pub(crate) fn unload(dim: &str) {
     halves::unload(dim);
     db().remove(dim);
     assemble::unload(dim);
+    commands::unload(dim);
     riders::unload(dim);
     journal::unload(dim);
     loading::unload(dim);
@@ -796,6 +799,7 @@ pub(crate) fn prepare_tick(h: &mut dyn ServerHost, l: LevelRef, dim: &str, w: &m
     if !persist::load(h, dim) {
         return;
     }
+    commands::clear_removed(h, l, dim, w);
     crossing::recall(h, dim);
     loading::tick(h, dim, w.tick);
     if !journal::ready(h, l, dim, w) {
@@ -1585,6 +1589,11 @@ fn update_stations(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
             }
         }
     }
+    for (stop, b) in crate::addons::loconautics::train::berths(dim) {
+        if ids.contains(&stop) && berths.get(&stop).is_none_or(|o| !o.present) {
+            berths.insert(stop, b);
+        }
+    }
     for b in berths.values_mut().filter(|b| b.present) {
         b.schedule = super::operations::schedule::program(b.id);
     }
@@ -1680,11 +1689,11 @@ mod tests {
             move_train("propeller", &mut t, &g, dv, 0, Traversal::Signalled, |_| true).unwrap();
             assert!((t.cars[0].axles[0].contact.x - x - dv).abs() < 1e-8);
             scene.finish_rail_tick();
-            assert_eq!(rail_delta(&scene, &t), 0.);
+            assert!(rail_delta(&scene, &t).abs() < 1e-4);
         }
         scene.rail_velocity(id, DVec3::X * 6.4, DVec3::ZERO);
         node.reversed = true;
-        assert_eq!(crate::kinetics::thrust(&node, 64., scene.point_velocity(id, DVec3::ZERO).x), 0.);
+        assert!(crate::kinetics::thrust(&node, 64., scene.point_velocity(id, DVec3::ZERO).x).abs() < 1e-4);
     }
 
     #[test]

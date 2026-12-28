@@ -528,8 +528,15 @@ impl mod_api::BlockPart for Contact {
         if !lit(&s) {
             return;
         }
-        // Соседний такой же контакт сигнал не берёт (`ElevatorContactBlock.getSignal`).
+        // Редстоун-контакт не даёт сигнал вперёд (`RedstoneContactBlock.getSignal`), контакт
+        // лифта — соседнему контакту лифта (`ElevatorContactBlock.getSignal`).
         let d = create::direction_vec(e.face);
+        if kinetics::block_of(&s) == CONTACT {
+            if facing(&s) != Some(d) {
+                e.signal = 15;
+            }
+            return;
+        }
         let reader = IVec3::new(e.pos.x, e.pos.y, e.pos.z) + d;
         let same = level.block_state(reader.to_array()).and_then(|b| level.state_string(b)).is_some_and(|o| kinetics::block_of(&o) == kinetics::block_of(&s));
         if !same {

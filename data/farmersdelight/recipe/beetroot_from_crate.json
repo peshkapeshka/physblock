@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "farmersdelight:beetroot_crate"
+  ],
+  "result": {
+    "count": 9,
+    "id": "minecraft:beetroot"
+  }
+}

@@ -60,7 +60,7 @@ fn point_kind(state: &str) -> Option<(bool, DVec3, DVec3)> {
         "create:deployer" => (false, center + back()? * 0.65, back()?),
         "create:basin" | "create:millstone" | "create:packager" | "create:repackager" => (false, center, down),
         COMPOSTER => (false, DVec3::new(0.5, 13.0 / 16.0, 0.5), down),
-        crate::burner::BURNER => (true, center, down),
+        crate::burner::BURNER | crate::addons::crafts::LIQUID_BURNER => (true, center, down),
         ANCHOR | "create:crushing_wheel_controller" => (true, top, down),
         "create:andesite_funnel" | "create:brass_funnel" | "create:andesite_belt_funnel" | "create:brass_belt_funnel"
             if kinetics::prop(state, "extracting") != Some("true") && kinetics::prop(state, "shape") != Some("pushing") =>
@@ -337,7 +337,7 @@ fn accepts(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, stack: &ItemS
     if kinetics::block_of(&state) == JUKEBOX {
         return jukebox_accepts(host, level, pos, &state, stack);
     }
-    if kinetics::block_of(&state) == crate::burner::BURNER {
+    if crate::burner::is_burner(kinetics::block_of(&state)) {
         return crate::burner::arm_feed(host, level, pos, &state, stack, true) as u32;
     }
     if is_campfire(kinetics::block_of(&state)) {
@@ -512,7 +512,7 @@ fn deposit(host: &mut dyn ServerHost, level: LevelRef, a: &mut Arm) -> bool {
                 campfire_place(host, level, pt.pos, &s, false)
             };
             if placed { s.shrink(1) } else { Some(s) }
-        } else if target != crate::burner::BURNER {
+        } else if !crate::burner::is_burner(target) {
             crate::transport::insert_at(host, level, pt.pos, Some(Direction::Up), s)
         } else if crate::burner::arm_feed(host, level, pt.pos, &state, &s, false) {
             let remainder = host.item_crafting_remainder(&s).filter(|r| r.count() > 0);
@@ -655,7 +655,7 @@ pub(crate) fn be_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: 
             if points.iter().filter(|pt| !pt.take).count() >= 10 {
                 crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::ArmManyTargets);
             }
-            if points.iter().any(|pt| kinetics::block_of(&state_at(&*host, level, pt.pos)) == crate::burner::BURNER) {
+            if points.iter().any(|pt| crate::burner::is_burner(kinetics::block_of(&state_at(&*host, level, pt.pos)))) {
                 crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::ArmBlazeBurner);
             }
         }

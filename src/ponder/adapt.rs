@@ -203,6 +203,8 @@ pub fn rest(c: &Cell, what: Anim) -> f32 {
     match what {
         Anim::Bearing => num(&c.nbt, "Angle").unwrap_or(0.0),
         Anim::Pulley => num(&c.nbt, "Offset").or_else(|| sub(&c.nbt, "Offset").and_then(|c| num(c, "Value"))).unwrap_or(0.0),
+        Anim::Spring => sub(&c.nbt, "Internal").and_then(|c| num(c, "Angle")).unwrap_or(0.0),
+        Anim::Wheel => num(&c.nbt, "TargetAngle").unwrap_or(0.0),
         _ => 0.0,
     }
 }
@@ -319,6 +321,89 @@ pub fn state(stage: &Stage, p: P, cell: &Cell) -> String {
         _ => s,
     }
 }
+/// Speed of the second network of a block: the cog of a swivel bearing, the shaftless cog of an analog
+/// transmission, the far end of a torsion spring.
+pub fn outer_speed(c: &Cell) -> f32 {
+    const NAMES: [&str; 3] = ["SwivelCog", "ExtraCogwheel", "TorsionSpringOutput"];
+    let told = NAMES.iter().find_map(|k| c.data.get(*k)?.get("Speed")?.as_f64()).map(|v| v as f32);
+    told.or_else(|| NAMES.iter().find_map(|k| num(sub(&c.nbt, k)?, "Speed"))).unwrap_or(0.0)
+}
+
+/// Blocks of Create Simulated, Aeronautics and Offroad: their own data with the changes of the story,
+/// and the keys our renderers read instead.
+fn flying(o: &mut Of, name: &str) {
+    const SLOTS: [&str; 4] = ["Item", "CurrentStack", "Filter", "Material"];
+    let mut out = o.was.clone();
+    for (k, v) in &o.cell.data {
+        let tag = match v {
+            _ if SLOTS.contains(&k.as_str()) => continue,
+            Value::Bool(b) => flag(*b),
+            Value::String(s) => text(s),
+            Value::Number(n) if n.is_i64() && !matches!(o.was.get(&k.as_str().into()), Some(Tag::Float(_))) => Tag::Int(n.as_i64().unwrap_or(0) as i32),
+            Value::Number(n) => float(n.as_f64().unwrap_or(0.0) as f32),
+            _ => continue,
+        };
+        put(&mut out, k, tag);
+    }
+    // The strengths by side: down, up, north, south, west, east.
+    let powers = |key: &str| -> Vec<i32> {
+        ["down", "up", "north", "south", "west", "east"]
+            .map(|d| {
+                let told = o.data(key).and_then(|v| v.get(d)).and_then(Value::as_i64).map(|v| v as i32);
+                told.or_else(|| sub(o.was, key).map(|c| int(c, d))).unwrap_or(0)
+            })
+            .to_vec()
+    };
+    match name {
+        "simulated:gimbal_sensor" => put(&mut out, "Powers", Tag::IntArray(powers("Powers"))),
+        "simulated:navigation_table" => {
+            put(&mut out, "PbPowers", Tag::IntArray(powers("Powers")));
+            let s = o.item("CurrentStack");
+            o.slot(&mut out, "CurrentStack", s.as_ref());
+        }
+        "simulated:optical_sensor" | "simulated:laser_sensor" | "simulated:docking_connector" => {
+            let s = o.item("Filter");
+            o.slot(&mut out, crate::api::filters::KEY, s.as_ref());
+        }
+        // `getBestNeighborSignal`, which the original asks its scene for.
+        "simulated:laser_pointer" => {
+            let near = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]].into_iter().filter_map(|d| {
+                let c = o.stage().cells.get(&std::array::from_fn(|i| o.p[i] + d[i]))?;
+                let on = prop(&c.state, "powered") == Some("true");
+                match block_of(&c.state) {
+                    "minecraft:redstone_wire" => prop(&c.state, "power")?.parse().ok(),
+                    "create:analog_lever" => c.data.get("State").and_then(Value::as_i64).map(|v| v as i32),
+                    "minecraft:lever" | "create:redstone_link" if on => Some(15),
+                    _ => None,
+                }
+            });
+            put(&mut out, "BestPower", Tag::Int(near.max().unwrap_or(0)));
+        }
+        "simulated:steering_wheel" => {
+            let v = o.cell.anim.get(&Anim::Wheel).map_or_else(|| rest(o.cell, Anim::Wheel), |v| v.at(o.f.partial));
+            put(&mut out, "TargetAngle", float(v));
+            put(&mut out, "TargetAngleToUpdate", float(v));
+            if let Some(m) = o.data("Material").and_then(Value::as_str) {
+                put(&mut out, "Material", Tag::Compound(state_nbt(m)));
+            }
+        }
+        "aeronautics:mounted_potato_cannon" => {
+            if let Some(c) = o.item("Item").and_then(|s| o.nbt_of(&s)) {
+                put(&mut out, "PbItem", Tag::Compound(c));
+            }
+        }
+        "simulated:directional_linked_receiver" | "simulated:modulating_linked_receiver" => {
+            let one = |k: &str| {
+                let mut c = Compound::new();
+                put(&mut c, "Item", text(&o.item(k).map_or(String::new(), |s| s.id)));
+                Tag::Compound(c)
+            };
+            put(&mut out, "PbFreq", Tag::List(vec![one("FrequencyFirst"), one("FrequencyLast")]));
+        }
+        _ => {}
+    }
+    o.out = out;
+}
 /// Состояние без перечисленных свойств.
 fn without(state: &str, keys: &[&str]) -> String {
     let Some((id, list)) = state.trim_end_matches(']').split_once('[') else { return state.to_owned() };
@@ -352,7 +437,13 @@ pub fn small_rotation(state: &str) -> bool {
 pub fn nbt(h: &dyn ClientHost, f: &Frame, p: P, cell: &Cell) -> Compound {
     let mut o = Of { h, f, p, cell, was: &cell.nbt, out: Compound::new() };
     let name = cell.block().to_owned();
-    let Some(name) = name.strip_prefix("create:") else { return (*cell.nbt).clone() };
+    let Some(name) = name.strip_prefix("create:") else {
+        if !["simulated:", "aeronautics:", "offroad:"].iter().any(|n| name.starts_with(n)) {
+            return (*cell.nbt).clone();
+        }
+        flying(&mut o, &name);
+        return o.out;
+    };
     match name {
         "belt" => {
             if let Some(k) = casing(cell) {

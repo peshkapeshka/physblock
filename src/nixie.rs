@@ -531,7 +531,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let refs: Vec<&str> = all.iter().map(String::as_str).collect();
     let ty = r.block_entity_type("create:nixie_tube").blocks(&refs).build();
     if let Err(e) = r.block_entity_part(&ty, Nixie) {
-        eprintln!("physblock: никси-трубки не подключены: {e:?}");
+        eprintln!("physblock: nixie tubes not registered: {e:?}");
     }
 }
 

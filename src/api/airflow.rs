@@ -121,7 +121,7 @@ fn clear(host: &dyn Host, level: LevelRef, (from, to): (DVec3, DVec3)) -> bool {
 }
 
 /// Тяжёлые ботинки держат на месте.
-fn heavy(host: &dyn Host, ent: mod_api::EntityRef) -> bool {
+pub(crate) fn heavy(host: &dyn Host, ent: mod_api::EntityRef) -> bool {
     LivingRef::new(ent).equipment(host, EquipmentSlot::Feet).is_some_and(|s| crate::diving::is_boots(&s.item().id(host).to_string()))
 }
 

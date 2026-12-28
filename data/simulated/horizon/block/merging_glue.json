@@ -1,0 +1,117 @@
+{
+  "template": "minecraft:slime_block",
+  "item": false,
+  "pick_item": "minecraft:slime_ball",
+  "properties": {
+    "hardness": 0.0,
+    "explosion_resistance": 0.0,
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west",
+        "up",
+        "down"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "up"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0625,
+          1.0
+        ]
+      ],
+      "down": [
+        [
+          0.0,
+          0.9375,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "north": [
+        [
+          0.0,
+          0.0,
+          0.9375,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "south": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          0.0625
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0625,
+          1.0,
+          1.0
+        ]
+      ],
+      "west": [
+        [
+          0.9375,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    },
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0625,
+        1.0
+      ]
+    ]
+  },
+  "collision_shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [],
+      "down": [],
+      "north": [],
+      "south": [],
+      "east": [],
+      "west": []
+    },
+    "default": []
+  }
+}

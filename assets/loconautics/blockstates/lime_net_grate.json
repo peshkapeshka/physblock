@@ -1,0 +1,73 @@
+{
+  "multipart": [
+    {
+      "apply": {
+        "model": "loconautics:block/block/grate/lime/net"
+      }
+    },
+    {
+      "when": {
+        "wrap": "amethyst"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/amethyst"
+      }
+    },
+    {
+      "when": {
+        "wrap": "copper"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/copper"
+      }
+    },
+    {
+      "when": {
+        "wrap": "diamond"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/diamond"
+      }
+    },
+    {
+      "when": {
+        "wrap": "emerald"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/emerald"
+      }
+    },
+    {
+      "when": {
+        "wrap": "gold"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/gold"
+      }
+    },
+    {
+      "when": {
+        "wrap": "obsidian"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/obsidian"
+      }
+    },
+    {
+      "when": {
+        "wrap": "redstone"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/redstone"
+      }
+    },
+    {
+      "when": {
+        "wrap": "zinc"
+      },
+      "apply": {
+        "model": "loconautics:block/block/grate/wrap/zinc"
+      }
+    }
+  ]
+}

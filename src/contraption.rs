@@ -84,7 +84,7 @@ fn is_create_diode(id: &str) -> bool {
 }
 
 fn is_metal_ladder(id: &str) -> bool {
-    matches!(id, "create:andesite_ladder" | "create:brass_ladder" | "create:copper_ladder")
+    crate::decor::ladder(id)
 }
 
 fn is_create_bell(id: &str) -> bool {
@@ -314,7 +314,6 @@ fn immovable_block(id: &str) -> bool {
 }
 
 /// Предел физического сборщика (`SimAssembly.maxBlocksMoved`).
-pub(crate) const MAX_BLOCKS_ASSEMBLED: usize = 128_000;
 
 /// Соседи, через которые собирает физический сборщик: грани, потом рёбра.
 fn loose_offsets() -> impl Iterator<Item = IVec3> {
@@ -402,14 +401,20 @@ impl Search<'_> {
     /// разобранные клетки и первая клетка их группы.
     fn same_multiblock(&self, multi: &mut HashMap<IVec3, IVec3>, id: &str, a: IVec3, b: IVec3) -> bool {
         let tank = crate::fluids::is_tank(id);
-        if !tank && id != crate::vault::VAULT {
+        let battery = id == crate::addons::crafts::accumulator::ACCUMULATOR;
+        if !tank && !battery && id != crate::vault::VAULT {
             return false;
         }
         let mut lead = |p: IVec3| {
             if let Some(l) = multi.get(&p) {
                 return *l;
             }
-            let g = if tank { crate::fluids::tank_cells_at(self.host, self.level, p) } else { crate::vault::group_of(self.host, self.level, p) };
+            let g = if tank {
+                crate::fluids::tank_cells_at(self.host, self.level, p)
+            } else if battery {
+                crate::addons::crafts::accumulator::group_of(self.host, self.level, p)
+            } else {
+                crate::vault::group_of(self.host, self.level, p) };
             let l = g.first().copied().unwrap_or(p);
             for c in g {
                 multi.insert(c, l);
@@ -439,7 +444,7 @@ impl Search<'_> {
         // Медовый клей: области, уже вошедшие в постройку (`honeyCache`), — в начале списка.
         let honey: Vec<GlueBox> = self.glue.iter().filter(|g| self.loose && g.honey).copied().collect();
         let mut used: Vec<GlueBox> = honey.iter().filter(|g| seeds.iter().any(|s| g.contains(*s))).copied().collect();
-        let limit = if self.loose { MAX_BLOCKS_ASSEMBLED } else { cfg::MAX_BLOCKS_MOVED.get() as usize };
+        let limit = if self.loose { cfg::SIM_MAX_BLOCKS_MOVED.get() as usize } else { cfg::MAX_BLOCKS_MOVED.get() as usize };
         let min_y = self.level.dimension_shape(self.host).map_or(-64, |s| s.min_y);
         let max_y = self.level.dimension_shape(self.host).map_or(320, |s| s.min_y + s.height);
         let push = |frontier: &mut VecDeque<IVec3>, queued: &mut HashSet<IVec3>, seen: &HashSet<IVec3>, p: IVec3| {
@@ -522,6 +527,11 @@ impl Search<'_> {
                 bearing::MECHANICAL | bearing::WINDMILL => {
                     // `Contraption.moveBearing`, `moveWindmillBearing`.
                     if let Some(f) = facing(&state).filter(|f| id != bearing::MECHANICAL || !(self.steady)(*f, pos)) {
+                        push(&mut frontier, &mut queued, seen, pos + f);
+                    }
+                }
+                crate::borehead::ID => {
+                    if let Some(f) = facing(&state) {
                         push(&mut frontier, &mut queued, seen, pos + f);
                     }
                 }
@@ -619,6 +629,8 @@ impl Search<'_> {
                 }
                 let glue = if honeyed { None } else { self.glued(pos, n) };
                 let mut attached = !edge && attached_towards(&ns, -d) && !mixed_sails(&state, &ns);
+                // `AeroBlockMovementChecks`: envelopes hold on to each other.
+                attached |= !edge && (crate::api::contraptions::pulls(&state, d) || crate::balloon::is_envelope(&id) && crate::balloon::is_envelope(kinetics::block_of(&ns)));
                 // Выдвинутая липучка (`Contraption.moveBlock`, `isBlockAttachedTowards`): блок
                 // перед ней едет с ней, и она — с ним.
                 if !edge && crate::sticker::extended(&ns) && facing(&ns) == Some(-d) && !not_supportive(&state, d) {
@@ -930,7 +942,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     // Блок-сущность только рисует окошко радиуса.
     let ty = r.block_entity_type("create:chassis").blocks(&[LINEAR, SECONDARY, RADIAL]).build();
     if let Err(e) = r.block_entity_part(&ty, Chassis) {
-        eprintln!("physblock: шасси не подключены: {e:?}");
+        eprintln!("physblock: chassis not registered: {e:?}");
     }
 }
 

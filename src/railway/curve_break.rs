@@ -172,7 +172,7 @@ pub(crate) fn destroy(host: &mut dyn ServerHost, level: LevelRef, p: PlayerRef, 
     let at = (source.as_dvec3() + 0.5).to_array();
     if m.value == 1 {
         let pitch = crate::fx::rand() as f32 * 0.5 + 0.5;
-        let _ = level.play_sound(host, "create:wrench_remove", at, SoundSource::Blocks, 1., pitch);
+        crate::sounds::play(host, level, "create:wrench_remove", at, SoundSource::Blocks, 1., pitch);
         if !creative {
             for (key, n) in [
                 (TRACK_ITEM.get(), track_cost(curve)),
@@ -197,7 +197,7 @@ pub(crate) fn destroy(host: &mut dyn ServerHost, level: LevelRef, p: PlayerRef, 
     }
     particles(host, level, curve);
     if let Some(k) = host.block_state_id(&state).and_then(|s| host.block_states().sound(s)) {
-        let _ = level.play_sound(host, &k.break_sound, at, SoundSource::Blocks, (k.volume + 1.) / 2., k.pitch * 0.8);
+        crate::sounds::play(host, level, &k.break_sound, at, SoundSource::Blocks, (k.volume + 1.) / 2., k.pitch * 0.8);
     }
 }
 

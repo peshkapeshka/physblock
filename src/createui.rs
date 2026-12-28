@@ -103,6 +103,16 @@ pub const UI_SUGGEST: u8 = 79;
 pub const UI_HONEY: u8 = 81;
 /// Число блока аддона в (x, y, z) (`api::values::Amount`).
 pub const UI_AMOUNT: u8 = 82;
+/// Wand of Symmetry: mirror `a`, orientation `b`, hand `value`.
+pub const UI_SYMMETRY: u8 = 83;
+/// A window of a Simulated block: heights in `state`, ranges in `a` and `b`.
+pub const UI_SIM: u8 = 84;
+/// Пружина: клетки (x, y, z) и (a, b, c), стороны в `value`; `state` «+» или «-» — длина.
+pub const UI_SPRING: u8 = 85;
+/// Соединяющая слизь: как у пружины, в `a/b/c` — второй блок, в `value` — грани и рука.
+pub const UI_MERGE: u8 = 86;
+/// Штурвал в (x, y, z): `a` — держат (0), отпустили (1), поднесли доски (2); `value` — биты угла.
+pub const UI_STEER: u8 = 87;
 pub const UI_TRAIN_STATION: u8 = 72;
 pub const UI_TRAIN_SCHEDULE: u8 = 73;
 pub const UI_TRAIN_INPUT: u8 = 74;
@@ -112,7 +122,7 @@ const _: () = {
         UI_MODE, UI_STRENGTH, UI_ZIPLINE, UI_BATCH, UI_DIODE, UI_SHORT, UI_FILTER,
         UI_THRESHOLD, UI_GAUGE, UI_CONTROLLER, UI_DISPLAY_LINK, UI_SEQUENCE,
         UI_GLUE_CANCEL, UI_SHAPER, UI_CLIPBOARD, UI_STRESS_OBSERVED, UI_TRACK_EXTEND, UI_TRAIN_STATION,
-        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT];
+        UI_TRAIN_SCHEDULE, UI_TRAIN_INPUT, UI_TRAIN_THROTTLE, UI_ARM_DESELECT, UI_EJECTOR_DESELECT, UI_ELEVATOR, UI_SUGGEST, UI_HONEY, UI_AMOUNT, UI_SYMMETRY, UI_SIM, UI_SPRING, UI_MERGE, UI_STEER];
     let mut i = 0;
     while i < ids.len() {
         let mut j = i + 1;
@@ -294,6 +304,8 @@ struct Ui {
     stress_seen: Option<(IVec3, Option<[u32; 3]>, std::time::Instant)>,
     sneaking: bool,
     aim: Option<Aim>,
+    /// Обычный блок тела под прицелом (`aim` тогда пуст).
+    plain: Option<Aim>,
     crafter_edge: Option<crate::crafter::Edge>,
     /// Ключ в руке нацелен на верёвку (клетка её первого конца, доля пути).
     /// Призрак установки: тело (0 — мир), клетка, блок.
@@ -302,6 +314,8 @@ struct Ui {
     sail: Option<(u64, IVec3, IVec3, bool)>,
     /// Призрак штока/рельса (`PoleHelper`): тело, клетка, состояние блока.
     pole: Option<(u64, IVec3, String)>,
+    /// A sail or nameplate the block itself will put here: model and its turns.
+    hint: Option<(u64, IVec3, String, i32, i32)>,
     value_box: Option<ValueBox>,
     board: Option<Board>,
     /// ПКМ держат на окошке значения: окошко и тики удержания (`ValueSettingsClient`).
@@ -471,9 +485,14 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
     let use_down = host.mapping("key.use").ok().flatten().is_some_and(|m| m.down);
     let screen_open = host.mod_screen().is_some();
 
+    let mut plain = None;
     let aim = if let Some(h) = body_hit {
         let state = kinetics::client_block(h.body, h.cell);
         let pose = crate::client::body_pose(h.body);
+        // Пружину и слизь ставят и на обычный блок тела — о нём таблицы Create не знают.
+        plain = crate::client::cell_state(h.body, h.cell)
+            .filter(|_| state.is_none() && pose.is_some())
+            .map(|s| Aim { body: h.body, pos: h.cell, state: s.to_string(), point: h.local.to_array(), face: h.normal.to_array() });
         match (state, pose) {
             (Some(state), Some(_)) => Some(Aim { body: h.body, pos: h.cell, state, point: h.local.to_array(), face: h.normal.to_array() }),
             _ => None,
@@ -566,6 +585,48 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         Some((body, q, kinetics::unit(axis) * sign, held == "create:sail_frame"))
     })();
 
+    // `SymmetricSailPlacementHelper` and the one of `NameplateBlock`.
+    let hint = (|| {
+        let a = aim.as_ref().filter(|_| !sneaking)?;
+        let held = hands.first().and_then(|s| held_block(&*host, s))?;
+        let target = kinetics::block_of(&a.state);
+        let free = |q: IVec3| -> bool {
+            if a.body != 0 {
+                return kinetics::client_block(a.body, q).map_or_else(|| !crate::client::body_has_cell(a.body, q), |s| replaceable(kinetics::block_of(&s)));
+            }
+            let there = entity.level(&*host).and_then(|l| l.block_state(&*host, q.to_array())).and_then(|s| host.block_state_string(s));
+            there.is_some_and(|s| replaceable(kinetics::block_of(&s)))
+        };
+        let at = DVec3::from_array(a.point);
+        if held == crate::addons::crafts::rotor::STATOR {
+            let there = |q: IVec3| {
+                if a.body != 0 {
+                    return kinetics::client_block(a.body, q);
+                }
+                entity.level(&*host).and_then(|l| l.block_state(&*host, q.to_array())).and_then(|s| host.block_state_string(s))
+            };
+            let (q, state) = crate::addons::crafts::rotor::next_stator(&there, a.pos, IVec3::from_array(a.face), &free)?;
+            let (model, x, y) = crate::addons::crafts::rotor::ghost(&state)?;
+            return Some((a.body, q, model, x, y));
+        }
+        if held == crate::symsail::WHITE && crate::symsail::is_ours(target) {
+            let axis = crate::symsail::axis_of(&a.state)?;
+            let (x, y) = [(90, 90), (0, 0), (90, 180)][axis];
+            return Some((a.body, sail_offset(a.pos, at, axis, free)?, "simulated:block/symmetric_sail/block".to_owned(), x, y));
+        }
+        if held == target && crate::simulated::nameplate::is_plate(target) {
+            let q = crate::simulated::nameplate::beside(a.pos, &crate::api::State::new(&a.state), at, free)?;
+            let y = match kinetics::prop(&a.state, "facing")? {
+                "east" => 90,
+                "south" => 180,
+                "west" => 270,
+                _ => 0,
+            };
+            return Some((a.body, q, format!("simulated:block/{}_single", target.strip_prefix("simulated:")?), 0, y));
+        }
+        None
+    })();
+
     // Подсказка штоков поршня и рельсов портального крана (`PoleHelper`): держим шток —
     // смотрим на шток (или на поршень сзади) — следующий встанет в конце линии.
     let pole = (|| {
@@ -575,7 +636,10 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         }
         let held = hands.first().and_then(|s| held_block(&*host, s))?;
         let target = kinetics::block_of(&a.state);
-        let (axis, sign) = kinetics::facing_axis(kinetics::prop(&a.state, "facing")?)?;
+        let auger = crate::auger::is_auger(target);
+        // У шнека вместо направления — ось.
+        let line = |s: &str| if auger { ["x", "y", "z"].iter().position(|a| kinetics::prop(s, "axis") == Some(a)).map(|a| (a, 1)) } else { kinetics::prop(s, "facing").and_then(kinetics::facing_axis) };
+        let (axis, sign) = line(&a.state)?;
         if held == crate::roller::ID && target == held && a.body == 0 {
             let level = entity.level(&*host)?;
             let q = crate::roller::extension(&*host, level, mod_api::LivingRef::new(entity), a.pos, kinetics::unit(axis) * sign, DVec3::from_array(a.point))?;
@@ -585,6 +649,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         let ok = match held.as_str() {
             "create:piston_extension_pole" => target == held || piston,
             "create:gantry_shaft" => target == held,
+            h if crate::auger::is_auger(h) => auger,
             _ => false,
         };
         if !ok {
@@ -605,7 +670,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         };
         let matches = |q: IVec3| {
             state_at(q).is_some_and(|s| {
-                kinetics::block_of(&s) == held && kinetics::prop(&s, "facing").and_then(kinetics::facing_axis).is_some_and(|(a2, _)| a2 == axis)
+                (kinetics::block_of(&s) == held || auger && crate::auger::is_auger(kinetics::block_of(&s))) && line(&s).is_some_and(|(a2, _)| a2 == axis)
             })
         };
         let to_hit = DVec3::from_array(a.point) - (a.pos.as_dvec3() + 0.5);
@@ -626,7 +691,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             }
             let q = a.pos + d * (n + 1);
             if free(q) {
-                return Some((body, q, format!("{held}[facing={facing}]")));
+                return Some((body, q, if auger { format!("{held}[axis={}]", ["x", "y", "z"][axis]) } else { format!("{held}[facing={facing}]") }));
             }
         }
         None
@@ -801,8 +866,11 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             let center = (a.pos.as_dvec3() + DVec3::from_array(place.center)).to_array();
             return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(place.face), center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
-        if let Some(set) = crate::api::values::amount(kinetics::block_of(&a.state)) {
+        if let Some(set) = crate::api::values::amount_on(&a.state, a.face) {
             return if sneaking { None } else { amount_box_at(&*host, a, set) };
+        }
+        if crate::portable::color(kinetics::block_of(&a.state)).is_some() {
+            return if sneaking || a.body != 0 { None } else { crate::bearing::mode_of(&a.state).and_then(|m| mode_box_at(a, &[0, 2], m)) };
         }
         // Блок аддона может и не крутиться (`api::values`).
         if crate::api::values::set(kinetics::block_of(&a.state)).is_some() {
@@ -894,6 +962,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         u.ghost = ghost;
         u.sail = sail;
         u.pole = pole;
+        u.hint = hint;
         u.value_box = value_box;
         u.shown = on_block;
         u.count = count;
@@ -906,6 +975,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         crate::factory_ui::set_aimed(aim.as_ref().filter(|a| kinetics::block_of(&a.state) == crate::factory::GAUGE).and_then(Aim::real_pos));
         u.crafter_edge = crafter_edge;
         u.aim = aim;
+        u.plain = plain;
     });
     // Удержание ПКМ на окошке (`ValueSettingsClient.tick`): отпустили раньше 5 тиков —
     // короткий клик, иначе — доска.
@@ -947,10 +1017,7 @@ pub(crate) fn send(m: UiMsg) {
 }
 
 pub(crate) fn play(host: &dyn ClientHost, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let mut s = mod_api::SoundPlay::at(sound, mod_api::SoundSource::Blocks, at.to_array());
-    s.volume = volume;
-    s.pitch = pitch;
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Окошко значения на боку мотора под прицелом (как у Create: на каждой грани, кроме
@@ -1046,6 +1113,11 @@ fn filter_format(host: &dyn ClientHost, row: i32, value: i32, max: i32) -> Strin
 }
 
 /// Блок мира под прицелом.
+/// All glue the client knows of (schematics).
+pub(crate) fn glue_areas() -> Vec<crate::create::GlueBox> {
+    with(|u| u.glue.clone())
+}
+
 /// `SuperGlueSelectionHandler.tick`.
 pub(crate) fn glue_tick(host: &mut dyn ClientHost) {
     let (aim, sneaking, glued) = with(|u| {
@@ -1063,6 +1135,20 @@ fn super_boxes(all: &[crate::create::GlueBox]) -> Vec<crate::create::GlueBox> {
 pub(crate) fn honey_tick(host: &mut dyn ClientHost) {
     let glue = with(|u| u.glue.clone());
     crate::honey::client::tick(host, &glue);
+}
+
+/// Грань под прицелом для пружины и состояние её блока.
+fn spring_spot() -> Option<(crate::spring::client::Spot, String)> {
+    with(|u| {
+        let a = u.aim.as_ref().or(u.plain.as_ref())?;
+        Some((crate::spring::client::Spot { body: a.body, cell: a.pos, real: a.real_pos()?, face: IVec3::from_array(a.face) }, a.state.clone()))
+    })
+}
+
+pub(crate) fn spring_tick(host: &mut dyn ClientHost) {
+    let spot = spring_spot().map(|s| s.0);
+    crate::spring::client::tick(host, spot);
+    crate::merging_glue::client::tick(host, spot);
 }
 
 /// Клиент сдвинул грань области, не дожидаясь ответа сервера.
@@ -1137,6 +1223,16 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
         let y = if kinetics::prop(state, "ceiling") == Some("true") { 13.0 } else { 3.0 };
         return DVec3::new(0.5, y / 16.0, 0.5) + face.as_dvec3() * (7.5 / 16.0);
     }
+    if crate::portable::color(kinetics::block_of(state)).is_some() {
+        // `PortableEngineValueBoxTransform`: (8, 13.5, 7.4) у двигателя на юг.
+        let back = kinetics::prop(state, "facing").and_then(crate::machines::facing_vec).unwrap_or(IVec3::Z);
+        return mid + face.as_dvec3() * (5.5 / 16.0) - back.as_dvec3() * (0.6 / 16.0);
+    }
+    if kinetics::block_of(state) == crate::swivel::ID {
+        // `SwivelBearingValueBox`: (8, 8, 15.75), на 0.3125 назад от направления.
+        let f = kinetics::prop(state, "facing").and_then(crate::machines::facing_vec).unwrap_or(IVec3::Y);
+        return mid + face.as_dvec3() * (7.75 / 16.0) - f.as_dvec3() * 0.3125;
+    }
     let c = mid + face.as_dvec3() * (7.5 / 16.0);
     // `DirectionalExtenderScrollOptionSlot` — у подшипников и поршней.
     match extender(state) {
@@ -1148,7 +1244,7 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
 /// Направление подшипника или поршня (их окошко сдвинуто назад).
 fn extender(state: &str) -> Option<IVec3> {
     let block = kinetics::block_of(state);
-    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston")) {
+    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID || block == crate::addons::crafts::servo::SERVO) {
         return None;
     }
     kinetics::prop(state, "facing").and_then(crate::machines::facing_vec)
@@ -1214,7 +1310,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None if let Some((set, t)) = v.amount.zip(v.time()) => {
             Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
         }
-        None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
+        None if let Some(a) = v.amount => Content::Text(format!("{}{}", v.rpm.abs(), ["°", "%"].into_iter().find(|u| a.format.ends_with(u) && a.format != "%s").unwrap_or(""))),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1226,7 +1322,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     let up = if v.face.y != 0 {
         if v.diode || v.strength || v.time().is_some() {
             facing().map(|f| -f)
-        } else if v.batch || block == crate::roller::ID {
+        } else if v.batch || block == crate::roller::ID || crate::portable::color(block).is_some() {
             facing()
         } else if v.mode.is_none() && !v.handle && v.amount.is_none() {
             // `MotorValueBox`: сверху лежачего мотора надпись смотрит вдоль него.
@@ -1247,7 +1343,8 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
 /// `filterItemRenderDistance`: предмет в окошке фильтра рисуется только вблизи.
 pub(crate) fn filter_near(host: &dyn ClientHost, pos: [i32; 3]) -> bool {
     let far = cfg::FILTER_ITEM_RENDER_DISTANCE.get() as f64;
-    host.camera().is_none_or(|c| crate::client::seen_center(IVec3::from_array(pos)).distance_squared(DVec3::from_array(c.position)) <= far * far)
+    let center = crate::client::drawn_center(IVec3::from_array(pos));
+    host.camera().is_none_or(|c| center.distance_squared(DVec3::from_array(c.position)) <= far * far)
 }
 
 /// Количество в окошке фильтра (`getCountLabelForValueBox`).
@@ -1339,6 +1436,18 @@ pub fn interaction(host: &mut dyn ClientHost, e: &mut InteractionKeyMappingTrigg
         let aim = with(|u| {
             u.aim.as_ref().filter(|a| kinetics::block_of(&a.state) != kinetics::ASSEMBLER || u.sneaking && !u.empty_hands).map(|a| (a.body, a.pos))
         });
+        if e.key == InteractionKey::Use {
+            let spot = spring_spot();
+            let sneaking = with(|u| u.sneaking);
+            if let Some(swing) = crate::spring::client::press_use(&*host, press, e.hand, spot.as_ref().map(|(s, b)| (*s, b.as_str())), sneaking) {
+                e.swing_hand = swing;
+                return Some(Flow::Cancel);
+            }
+            if let Some(swing) = crate::merging_glue::client::press_use(&*host, press, e.hand, spot.map(|s| s.0), sneaking) {
+                e.swing_hand = swing;
+                return Some(Flow::Cancel);
+            }
+        }
         let ours = match e.key {
             InteractionKey::Use => crate::honey::client::press_use(&*host, press, e.hand, aim),
             InteractionKey::Attack if crate::assembler::client::active() => Some(false),
@@ -1508,7 +1617,7 @@ impl Board {
     /// Наибольший столбец и шаг отметок (`createBoard`).
     fn range(&self) -> (i32, i32) {
         if let Some(a) = self.amount {
-            return if a.time.is_some() { (DIODE_MAX, 10) } else { (a.max / a.step, 10) };
+            return if a.time.is_some() { (DIODE_MAX, 10) } else { (a.top() / a.step, 10) };
         }
         match (self.opts, self.filter) {
             (Some(set), _) => (set.values.len() as i32 - 1, 1),
@@ -1571,7 +1680,9 @@ impl Board {
             });
         }
         if let Some(a) = self.amount {
-            return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
+            // `ScrollValueBehaviour.withFormatter` is for the block; its board shows the bare number.
+            let format = if a.format == "%s%" { "%s" } else { a.format };
+            return tr(host, format).replace("%s", &a.value((row, c)).abs().to_string());
         }
         if let Some(set) = self.opts {
             return if set.icons.is_empty() { (c + 1).to_string() } else { set.values.get(c as usize).map(|v| tr(host, v.1)).unwrap_or_default() };
@@ -1599,7 +1710,7 @@ impl Board {
         let (max, step) = self.range();
         let time = self.diode || self.amount.is_some_and(|a| a.time.is_some());
         let rows: Vec<(String, bool)> = if let Some(a) = self.amount.filter(|_| !time) {
-            a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), false)).collect()
+            a.above.into_iter().chain([a.row]).map(|k| (tr(host, k), k == "⟳")).collect()
         } else if let Some(set) = self.opts {
             let row = match set.title {
                 _ if !set.icons.is_empty() => String::new(),
@@ -1831,37 +1942,76 @@ pub(crate) fn wears_goggles(host: &dyn ClientHost) -> bool {
     head.is_some_and(|s| crate::api::goggles::is_goggles(&s.item().id(host)))
 }
 
-/// Стрелка у прицела к месту, куда встанет блок подсказки (как у Create: видно, куда
-/// поставится, даже если это далеко или за краем экрана).
-fn ghost_arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, size: [f32; 2]) {
-    let Some((body, q, from)) = with(|u| {
-        let (body, q) = u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1)))?;
-        Some((body, q, u.aim.as_ref()?.pos))
-    }) else {
-        return;
-    };
-    let Some(fr) = frame(body) else { return };
-    let c = [size[0] / 2.0, size[1] / 2.0];
-    let to_screen = |p: DVec3| host.project(p.to_array()).map(|v| [(v[0] + 1.0) / 2.0 * size[0], (1.0 - v[1]) / 2.0 * size[1]]);
-    // Направление на экране — от цели на шаг к месту установки (видно, даже если место
-    // далеко или за краем экрана).
-    let f = from.as_dvec3() + 0.5;
-    let step = f + (q - from).as_dvec3().normalize_or_zero() * 0.75;
-    let (Some(a), Some(b)) = (to_screen(to_world(&fr, f)), to_screen(to_world(&fr, step))) else { return };
-    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-    let len = (dx * dx + dy * dy).sqrt();
-    if len < 1.0 {
-        return;
+/// `PlacementClient`: указатель у прицела поворачивается к месту, куда встанет блок.
+struct Pointer {
+    /// `animationTick`: 0–10.
+    shown: i32,
+    /// Градусы по часовой стрелке от направления вверх.
+    angle: f32,
+    tick: i64,
+}
+
+static POINTER: std::sync::Mutex<Pointer> = std::sync::Mutex::new(Pointer { shown: 0, angle: 0.0, tick: 0 });
+
+impl Pointer {
+    fn step(&mut self, goal: Option<f32>, placing: bool) {
+        self.shown = if placing { (self.shown + 1).min(10) } else { (self.shown - 2).max(0) };
+        if let Some(goal) = goal {
+            if self.shown < 10 {
+                self.angle = goal;
+            } else {
+                let turn = (goal - self.angle + 180.0).rem_euclid(360.0) - 180.0;
+                self.angle = (self.angle + turn * 0.25).rem_euclid(360.0);
+            }
+        }
     }
-    let (ux, uy) = (dx / len, dy / len);
-    let (px, py) = (-uy, ux);
-    let tip = [c[0] + ux * 22.0, c[1] + uy * 22.0];
-    let base = [c[0] + ux * 13.0, c[1] + uy * 13.0];
-    let l = [base[0] + px * 5.0, base[1] + py * 5.0];
-    let r = [base[0] - px * 5.0, base[1] - py * 5.0];
-    let t = host.clock().map_or(0.0, |k| k.game_time as f32);
-    let alpha = (0xB0 as f32 + (t * 0.3).sin() * 0x40 as f32) as u32;
-    draw.quad([tip, l, base, r], (alpha << 24) | 0xFF_FFFF);
+
+    /// Кадр листа: по 22,5°.
+    fn row(&self) -> f32 {
+        (self.angle / 22.5).round().rem_euclid(16.0)
+    }
+
+    fn alpha(&self) -> f32 {
+        (self.shown as f32 / 10.0).powi(2)
+    }
+}
+
+/// `PlacementClient.onRenderCrosshairOverlay`, вид `TEXTURE`.
+fn ghost_arrow(host: &dyn ClientHost, draw: &mut dyn DrawContext, size: [f32; 2]) {
+    let to = with(|u| u.ghost.map(|g| (g.0, g.1)).or(u.sail.map(|g| (g.0, g.1))).or(u.pole.as_ref().map(|g| (g.0, g.1))).or(u.hint.as_ref().map(|g| (g.0, g.1))));
+    let goal = to.and_then(|(body, q)| {
+        let v = host.project(to_world(&frame(body)?, q.as_dvec3() + 0.5).to_array())?;
+        let (x, y) = (v[0] * size[0], v[1] * size[1]);
+        (x * x + y * y > 1e-4).then(|| x.atan2(y).to_degrees().rem_euclid(360.0))
+    });
+    let tick = host.clock().map_or(0, |k| k.game_time);
+    let (row, alpha) = {
+        let mut p = POINTER.lock().unwrap_or_else(|e| e.into_inner());
+        for _ in 0..(tick - p.tick).clamp(0, 10) {
+            p.step(goal, to.is_some());
+        }
+        p.tick = tick;
+        (p.row(), p.alpha())
+    };
+    if alpha > 0.0 {
+        // 12 × 0,75 в каждую сторону от прицела.
+        let at = [size[0] / 2.0 - 9.0, size[1] / 2.0 - 9.0, 18.0, 18.0];
+        draw.sprite("ponder:gui/placement_indicator", [0.0, row * 16.0, 16.0, 16.0], at, Some(((alpha * 255.0) as u32) << 24 | 0xFF_FFFF));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn placement_pointer_fades_in_and_turns_the_short_way() {
+    let mut p = Pointer { shown: 0, angle: 0.0, tick: 0 };
+    p.step(Some(90.0), true);
+    assert_eq!((p.shown, p.row()), (1, 4.0));
+    (0..20).for_each(|_| p.step(Some(350.0), true));
+    p.step(Some(10.0), true);
+    assert!((p.angle - 355.0).abs() < 1.0, "{}", p.angle);
+    assert_eq!(p.alpha(), 1.0);
+    (0..5).for_each(|_| p.step(None, false));
+    assert_eq!(p.alpha(), 0.0);
 }
 
 // ───────────────────────── геометрия в мире ─────────────────────────
@@ -1915,10 +2065,10 @@ pub fn sail_offset(pos: IVec3, hit: DVec3, axis: usize, free: impl Fn(IVec3) -> 
 pub(crate) mod ghost;
 
 /// Модель-призрак в клетке `q` сетки `body` с поворотом блокстейта (x, y), мерцающая.
-fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model: mod_api::ModelRef, body: &(DVec3, [DVec3; 3]), q: IVec3, x: i32, y: i32, white: u8) {
-    if ghost::draw(draw,name,body,q,x,y,white,camera) { return; }
+fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model: mod_api::ModelRef, body: &(DVec3, [DVec3; 3]), q: IVec3, x: i32, y: i32) {
+    if ghost::draw(draw,name,body,q,x,y,camera) { return; }
     let b = body.1;
-    let m = kinetics::turn_matrix(x, y);
+    let m = kinetics::turn_matrix(x, y).map(|r| r.map(|v| v * ghost::SCALE));
     // Поворот вокруг середины клетки: t = c − M·c.
     let c = [0.5f32; 3];
     let t: Vec<f32> = (0..3).map(|i| c[i] - (0..3).map(|k| m[i][k] * c[k]).sum::<f32>()).collect();
@@ -1930,7 +2080,7 @@ fn ghost_model(draw: &mut dyn WorldDrawContext, name: &str, camera: DVec3, model
         }
         tr[i * 4 + 3] = (0..3).map(|k| b[k][i] as f32 * t[k]).sum();
     }
-    let inst = ModelInstance::new(to_world(body, q.as_dvec3()).to_array(), tr, 0xFFFF_FFFF, LightCoords::FULL_BRIGHT, Overlay::new(white, false).unwrap_or(Overlay::NONE));
+    let inst = ModelInstance::new(to_world(body, q.as_dvec3()).to_array(), tr, ghost::now(), LightCoords::FULL_BRIGHT, Overlay::NONE);
     let _ = draw.draw_model_instances(model, &[inst]);
 }
 
@@ -1945,7 +2095,6 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     crate::wheel::draw_world(host, draw, partial);
     let mut lines = Vec::new();
     let mut quads = Vec::new();
-    let white = (2.0 + breath * 6.0) as u8;
     with(|u| {
         if let Some(e) = &u.crafter_edge {
             let (lo, hi) = (e.center - e.half, e.center + e.half);
@@ -1958,26 +2107,32 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
         let (axis, sign) = kinetics::axis_sign(f);
         let (x, y) = kinetics::facing_turns_up(axis, sign);
         if let Some(model) = crate::create::model_ref(if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }) {
-            ghost_model(draw, if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }, cam, model, &body, q, x, y, white);
+            ghost_model(draw, if frame_ { SAIL_FRAME_MODEL } else { SAIL_MODEL }, cam, model, &body, q, x, y);
         }
     }
 
     if let Some((body, q, state)) = pole.and_then(|g| Some((frame(g.0)?, g.1, g.2))) {
-        if let Some((axis, sign)) = kinetics::prop(&state, "facing").and_then(kinetics::facing_axis) {
+        let auger = crate::auger::ghost(kinetics::block_of(&state));
+        let way = kinetics::prop(&state, "facing").and_then(kinetics::facing_axis).or_else(|| ["x", "y", "z"].iter().position(|a| auger.is_some() && kinetics::prop(&state, "axis") == Some(a)).map(|a| (a, 1)));
+        if let Some((axis, sign)) = way {
             let (x, y) = kinetics::facing_turns_up(axis, sign);
             let roller = kinetics::block_of(&state) == crate::roller::ID;
             let (x, y) = if roller { (0, kinetics::horizontal_turn(axis, sign)) } else { (x, y) };
-            let model = if roller { crate::roller::BASE } else if kinetics::block_of(&state) == "create:gantry_shaft" { "create:block/gantry_shaft/block_middle" } else { "create:block/piston_extension_pole" };
+            let model = if let Some(m) = auger { m } else if roller { crate::roller::BASE } else if kinetics::block_of(&state) == "create:gantry_shaft" { "create:block/gantry_shaft/block_middle" } else { "create:block/piston_extension_pole" };
             if let Some(key) = crate::create::model_ref(model) {
-                ghost_model(draw, model, cam, key, &body, q, x, y, white);
+                ghost_model(draw, model, cam, key, &body, q, x, y);
             }
         }
+    }
+
+    if let Some((body, q, model, x, y)) = with(|u| u.hint.clone()).and_then(|g| Some((frame(g.0)?, g.1, g.2, g.3, g.4))) {
+        ghost::draw(draw, &model, &body, q, x, y, cam);
     }
 
     if let Some((body, q, n)) = ghost.and_then(|g| Some((frame(g.0)?, g.1, g.2))) {
         for (name, (x, y)) in kinetics::models(&n) {
             let Some(model) = crate::create::model_ref(name) else { continue };
-            ghost_model(draw, name, cam, model, &body, q, x, y, white);
+            ghost_model(draw, name, cam, model, &body, q, x, y);
         }
     }
 
@@ -2009,6 +2164,8 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     let list: Vec<_> = if with(|u| u.holding_super_glue) { super_boxes(&glue).iter().map(|b| (b.lo, b.hi)).collect() } else { Vec::new() };
     crate::super_glue::select::draw(draw, cam, partial, &list, glue_target.map(|b| (b.lo, b.hi)));
     crate::honey::client::draw(draw, cam, partial);
+    crate::spring::client::draw(draw, cam, partial);
+    crate::merging_glue::client::draw(draw, cam, partial);
     crate::zipline::draw(draw, cam, partial);
     crate::create_outlines::draw_arm(draw, cam, partial);
     crate::chassisrange::draw(draw, cam, partial);
@@ -2028,6 +2185,7 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, camera
     crate::stocklink::draw_world(&mut lines);
     crate::factory_ui::draw_world(host, &mut lines);
     crate::controller::draw_world(host, &mut lines);
+    crate::simulated::typewriter::outline(host, &mut lines);
     crate::displaylink::draw_world(host, &mut lines);
     crate::railway::preview::draw(draw, cam, partial);
     crate::railway::train::relocate::draw(draw, cam, partial);
@@ -2060,10 +2218,10 @@ mod tests {
         check(board(|_| ()), &[-256, -1, 1, 256]);
         check(board(|b| b.handle = true), &[-180, 45, 180]);
         check(board(|b| b.batch = true), &[0, 64, 99]);
-        let amount: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: 500, step: 5, default: 500, clipboard: "", slot: |_, _, _| None }.into()));
+        let amount: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: crate::api::values::Limit::Fixed(500), step: 5, default: 500, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(amount)), &[5, 10, 250, 500]);
         assert_eq!(board(|b| b.amount = Some(amount)).value_of((0, 0)), 5);
-        let signed: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: 50, step: 1, default: -10, clipboard: "", slot: |_, _, _| None }.into()));
+        let signed: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: crate::api::values::Limit::Fixed(50), step: 1, default: -10, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(signed)), &[-50, -10, -1, 1, 10, 50]);
         check(board(|b| b.strength = true), &[5, 180]);
         check(board(|b| b.diode = true), &[2, 160, 260]);

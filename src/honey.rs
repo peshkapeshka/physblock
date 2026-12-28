@@ -10,13 +10,12 @@ use createui::UiMsg;
 
 pub(crate) const ID: &str = "simulated:honey_glue";
 /// `SimAssembly.honeyGlueRange`: и сторона области, и дальность показа.
-const RANGE: i32 = 48;
 
 const ADDED: &str = "simulated:item.honey_glue.use";
 
 fn fits(lo: IVec3, hi: IVec3) -> bool {
     let size = hi.as_i64vec3() - lo.as_i64vec3() + 1;
-    size.cmple(rapier3d_f64::glamx::I64Vec3::splat(RANGE as i64)).all()
+    size.cmple(rapier3d_f64::glamx::I64Vec3::splat(crate::cfg::SIM_HONEY_GLUE_RANGE.get() as i64)).all()
 }
 
 // ───────────────────────── сервер ─────────────────────────
@@ -52,7 +51,7 @@ pub(crate) fn spawn(host: &mut dyn ServerHost, level: LevelRef, dim: &str, p: Pl
     }
     let at = arr((m.other() + base).as_dvec3() + 0.5);
     for (id, volume, pitch) in [(ADDED, 0.5, 0.95), ("minecraft:entity.item_frame.add_item", 0.75, 1.0)] {
-        let _ = level.play_sound(host, id, at, mod_api::SoundSource::Blocks, volume, pitch);
+        crate::sounds::play(host, level, id, at, mod_api::SoundSource::Blocks, volume, pitch);
     }
     let slot = if hand == Hand::Main { mod_api::EquipmentSlot::MainHand } else { mod_api::EquipmentSlot::OffHand };
     if p.is_creative(&*host) != Some(true) {
@@ -61,6 +60,7 @@ pub(crate) fn spawn(host: &mut dyn ServerHost, level: LevelRef, dim: &str, p: Pl
     create::add_glue(host, dim, b);
     particles(host, level, b);
     let _ = p.award_stat(host, mod_api::StatType::Used, ID, 1);
+    crate::simulated::awards::award(host, p, "not_gonna_sugarcoat_it");
 }
 
 /// `HoneyGlueChangeBoundsPacket`: область (x, y, z)..(a, b, c) в настоящих клетках; новая — в
@@ -72,7 +72,7 @@ pub(crate) fn change(host: &mut dyn ServerHost, world: &LevelWorld, level: Level
     }
     let near = seen(&*host, world, dim, old)
         .zip(p.entity().eye_position(&*host))
-        .is_some_and(|(c, e)| c.distance(v3(e)) <= RANGE as f64 * 2.0);
+        .is_some_and(|(c, e)| c.distance(v3(e)) <= crate::cfg::SIM_HONEY_GLUE_RANGE.get() as f64 * 2.0);
     if !near {
         return;
     }
@@ -339,7 +339,7 @@ pub(crate) mod client {
                 let hi = lo + (b.hi - b.lo);
                 let at = local(body, e.at)?;
                 let gap = at.clamp(lo.as_dvec3(), hi.as_dvec3() + 1.0) - at;
-                (gap.abs().max_element() <= RANGE as f64).then_some(Area { real: *b, body, lo, hi })
+                (gap.abs().max_element() <= crate::cfg::SIM_HONEY_GLUE_RANGE.get() as f64).then_some(Area { real: *b, body, lo, hi })
             })
             .collect();
         let hot = hovered(&areas, &e);

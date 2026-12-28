@@ -4,6 +4,7 @@
     {
       "id": "#c:foods/doughs",
       "required": false
-    }
+    },
+    "#c:foods/dough/wheat"
   ]
 }

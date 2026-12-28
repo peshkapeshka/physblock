@@ -5,6 +5,17 @@
     "create:andesite_alloy_block",
     "create:brass_block",
     "create:cardboard_block",
-    "create:experience_block"
+    "create:experience_block",
+    "createaddition:electrum_block",
+    "createaddition:biomass_pellet_block",
+    "#c:storage_blocks/carrot",
+    "#c:storage_blocks/potato",
+    "#c:storage_blocks/beetroot",
+    "#c:storage_blocks/cabbage",
+    "#c:storage_blocks/tomato",
+    "#c:storage_blocks/onion",
+    "#c:storage_blocks/rice",
+    "#c:storage_blocks/rice_panicle",
+    "#c:storage_blocks/straw"
   ]
 }

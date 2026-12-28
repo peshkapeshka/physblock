@@ -1,0 +1,11 @@
+{
+  "parent": "create:block/large_water_wheel/textures",
+  "loader": "neoforge:obj",
+  "flip_v": true,
+  "model": "create:models/block/large_water_wheel/waterwheel_large_extension.obj",
+  "textures": {
+    "planks": "minecraft:block/mangrove_planks",
+    "log": "minecraft:block/mangrove_log",
+    "log_top": "minecraft:block/mangrove_log_top"
+  }
+}

@@ -11,7 +11,6 @@ use std::sync::{Mutex, OnceLock};
 const HALF: f64 = 4.0 / 16.0;
 const STEP: f64 = 0.25;
 /// `maxRopeZiplineAngle`, градусы.
-const MAX_ANGLE: f64 = 85.0;
 /// `SimColors`.
 const LIME: u32 = 0x9E_DE73;
 const ORANGE: u32 = 0xFF_C966;
@@ -149,7 +148,7 @@ fn closest(line: &[DVec3], p: DVec3) -> (DVec3, DVec3) {
 }
 
 fn steep(normal: DVec3) -> bool {
-    normal.y.abs() > MAX_ANGLE.to_radians().sin()
+    normal.y.abs() > crate::cfg::SIM_MAX_ROPE_ZIPLINE_ANGLE.wide().to_radians().sin()
 }
 
 /// Ноги игрока и точка над головой, которой он держится за верёвку.
@@ -389,7 +388,7 @@ fn preview(host: &mut dyn ClientHost) {
         },
     };
     let from = crate::client::seen_center(first);
-    let near = from.distance_squared(point) < rope::MAX_RANGE * rope::MAX_RANGE;
+    let near = from.distance_squared(point) < rope::max_range() * rope::max_range();
     let target = state_of(&*host, cell);
     let kind = kinetics::block_of(&target);
     let valid = near
@@ -408,7 +407,7 @@ fn preview(host: &mut dyn ClientHost) {
             dot(i, to + back * i as f64, 1.0 / 8.0, rgb);
         }
     } else if !near {
-        to = from + (to - from).normalize_or_zero() * (rope::MAX_RANGE - 0.5);
+        to = from + (to - from).normalize_or_zero() * (rope::max_range() - 0.5);
         dot(-2, to, 1.0 / 3.0, rgb);
     }
     let Some(key) = DUST.get() else { return };

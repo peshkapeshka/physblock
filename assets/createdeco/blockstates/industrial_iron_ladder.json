@@ -1,0 +1,19 @@
+{
+  "variants": {
+    "facing=south": {
+      "model": "createdeco:block/industrial_iron_ladder",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "createdeco:block/industrial_iron_ladder",
+      "y": 270
+    },
+    "facing=north": {
+      "model": "createdeco:block/industrial_iron_ladder"
+    },
+    "facing=east": {
+      "model": "createdeco:block/industrial_iron_ladder",
+      "y": 90
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "farmersdelight"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    "farmersdelight:straw",
+    "minecraft:mud",
+    "minecraft:mud"
+  ],
+  "result": {
+    "count": 2,
+    "id": "minecraft:packed_mud"
+  }
+}

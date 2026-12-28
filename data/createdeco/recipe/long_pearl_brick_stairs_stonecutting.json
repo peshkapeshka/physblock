@@ -1,0 +1,24 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:long_pearl_bricks",
+    "createdeco:pearl_bricks",
+    "createdeco:short_pearl_bricks",
+    "createdeco:tiled_pearl_bricks",
+    "createdeco:corner_pearl_bricks",
+    "createdeco:pearl_brick_stairs",
+    "createdeco:short_pearl_brick_stairs",
+    "createdeco:tiled_pearl_brick_stairs",
+    "createdeco:corner_pearl_brick_stairs"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createdeco:long_pearl_brick_stairs"
+  }
+}

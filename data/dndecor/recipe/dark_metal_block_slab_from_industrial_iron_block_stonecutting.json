@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "create:industrial_iron_block",
+  "result": {
+    "count": 4,
+    "id": "dndecor:dark_metal_block_slab"
+  }
+}

@@ -2,6 +2,10 @@
   "sources": [
     {
       "type": "minecraft:single",
+      "resource": "create:map/decorations/station"
+    },
+    {
+      "type": "minecraft:single",
       "resource": "create:models/armor/copper_diving_layer_1"
     },
     {
@@ -19,6 +23,10 @@
     {
       "type": "minecraft:single",
       "resource": "create:models/armor/cardboard_layer_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:models/armor/aviators_goggles_layer_1"
     },
     {
       "type": "minecraft:single",
@@ -721,6 +729,68 @@
           "height": 32
         }
       ]
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "simulated:gui/lock"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "create:special/checkerboard"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "minecraft:entity/end_portal/end_portal"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:special/heat_overlay"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:special/lava_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:particle/gust_0"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:particle/gust_1"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "aeronautics:particle/gust_2"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:fluid/seed_oil_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:fluid/seed_oil_flow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:fluid/bioethanol_still"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:fluid/bioethanol_flow"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:entity/liquid_hat"
+    },
+    {
+      "type": "minecraft:single",
+      "resource": "createaddition:entity/soda_can"
+    },
+    {
+      "type": "physblock:loconautics_colors"
+    },
+    {
+      "type": "physblock:dndecor_sheets"
     }
   ]
 }

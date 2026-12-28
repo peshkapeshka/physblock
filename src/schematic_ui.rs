@@ -363,6 +363,15 @@ pub fn cannon(h: &dyn ClientHost, e: &mut mod_api::ScreenDrawEvent<'_>) {
         }
     }
 }
+/// `getExtraAreas`: the picture of the block beside the window, and the button on its edge.
+pub(crate) fn extra_areas(screen: &mod_api::ScreenView<'_>) -> Vec<[f32; 4]> {
+    let [x, y, _, _] = screen.rect;
+    match screen.menu {
+        Some(s::TABLE) => vec![[x + 214., y + 45., 48., 48.], [x + 206., y + 21., 18., 18.]],
+        Some(s::CANNON) => vec![[x + 213., y + 79., 84., 92.]],
+        _ => vec![],
+    }
+}
 pub fn click(h: &dyn ClientHost, e: &mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> bool {
     if e.button > 1 {
         return false;
@@ -806,7 +815,7 @@ pub fn scroll(h: &dyn ClientHost, e: &mod_api::MouseScrollingEvent) -> bool {
         }
         if h.is_down(crate::createui::MOD_ID, TOOLMENU) {
             let n = if p.is_creative(h) == Some(true) { 6 } else { 5 };
-            u.tool = (u.tool as i32 + sign).rem_euclid(n) as usize;
+            u.tool = (u.tool as i32 - sign).rem_euclid(n) as usize; // ToolSelectionScreen.cycle: down is the next one
             u.focused = true;
             return true;
         }
@@ -1480,7 +1489,7 @@ fn export(h: &mut dyn ClientHost, p: PlayerRef, n: &str, a: [i32; 3], b: [i32; 3
         if !io::name(&n) {
             return None;
         }
-        let t = s::capture(h, p.level(h)?, a, b)?;
+        let t = s::capture(h, p.level(h)?, a, b, &crate::createui::glue_areas())?;
         io::export(&n, &io::encode(&t)?)
     })();
     let Some(n) = saved else {

@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "group": "small_netherrack_brick_stairs",
+  "key": {
+    "X": "dndecor:small_netherrack_bricks"
+  },
+  "pattern": [
+    "X  ",
+    "XX ",
+    "XXX"
+  ],
+  "result": {
+    "count": 4,
+    "id": "dndecor:small_netherrack_brick_stairs"
+  }
+}

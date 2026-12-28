@@ -1247,7 +1247,7 @@ impl mod_api::BlockEntityPart for LinkBlock {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(BE_TYPE).blocks(&[LINK]).build();
     if let Err(e) = r.block_entity_part(&ty, LinkBlock) {
-        eprintln!("physblock: связь упаковщика не подключена: {e:?}");
+        eprintln!("physblock: stock link not registered: {e:?}");
     }
     for id in [LINK, crate::stockticker::TICKER, crate::requester::ID, crate::factory::GAUGE] {
         let item = r.item_key(id);

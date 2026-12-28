@@ -221,7 +221,7 @@ fn heat(state: &str) -> i32 {
         return h as i32 - 1;
     }
     match block_of(state) {
-        burner::BURNER => match burner::heat_of(state) {
+        burner::BURNER | crate::addons::crafts::LIQUID_BURNER => match burner::heat_of(state) {
             0 => -1,
             1 => 0,
             4 => 2,

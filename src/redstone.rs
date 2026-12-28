@@ -68,7 +68,7 @@ pub(crate) fn is_brass(block: &str) -> bool {
 }
 
 pub(crate) fn is_diode(block: &str) -> bool {
-    kind_of(block).is_some()
+    kind_of(block).is_some() || crate::simulated::is_diode(block)
 }
 
 impl Kind {
@@ -1098,7 +1098,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for b in [PULSE_REPEATER, PULSE_EXTENDER, PULSE_TIMER] {
         let ty = r.block_entity_type(b).blocks(&[b]).build();
         if let Err(e) = r.block_entity_part(&ty, Diodes) {
-            eprintln!("physblock: {b} не подключён: {e:?}");
+            eprintln!("physblock: {b} not registered: {e:?}");
         }
     }
     for b in [POWERED_LATCH, TOGGLE_LATCH] {
@@ -1111,7 +1111,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     }
     let ty = r.block_entity_type(ANALOG_LEVER).blocks(&[ANALOG_LEVER]).build();
     if let Err(e) = r.block_entity_part(&ty, AnalogLever) {
-        eprintln!("physblock: аналоговый рычаг не подключён: {e:?}");
+        eprintln!("physblock: analog lever not registered: {e:?}");
     }
 }
 

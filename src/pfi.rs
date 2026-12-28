@@ -7,9 +7,10 @@
 use crate::cfg;
 use super::*;
 use mod_api::{
-    BlockEntityPart, BlockEntityRef, BlockPart, Compound, FLUIDS, FluidResource, HostTransaction,
+    BlockEntityPart, BlockEntityRef, BlockPart, Compound, ENERGY, EnergyHandler, FLUIDS, FluidResource, HostTransaction,
     ResourceHandler, Tag, Transaction,
 };
+use crate::addons::crafts::accumulator::{self, Store};
 use std::sync::Arc;
 
 pub(crate) const PFI: &str = crate::fluids::PFI;
@@ -17,6 +18,18 @@ pub(crate) const MIDDLE: &str = "create:block/portable_fluid_interface/block_mid
 pub(crate) const MIDDLE_POWERED: &str =
     "create:block/portable_fluid_interface/block_middle_powered";
 pub(crate) const TOP: &str = "create:block/portable_fluid_interface/block_top";
+/// The Portable Energy Interface of Create Crafts & Additions is the same thing for energy.
+pub(crate) const PEI: &str = accumulator::INTERFACE;
+
+fn port_of(id: &str) -> Option<&'static str> {
+    [PFI, PEI].into_iter().find(|p| *p == id)
+}
+
+/// Middle, middle while joined, and head.
+pub(crate) fn models(id: &str) -> [&'static str; 3] {
+    if id == PEI { accumulator::INTERFACE_MODELS } else { [MIDDLE, MIDDLE_POWERED, TOP] }
+}
+
 const ACTIVE_OFFSET: f64 = 1.85_f32 as f64; // original float constant promoted to double
 const ANIMATION: u64 = 4;
 const INITIAL_TRANSFER: u64 = 10; // startConnecting sets 14; leave at ANIMATION.
@@ -25,6 +38,7 @@ const VIEW: &str = "PbPfiView";
 
 #[derive(Clone)]
 struct Pair {
+    id: &'static str,
     body: u64,
     actor: IVec3,
     actor_face: IVec3,
@@ -34,6 +48,7 @@ struct Pair {
     reach: f32,
     stall: bool,
     tanks: Arc<[crate::fluids::TankHandle]>,
+    stores: Arc<[Store]>,
 }
 
 impl Pair {
@@ -132,9 +147,9 @@ fn receipt(nbt: &Compound, link: &Link, now: u64) -> Option<u64> {
     }
 }
 
-fn facing(host: &dyn Host, level: LevelRef, p: IVec3) -> Option<IVec3> {
+fn facing(host: &dyn Host, level: LevelRef, p: IVec3, id: &str) -> Option<IVec3> {
     let s = crate::transport::state_at(host, level, p);
-    (kinetics::block_of(&s) == PFI).then_some(())?;
+    (kinetics::block_of(&s) == id).then_some(())?;
     kinetics::prop(&s, "facing").and_then(crate::machines::facing_vec)
 }
 
@@ -152,10 +167,10 @@ fn checked(
         || plot::in_area(pos.x, pos.z)
         || host.block_entity(level, pos.to_array()) != Some(pair.stationary)
         || host.block_entity(level, pair.actor.to_array()) != Some(pair.moving)
-        || facing(host, level, pos) != Some(pair.facing)
-        || facing(host, level, pair.actor) != Some(pair.actor_face)
+        || facing(host, level, pos, pair.id) != Some(pair.facing)
+        || facing(host, level, pair.actor, pair.id) != Some(pair.actor_face)
         || level.has_neighbor_signal(host, pos.to_array())
-        || !crate::controls::actor_enabled(dim, pair.actor, PFI)
+        || !crate::controls::actor_enabled(dim, pair.actor, pair.id)
     {
         return None;
     }
@@ -223,13 +238,11 @@ pub(crate) fn server_tick(
             continue;
         };
         let mut tanks = None;
+        let mut stores = None::<Arc<[Store]>>;
         for visual in &sub.visuals {
-            if !host
-                .block_state_string(visual.state)
-                .is_some_and(|s| kinetics::block_of(&s) == PFI)
-            {
+            let Some(port) = host.block_state_string(visual.state).and_then(|s| port_of(kinetics::block_of(&s))) else {
                 continue;
-            }
+            };
             if sub.train.is_some_and(|t| {
                 !present_trains.get_or_insert_with(|| {
                     crate::railway::train::snapshots(dim).into_iter().map(|s| s.id).collect()
@@ -238,10 +251,10 @@ pub(crate) fn server_tick(
                 break;
             }
             let actor = base + visual.local;
-            let Some(actor_face) = facing(&*host, level, actor) else {
+            let Some(actor_face) = facing(&*host, level, actor, port) else {
                 continue;
             };
-            if !crate::controls::actor_enabled(dim, actor, PFI) {
+            if !crate::controls::actor_enabled(dim, actor, port) {
                 continue;
             }
             let Some(moving) = host.block_entity(level, actor.to_array()) else {
@@ -257,12 +270,12 @@ pub(crate) fn server_tick(
             if sub.train.is_some() && !train_actor_in_range(previous, active) { continue; }
             let cell = active.floor().as_ivec3();
             if let Some((p, stationary)) = choose_stationary(cell, dir, |p| {
-                if plot::in_area(p.x, p.z) || facing(&*host, level, p) != Some(-dir) { return None; }
+                if plot::in_area(p.x, p.z) || facing(&*host, level, p, port) != Some(-dir) { return None; }
                 Some((host.block_entity(level, p.to_array())?, level.has_neighbor_signal(&*host, p.to_array())))
             }) {
                 let reach = ((p.as_dvec3() + 0.5 - active).dot(dir.as_dvec3()).abs() + ACTIVE_OFFSET - 1.).min(2.)
                     as f32 * 0.5;
-                let tanks = tanks.get_or_insert_with(|| {
+                let tanks = if port == PEI { &Arc::default() } else { &*tanks.get_or_insert_with(|| {
                     let mut owned = HashSet::new();
                     for v in &sub.visuals {
                         if host
@@ -275,8 +288,13 @@ pub(crate) fn server_tick(
                     Arc::<[crate::fluids::TankHandle]>::from(crate::fluids::mounted_tanks(
                         &*host, level, &owned,
                     ))
-                });
+                }) };
+                let stores = if port == PFI { &Arc::default() } else { &*stores.get_or_insert_with(|| {
+                    let all: HashSet<IVec3> = sub.visuals.iter().map(|v| base + v.local).collect();
+                    Arc::from(accumulator::mounted(&*host, level, &all))
+                }) };
                 found.entry(p).or_insert_with(|| Pair {
+                    id: port,
                     body: id,
                     actor,
                     actor_face,
@@ -286,6 +304,7 @@ pub(crate) fn server_tick(
                     reach,
                     stall: should_stall(sub.train.is_some(), active, previous.unwrap_or(active), p),
                     tanks: tanks.clone(),
+                    stores: stores.clone(),
                 });
             }
         }
@@ -324,7 +343,7 @@ pub(crate) fn server_tick(
         if let Some(l) = t.links.get_mut(&p) {
             // Coordinates are generation fenced. A layout change invalidates the
             // previously granted capability even if the two connectors stayed.
-            if l.alive(now) && l.pair.tanks == pair.tanks {
+            if l.alive(now) && l.pair.tanks == pair.tanks && l.pair.stores == pair.stores {
                 l.refreshed(now, pair);
                 continue;
             }
@@ -423,10 +442,8 @@ impl PfiStorage {
         &self,
         host: &mut dyn ServerHost,
         tx: &Transaction,
-        index: usize,
-        res: &FluidResource,
         asked: u32,
-        insert: bool,
+        act: impl FnOnce(&Pair, &mut dyn ServerHost, &Transaction) -> u32,
     ) -> u32 {
         if asked == 0 || host.transaction_current().as_ref() != Some(tx) {
             return 0;
@@ -434,15 +451,8 @@ impl PfiStorage {
         let Some((lease, tick)) = self.read(&*host) else {
             return 0;
         };
-        let Some(tank) = lease.pair.tanks.get(index) else {
-            return 0;
-        };
         host.transaction(|h, step| {
-            let moved = if insert {
-                tank.insert(h, step, 0, res, asked)
-            } else {
-                tank.extract(h, step, 0, res, asked)
-            };
+            let moved = act(&lease.pair, h, step);
             if moved == 0 {
                 return Ok(0);
             }
@@ -497,7 +507,7 @@ impl ResourceHandler<FluidResource> for PfiStorage {
         r: &FluidResource,
         n: u32,
     ) -> u32 {
-        self.change(h, tx, i, r, n, true)
+        self.change(h, tx, n, |pair, h, step| pair.tanks.get(i).map_or(0, |t| t.insert(h, step, 0, r, n)))
     }
     fn extract(
         &self,
@@ -507,7 +517,7 @@ impl ResourceHandler<FluidResource> for PfiStorage {
         r: &FluidResource,
         n: u32,
     ) -> u32 {
-        self.change(h, tx, i, r, n, false)
+        self.change(h, tx, n, |pair, h, step| pair.tanks.get(i).map_or(0, |t| t.extract(h, step, 0, r, n)))
     }
     fn insert_any(
         &self,
@@ -520,6 +530,42 @@ impl ResourceHandler<FluidResource> for PfiStorage {
         mounted_fill(h, size, n,
             |h, i| self.resource(h, i).as_ref() == Some(r),
             |h, i, left| self.insert(h, tx, i, r, left))
+    }
+}
+
+/// `InterfaceEnergyHandler` over `EnergyStorageHolder`: the accumulators of a contraption one after the other.
+struct Current(PfiStorage);
+
+impl Current {
+    fn sum(&self, h: &mut dyn ServerHost, f: impl Fn(&Store, &mut dyn ServerHost) -> u32) -> u32 {
+        let Some((link, _)) = self.0.read(&*h) else { return 0 };
+        link.pair.stores.iter().fold(0u32, |n, s| n.saturating_add(f(s, h))).min(i32::MAX as u32)
+    }
+    fn each(&self, h: &mut dyn ServerHost, tx: &Transaction, asked: u32, f: impl Fn(&Store, &mut dyn ServerHost, &Transaction, u32) -> u32) -> u32 {
+        self.0.change(h, tx, asked, |pair, h, step| {
+            let mut left = asked;
+            for s in pair.stores.iter() {
+                left -= f(s, h, step, left).min(left);
+            }
+            asked - left
+        })
+    }
+}
+
+impl EnergyHandler for Current {
+    fn amount(&self, h: &mut dyn ServerHost) -> u32 {
+        self.sum(h, |s, h| s.amount(h))
+    }
+    fn capacity(&self, h: &mut dyn ServerHost) -> u32 {
+        self.sum(h, |s, h| s.capacity(h))
+    }
+    fn insert(&self, h: &mut dyn ServerHost, tx: &Transaction, n: u32) -> u32 {
+        let n = n.min(cfg::CRAFTS_INTERFACE_IN.get().min(cfg::CRAFTS_ACCUMULATOR_IN.get()).max(0) as u32);
+        self.each(h, tx, n, |s, h, tx, n| s.insert(h, tx, n))
+    }
+    fn extract(&self, h: &mut dyn ServerHost, tx: &Transaction, n: u32) -> u32 {
+        let n = n.min(cfg::CRAFTS_INTERFACE_OUT.get().min(cfg::CRAFTS_ACCUMULATOR_OUT.get()).max(0) as u32);
+        self.each(h, tx, n, |s, h, tx, n| s.extract(h, tx, n))
     }
 }
 
@@ -656,6 +702,7 @@ impl BlockEntityPart for Pfi {
         let p = IVec3::from_array(e.pos);
         let (axis, sg) = kinetics::axis_sign(f);
         let steps = kinetics::turn_steps(kinetics::facing_turns_up(axis, sg));
+        let [middle, lit, head] = models(kinetics::block_of(&s));
         let draw = &mut *e.draw;
         let now = kinetics::clock(draw.partial());
         let ext = render_extension(p, f, target, now);
@@ -664,14 +711,14 @@ impl BlockEntityPart for Pfi {
         draw.translate((f.as_vec3() * ext * 0.5).to_array());
         crate::create::draw_model(
             draw,
-            if target > 0. { MIDDLE_POWERED } else { MIDDLE },
+            if target > 0. { lit } else { middle },
             &steps,
             None,
         );
         draw.pop();
         draw.push();
         draw.translate((f.as_vec3() * ext).to_array());
-        crate::create::draw_model(draw, TOP, &steps, None);
+        crate::create::draw_model(draw, head, &steps, None);
         draw.pop();
     }
 }
@@ -729,9 +776,10 @@ impl BlockPart for Pfi {
         let (a, s) = kinetics::axis_sign(if c.sneaking { look } else { -look });
         let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
         let wet = crate::fluids::placed_in_water(level, pos);
+        let id = port_of(kinetics::block_of(&level.state_string(e.state)?))?;
         level
             .block_state_id(&format!(
-                "{PFI}[facing={},waterlogged={wet}]",
+                "{id}[facing={},waterlogged={wet}]",
                 crate::mech::facing_name(a, s)
             ))
             .map(Some)
@@ -754,9 +802,24 @@ impl BlockPart for Pfi {
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
-    let ty = r.block_entity_type(PFI).blocks(&[PFI]).build();
-    if let Err(e) = r.block_entity_part(&ty, Pfi) {
-        eprintln!("physblock: жидкостный интерфейс не подключён: {e:?}");
+    for id in [PFI, PEI] {
+        let ty = r.block_entity_type(id).blocks(&[id]).build();
+        if let Err(e) = r.block_entity_part(&ty, Pfi) {
+            eprintln!("physblock: {id} not registered: {e:?}");
+        }
+    }
+    let key = r.block_key(PEI);
+    r.block_capability(&ENERGY, &key, |h, side, _state, _be| {
+        if !crate::addons::crafts::ADDON.on() {
+            return None;
+        }
+        let dim = side.level.dimension().id(&*h)?;
+        let pos = IVec3::from_array(side.pos);
+        let serial = checked(&*h, side.level, &dim, pos, None).map(|(l, _)| l.serial);
+        Some(Box::new(Current(PfiStorage { level: side.level, dim, pos, serial })) as Box<dyn EnergyHandler>)
+    });
+    for m in accumulator::INTERFACE_MODELS {
+        crate::api::draw::load_model(m);
     }
     let key = r.block_key(PFI);
     r.block_capability_before_game(&FLUIDS, &key, |h, side, _state, be| {
@@ -850,6 +913,8 @@ mod tests {
         let level = mod_api::testing::FakeHost::new().level.level();
         let mk = |p, generation| mod_api::__private::game::block_entity_ref(level, p, generation);
         let mut p = Pair {
+            id: PFI,
+            stores: Arc::default(),
             body: 41,
             actor: IVec3::X,
             actor_face: IVec3::X,

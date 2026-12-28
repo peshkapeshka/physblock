@@ -314,14 +314,7 @@ fn apply(
 }
 
 fn sound(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], sound: &str, vol: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        sound,
-        (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(),
-        mod_api::SoundSource::Blocks,
-        vol,
-        pitch,
-    );
+    crate::sounds::play(h, l, sound, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, vol, pitch);
 }
 fn material_sound(h: &dyn Host, s: &str) -> Option<String> {
     Some(
@@ -557,7 +550,7 @@ thread_local! {static HARVEST: Cell<Option<(LevelRef,[i32;3],mod_api::BlockKey,B
 pub(crate) fn material_state(h: &dyn Host, l: LevelRef, pos: [i32; 3]) -> Option<BlockState> {
     h.block_state_id(&at(h, l, pos).unwrap_or_else(|| BASE.to_owned()))
 }
-fn level_of_event(h: &dyn Host, dim: mod_api::LevelDimension) -> Option<LevelRef> {
+pub(crate) fn level_of_event(h: &dyn Host, dim: mod_api::LevelDimension) -> Option<LevelRef> {
     h.level(dim.key().id())
 }
 
@@ -785,6 +778,11 @@ pub(crate) fn break_speed(host: HostSide, e: &mut mod_api::PlayerBreakSpeedEvent
         return;
     };
     if !is_copycat(&ws) {
+        // `ShearsItemMixin` of Aeronautics: a rule of speed 5 for envelopes; the efficiency comes on top.
+        let living = mod_api::LivingRef::new(ent);
+        if special(h, w.block(), "aeronautics:envelope") && living.hand_item(h, Hand::Main).is_some_and(|s| s.item().id(h).to_string() == "minecraft:shears") {
+            e.new_speed *= 5.0 + living.attribute_value(h, "minecraft:mining_efficiency").unwrap_or(0.0) as f32;
+        }
         return;
     }
     let Some(m) = material_state(h, l, e.pos) else {

@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "A",
+    "B",
+    "C"
+  ],
+  "key": {
+    "A": "create:propeller",
+    "B": "simulated:gyroscopic_mechanism",
+    "C": "create:brass_casing"
+  },
+  "result": {
+    "count": 2,
+    "id": "aeronautics:smart_propeller"
+  }
+}

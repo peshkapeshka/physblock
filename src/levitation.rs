@@ -72,6 +72,11 @@ impl Cluster {
         Some(Cluster { material, count, center, spread, pressure })
     }
 
+    /// For the Contraption Diagram: the middle from the centre of mass, the lift in units of gravity, the drag.
+    pub fn shown(&self, body: &Body) -> (DVec3, f64, DVec3) {
+        (self.center, self.material.lift_strength * self.pressure * self.count, self.friction(body).0)
+    }
+
     /// Сопротивление: сила и момент.
     fn friction(&self, body: &Body) -> (DVec3, DVec3) {
         let m = &self.material;

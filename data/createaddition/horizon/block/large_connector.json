@@ -1,0 +1,111 @@
+{
+  "template": "minecraft:stone",
+  "properties": {
+    "hardness": 1.5,
+    "explosion_resistance": 6.0,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:stone"
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "mode": {
+      "type": "enum",
+      "values": [
+        "push",
+        "pull",
+        "none",
+        "passive"
+      ]
+    },
+    "variant": {
+      "type": "enum",
+      "values": [
+        "default",
+        "girder"
+      ]
+    }
+  },
+  "default_state": {
+    "facing": "north",
+    "mode": "none",
+    "variant": "default"
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [
+        [
+          0.3125,
+          0.5625,
+          0.3125,
+          0.6875,
+          1.0,
+          0.6875
+        ]
+      ],
+      "down": [
+        [
+          0.3125,
+          0.0,
+          0.3125,
+          0.6875,
+          0.4375,
+          0.6875
+        ]
+      ],
+      "south": [
+        [
+          0.3125,
+          0.3125,
+          0.5625,
+          0.6875,
+          0.6875,
+          1.0
+        ]
+      ],
+      "north": [
+        [
+          0.3125,
+          0.3125,
+          0.0,
+          0.6875,
+          0.6875,
+          0.4375
+        ]
+      ],
+      "east": [
+        [
+          0.5625,
+          0.3125,
+          0.3125,
+          1.0,
+          0.6875,
+          0.6875
+        ]
+      ],
+      "west": [
+        [
+          0.0,
+          0.3125,
+          0.3125,
+          0.4375,
+          0.6875,
+          0.6875
+        ]
+      ]
+    }
+  }
+}

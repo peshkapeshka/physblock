@@ -1,0 +1,110 @@
+{
+  "sources": [
+    {
+      "type": "minecraft:unstitch",
+      "resource": "aeronautics:particle/hot_air_ember",
+      "divisor_x": 7,
+      "divisor_y": 2,
+      "regions": [
+        {
+          "sprite": "physblock:ember_0",
+          "x": 0,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_1",
+          "x": 1,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_2",
+          "x": 2,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_3",
+          "x": 3,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_4",
+          "x": 4,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_5",
+          "x": 5,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:ember_6",
+          "x": 6,
+          "y": 0,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_0",
+          "x": 0,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_1",
+          "x": 1,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_2",
+          "x": 2,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_3",
+          "x": 3,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_4",
+          "x": 4,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_5",
+          "x": 5,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        },
+        {
+          "sprite": "physblock:soul_ember_6",
+          "x": 6,
+          "y": 1,
+          "width": 1,
+          "height": 1
+        }
+      ]
+    }
+  ]
+}

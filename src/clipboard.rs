@@ -459,10 +459,7 @@ pub fn loot(h: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_>) {
     {
         return;
     }
-    let Some(l) = level_of(h, e.context.dimension) else {
-        return;
-    };
-    let v = blocktag(h, l, pos);
+    let v = crate::dropped_data(h, e.context.dimension, pos).and_then(|n| content(&n).cloned());
     for s in e.drops.iter_mut() {
         if s.item().id(h) == ID {
             set_item(s, v.clone())

@@ -1,0 +1,110 @@
+{
+  "template": "minecraft:heavy_core",
+  "properties": {
+    "hardness": 0.5,
+    "explosion_resistance": 0.5,
+    "requires_tool": false,
+    "sounds": "minecraft:lantern",
+    "occludes": false
+  },
+  "state_properties": {
+    "facing": {
+      "type": "enum",
+      "values": [
+        "up",
+        "down",
+        "north",
+        "south",
+        "west",
+        "east"
+      ]
+    },
+    "inverted": {
+      "type": "boolean"
+    },
+    "lit": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "facing": "up",
+    "inverted": "false",
+    "lit": "false"
+  },
+  "state_light": {
+    "properties": [
+      "lit"
+    ],
+    "values": {
+      "true": 15,
+      "false": 0
+    }
+  },
+  "shapes": {
+    "properties": [
+      "facing"
+    ],
+    "values": {
+      "up": [
+        [
+          0.3125,
+          0.0,
+          0.3125,
+          0.6875,
+          0.5,
+          0.6875
+        ]
+      ],
+      "down": [
+        [
+          0.3125,
+          0.5,
+          0.3125,
+          0.6875,
+          1.0,
+          0.6875
+        ]
+      ],
+      "east": [
+        [
+          0.0,
+          0.3125,
+          0.3125,
+          0.5,
+          0.6875,
+          0.6875
+        ]
+      ],
+      "west": [
+        [
+          0.5,
+          0.3125,
+          0.3125,
+          1.0,
+          0.6875,
+          0.6875
+        ]
+      ],
+      "south": [
+        [
+          0.3125,
+          0.3125,
+          0.0,
+          0.6875,
+          0.6875,
+          0.5
+        ]
+      ],
+      "north": [
+        [
+          0.3125,
+          0.3125,
+          0.5,
+          0.6875,
+          0.6875,
+          1.0
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "parent": "create:block/symmetry_effect/crossplane",
+  "display": {
+    "gui": {
+      "rotation": [
+        6.788,
+        -21.503,
+        1.29
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "type": "create:crushing",
+  "ingredients": [
+    "minecraft:end_stone"
+  ],
+  "processing_time": 250,
+  "results": [
+    {
+      "chance": 0.5,
+      "id": "minecraft:end_stone"
+    },
+    {
+      "id": "aeronautics:end_stone_powder"
+    }
+  ]
+}

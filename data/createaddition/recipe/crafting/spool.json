@@ -1,0 +1,23 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "P": "#c:plates/iron",
+    "R": "#c:rods/iron"
+  },
+  "pattern": [
+    "P",
+    "R",
+    "P"
+  ],
+  "result": {
+    "count": 24,
+    "id": "createaddition:spool"
+  }
+}

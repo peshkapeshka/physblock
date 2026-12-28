@@ -118,6 +118,18 @@ fn pillar_axis(look: IVec3, face: IVec3, preferred: Option<IVec3>, sneak: bool) 
     }).0
 }
 
+/// `RotatedPillarKineticBlock.getStateForPlacement`: запись состояния с осью.
+pub(crate) fn pillar(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<String> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let toward = |d: IVec3| {
+        let s = level.block_state((pos + d).to_array()).and_then(|s| level.state_string(s));
+        s.and_then(|s| kinetics::parse(&s)).is_some_and(|n| kinetics::port(&n, -d))
+    };
+    let axis = pillar_axis(placement_look(c.yaw, c.pitch), face_vec(c.face), preferred_facing(&toward), c.sneaking);
+    Some(plotsrv::with_prop(&level.state_string(e.state)?, "axis", AXES[axis]))
+}
+
 /// Блок с `facing` и валом сзади, поставленный как подшипник Create.
 pub(crate) fn directional(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<BlockState> {
     let c = &e.context;
@@ -151,6 +163,35 @@ pub(crate) fn directional_axis(level: &dyn mod_api::LevelHost, e: &mod_api::Stat
     let (axis, sign) = kinetics::axis_sign(facing);
     let text = plotsrv::with_prop(&level.state_string(e.state)?, "axis_along_first", if along { "true" } else { "false" });
     level.block_state_id(&plotsrv::with_prop(&text, "facing", facing_name(axis, sign)))
+}
+
+/// `PumpBlock.getStateForPlacement`
+pub(crate) fn pump_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    // PumpBlock: ось соседних труб, иначе — по взгляду; гонит от игрока, с Shift — к нему.
+    let look = nearest_dir(look_vec(c.yaw, c.pitch));
+    let pipe_axes: Vec<usize> = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z]
+        .into_iter()
+        .filter(|d| {
+            let s = level.block_state((pos + *d).to_array()).and_then(|b| level.state_string(b)).unwrap_or_default();
+            kinetics::block_of(&s) == crate::fluids::PIPE
+        })
+        .map(|d| kinetics::axis_sign(d).0)
+        .collect();
+    let mut facing = look;
+    if let Some(&a) = pipe_axes.first()
+        && pipe_axes.iter().all(|x| *x == a)
+        && kinetics::axis_sign(look).0 != a
+    {
+        facing = kinetics::unit(a);
+    }
+    if c.sneaking {
+        facing = -facing;
+    }
+    let (axis, sign) = kinetics::axis_sign(facing);
+    let wet = crate::fluids::placed_in_water(level, IVec3::new(c.pos.x, c.pos.y, c.pos.z));
+    level.block_state_id(&plotsrv::with_prop(&plotsrv::with_prop(&level.state_string(e.state)?, "facing", facing_name(axis, sign)), "waterlogged", if wet { "true" } else { "false" })).map(Some)
 }
 
 pub(crate) fn placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
@@ -419,31 +460,7 @@ pub(crate) fn placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateFo
             let block = kinetics::block_of(&name);
             level.block_state_id(&format!("{block}[axis={},bottom_shaft={},top_shaft={}]", AXES[axis], shaft_toward(-a), shaft_toward(a))).map(Some)
         }
-        "create:mechanical_pump" => {
-            // PumpBlock: ось соседних труб, иначе — по взгляду; гонит от игрока, с Shift — к нему.
-            let look = nearest_dir(look_vec(c.yaw, c.pitch));
-            let pipe_axes: Vec<usize> = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z]
-                .into_iter()
-                .filter(|d| {
-                    let s = level.block_state((pos + *d).to_array()).and_then(|b| level.state_string(b)).unwrap_or_default();
-                    kinetics::block_of(&s) == crate::fluids::PIPE
-                })
-                .map(|d| kinetics::axis_sign(d).0)
-                .collect();
-            let mut facing = look;
-            if let Some(&a) = pipe_axes.first()
-                && pipe_axes.iter().all(|x| *x == a)
-                && kinetics::axis_sign(look).0 != a
-            {
-                facing = kinetics::unit(a);
-            }
-            if c.sneaking {
-                facing = -facing;
-            }
-            let (axis, sign) = kinetics::axis_sign(facing);
-            let wet = crate::fluids::placed_in_water(level, IVec3::new(c.pos.x, c.pos.y, c.pos.z));
-            level.block_state_id(&format!("create:mechanical_pump[facing={},waterlogged={wet}]", facing_name(axis, sign))).map(Some)
-        }
+        "create:mechanical_pump" => pump_placement(level, e),
         "create:cogwheel" | "create:large_cogwheel" => {
             // CogWheelBlock intentionally keeps the face fallback.
             let face = face_vec(c.face);
@@ -647,7 +664,7 @@ pub(crate) fn axis_along_first_pub(facing: IVec3, horizontal: IVec3, shaft_towar
     axis_along_first(facing, horizontal, &|d| shaft_toward(d))
 }
 
-fn axis_along_first(facing: IVec3, horizontal: IVec3, shaft_toward: &impl Fn(IVec3) -> bool) -> bool {
+pub(crate) fn axis_along_first(facing: IVec3, horizontal: IVec3, shaft_toward: &impl Fn(IVec3) -> bool) -> bool {
     let (fax, _) = kinetics::axis_sign(facing);
     if fax != 1 {
         let perp = if fax == 0 { IVec3::Z } else { IVec3::X };
@@ -704,7 +721,7 @@ pub(crate) fn preferred_facing(shaft_toward: &impl Fn(IVec3) -> bool) -> Option<
 
 /// Блоки, которые крутит и снимает ключ (`IWrenchable` в Create).
 fn wrenchable(block: &str) -> bool {
-    if crate::girders::is_girder(block) || block==crate::rose_lamp::ID || crate::api::wrench::allowed(block) { return true; }
+    if crate::girders::is_girder(block) || crate::decor::ladder(block) || block==crate::rose_lamp::ID || crate::api::wrench::allowed(block) || kinetics::casing(block).is_some() { return true; }
     crate::railway::operations::is_device(block) || matches!(block,crate::railway::ID | crate::railway::station::ID|"create:small_bogey"|"create:large_bogey") || crate::sliding_doors::is_door(block) || crate::valve::is_handle(block) || crate::nixie::is_nixie(block) || matches!(
         block,
         "create:framed_glass_trapdoor" | "create:train_trapdoor" | "create:railway_casing"
@@ -810,7 +827,7 @@ fn wrenchable(block: &str) -> bool {
 }
 
 /// Вектор, повёрнутый на 90° по часовой стрелке вокруг оси (`Direction.getClockWise(axis)`).
-fn clockwise(v: IVec3, axis: usize) -> IVec3 {
+pub(crate) fn clockwise(v: IVec3, axis: usize) -> IVec3 {
     let m = kinetics::rot(axis, -90.0);
     let f = v.as_vec3();
     let r = [0, 1, 2].map(|i| (m[i][0] * f.x + m[i][1] * f.y + m[i][2] * f.z).round() as i32);
@@ -848,12 +865,17 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         _ => {}
     }
     // GaugeBlock (DirectionalAxisKineticBlock): по оси взгляда — меняется ось вала.
-    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
+    if kinetics::prop(state, "axis_along_first").is_some()
         && let Some((axis, _)) = kinetics::prop(state, "facing").and_then(kinetics::facing_axis)
         && axis == face_axis
     {
         let along = kinetics::prop(state, "axis_along_first") == Some("true");
-        return plotsrv::with_prop(state, "axis_along_first", if along { "false" } else { "true" });
+        let next = plotsrv::with_prop(state, "axis_along_first", if along { "false" } else { "true" });
+        // `SawBlock.getRotatedBlockState`.
+        return match kinetics::prop(state, "flipped") {
+            Some(flipped) if face_axis == 1 && !along => plotsrv::with_prop(&next, "flipped", if flipped == "true" { "false" } else { "true" }),
+            _ => next,
+        };
     }
     if crate::contraption::is_chassis(block) {
         return crate::contraption::wrench_rotated(state, kinetics::unit(face_axis)).unwrap_or_else(|| state.to_owned());
@@ -869,12 +891,12 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         return state.to_owned();
     }
     // Насос ключом — в обратную сторону (`PumpBlock.getRotatedBlockState`).
-    if block == "create:mechanical_pump" {
+    if matches!(block, crate::fluids::PUMP | crate::fluids::ELECTRIC_PUMP) {
         let f = kinetics::prop(state, "facing").and_then(kinetics::facing_axis).map(|(a, s)| facing_name(a, -s)).unwrap_or("up");
         return plotsrv::with_prop(state, "facing", f);
     }
     // Трубы, баки, разливатель и слив ключом не крутятся.
-    if matches!(block, "create:fluid_pipe" | crate::fluids::GLASS | crate::fluids::ENCASED | "create:fluid_tank" | "create:spout" | "create:item_drain") {
+    if matches!(block, "create:fluid_pipe" | crate::fluids::GLASS | crate::fluids::ENCASED | "create:fluid_tank" | "create:spout" | "create:item_drain") || crate::addons::loconautics::pipe(block) {
         return state.to_owned();
     }
     // HorizontalAxisKineticBlock: ключом по верху/низу — ось X ↔ Z.
@@ -896,7 +918,12 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
             return state.to_owned();
         }
         let (na, ns) = kinetics::axis_sign(clockwise(kinetics::unit(axis) * sign, face_axis));
-        return plotsrv::with_prop(state, "facing", facing_name(na, ns));
+        let turned = plotsrv::with_prop(state, "facing", facing_name(na, ns));
+        // Turned about the vertical, the shaft across goes with it.
+        return match kinetics::prop(state, "axis_along_first") {
+            Some(along) if face_axis == 1 => plotsrv::with_prop(&turned, "axis_along_first", if along == "true" { "false" } else { "true" }),
+            _ => turned,
+        };
     }
     state.to_owned()
 }
@@ -933,7 +960,7 @@ pub(crate) fn jitter() -> f32 {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 struct Wrench;
@@ -1794,7 +1821,7 @@ pub fn proc_of(block: &str, fluid: Option<&str>) -> Option<Proc> {
     let lit = props.contains("lit=true");
     match name {
         // Горелка всполоха: от «угасает» и жарче — плавка, «тлеет» — копчение.
-        crate::burner::BURNER => match crate::burner::heat_of(block) {
+        crate::burner::BURNER | crate::addons::crafts::LIQUID_BURNER => match crate::burner::heat_of(block) {
             crate::burner::NONE => None,
             crate::burner::SMOULDERING => Some(Proc::Smoking),
             _ => Some(Proc::Blasting),
@@ -2007,7 +2034,7 @@ fn haunt_horse(host: &mut dyn ServerHost, level: LevelRef, ent: EntityRef) {
 }
 
 fn play_as(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, source: mod_api::SoundSource, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), source, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), source, volume, pitch);
 }
 
 /// Действие потока на существо (`FanProcessingType.affectEntity`).
@@ -2173,6 +2200,9 @@ pub(crate) fn server_tick(
             let c = (a + b) * 0.5;
             let half = (b.x - a.x) * 0.5;
             let Some(dist) = flow.reach(c, half, b.y - a.y) else { continue };
+            if crate::api::airflow::heavy(&*host, ent) {
+                continue;
+            }
             // Обработка: вид по расстоянию ног от передней грани вентилятора.
             let feet = ent.position(&*host).map(v3).unwrap_or(c);
             let along = (feet - (flow.origin + flow.facing * 0.5)).dot(flow.facing);
@@ -2455,7 +2485,9 @@ pub fn player_pre(pos: [f64; 3], vel: [f64; 3], half_width: f64, height: f64, sn
         }
         if !flying {
             let c = p + DVec3::new(0.0, height * 0.5, 0.0);
-            for f in &m.fans {
+            // `AirCurrentMixin` of Simulated: diving boots hold their wearer in the wind.
+            let held = crate::diving::heavy_boots();
+            for f in m.fans.iter().filter(|_| !held) {
                 if let Some(dist) = f.reach(c, half_width, height) {
                     v = f.push(v, dist, sneaking);
                     changed = true;
@@ -2521,6 +2553,11 @@ mod tests {
         assert_eq!(wrench_rotated(belt, 1), belt);
         let g = "create:speedometer[axis_along_first=false,facing=up]";
         assert_eq!(wrench_rotated(g, 1), "create:speedometer[axis_along_first=true,facing=up]");
+        // From above the shaft across turns too; an upright saw also flips every other time.
+        assert_eq!(wrench_rotated("create:deployer[axis_along_first=false,facing=north]", 1), "create:deployer[axis_along_first=true,facing=east]");
+        assert_eq!(wrench_rotated("create:deployer[axis_along_first=false,facing=north]", 0), "create:deployer[axis_along_first=false,facing=down]");
+        assert_eq!(wrench_rotated("create:mechanical_saw[axis_along_first=false,facing=up,flipped=false]", 1), "create:mechanical_saw[axis_along_first=true,facing=up,flipped=true]");
+        assert_eq!(wrench_rotated("create:mechanical_saw[axis_along_first=true,facing=up,flipped=true]", 1), "create:mechanical_saw[axis_along_first=false,facing=up,flipped=true]");
         assert_eq!(wrench_rotated("create:mechanical_press[facing=north]", 0), "create:mechanical_press[facing=north]");
         assert_eq!(wrench_rotated("create:mechanical_press[facing=north]", 1), "create:mechanical_press[facing=east]");
         assert_eq!(wrench_rotated("create:hand_crank[facing=up]", 0), "create:hand_crank[facing=north]");

@@ -1,0 +1,10 @@
+{
+  "values": [
+    "minecraft:netherrack",
+    "minecraft:coal_block",
+    {
+      "id": "#c:storage_blocks/coal",
+      "required": false
+    }
+  ]
+}

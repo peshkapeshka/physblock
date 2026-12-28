@@ -212,6 +212,8 @@ fn connected(h: &dyn Host, l: LevelRef, p: IVec3, s: &str, d: IVec3) -> bool {
     // An attachment, support face, or ordinary chute descending on this side.
     special_attach(h, l, q, &nb, d)
         || crate::api::contraptions::girder(block_of(&nb))
+        // `GirderBlockMixin` of Simulated.
+        || crate::auger::is_auger(block_of(&nb))
         || l.block_face_sturdy(h, q.to_array(), face(-d), mod_api::SupportType::Full) == Some(true)
         || matches!(block_of(&nb), "create:chute" | "create:smart_chute")
             && prop(&nb, "facing").is_none_or(|f| f == "down")
@@ -439,14 +441,7 @@ pub(crate) fn takes(
     held != GIRDER || block_of(s) == SHAFT || extension(h, l, p, e.pos, s, e.hit.point).is_some()
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], s: &str, v: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        s,
-        (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(),
-        mod_api::SoundSource::Blocks,
-        v,
-        pitch,
-    );
+    crate::sounds::play(h, l, s, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, v, pitch);
 }
 pub(crate) fn click(
     h: &mut dyn ServerHost,

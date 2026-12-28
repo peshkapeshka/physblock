@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::api::airflow::{self, Flow, Look};
+use mod_api::{Compound, Tag};
 use kinetics::{Kind, Node};
 use std::collections::BTreeMap;
 
@@ -10,6 +11,8 @@ use std::collections::BTreeMap;
 const SPIN_UP: f64 = 0.15;
 /// Ниже этой скорости (об/мин) винт стоит.
 const STILL: f64 = 0.01 / 0.3;
+
+const SAVED: &str = "RotationSpeed";
 
 type Key = (u64, [i32; 3]);
 
@@ -26,9 +29,28 @@ pub(crate) fn clear() {
     CLIENT.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// `RotationSpeed`: the block keeps its speed over a reload and over assembly. A propeller the server
+/// has just met stands in the list as NaN until its block has told it.
+pub(crate) fn be_tick(dim: &str, pos: IVec3, nbt: &mut Compound) -> bool {
+    let mut all = SERVER.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(rpm) = all.get_mut(dim).and_then(|m| m.get_mut(&pos.to_array())) else { return false };
+    let saved = match nbt.get(&SAVED.into()) {
+        Some(Tag::Float(v)) => f64::from(f32::from_bits(*v)),
+        _ => 0.0,
+    };
+    if rpm.is_nan() {
+        *rpm = saved;
+    }
+    if (*rpm - saved).abs() < 0.005 {
+        return false;
+    }
+    nbt.insert(SAVED.into(), Tag::Float((*rpm as f32).to_bits()));
+    true
+}
+
 /// Скорость воздуха вдоль `facing`, м/с.
 fn airflow(n: &Node, rpm: f64) -> f64 {
-    kinetics::PROPELLER_AIRFLOW * rpm * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 }
+    kinetics::propeller_airflow(matches!(n.kind, Kind::Propeller { andesite: true })) * rpm * n.dir as f64 * if n.reversed { -1.0 } else { 1.0 }
 }
 
 fn wind<'a>(n: &Node, pos: IVec3, rpm: f64, layers: &'a [airflow::Layer]) -> Flow<'a> {
@@ -37,18 +59,24 @@ fn wind<'a>(n: &Node, pos: IVec3, rpm: f64, layers: &'a [airflow::Layer]) -> Flo
 
 /// Тяга винтов на телах и ветер за всеми винтами.
 pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, level: LevelRef, nodes: &HashMap<IVec3, Node>, speeds: &HashMap<IVec3, f64>, on_body: &HashMap<IVec3, (u64, IVec3)>) {
+    let mut started = Vec::new();
     let list: Vec<(IVec3, f64)> = {
         let mut all = SERVER.lock().unwrap_or_else(|e| e.into_inner());
         let old = all.remove(dim).unwrap_or_default();
         let now: BTreeMap<[i32; 3], f64> = nodes
             .iter()
             .filter(|(_, n)| matches!(n.kind, Kind::Propeller { .. }))
-            .map(|(p, _)| (p.to_array(), ease(old.get(&p.to_array()).copied().unwrap_or(0.0), speeds.get(p).copied().unwrap_or(0.0))))
+            .map(|(p, _)| (p.to_array(), old.get(&p.to_array()).map_or(f64::NAN, |v| ease(*v, speeds.get(p).copied().unwrap_or(0.0)))))
             .collect();
-        let list = now.iter().map(|(p, v)| (IVec3::from_array(*p), *v)).collect();
+        // `onSpeedChanged` of a propeller at rest.
+        started.extend(now.iter().filter(|(p, v)| v.abs() >= 0.005 && old.get(*p).is_some_and(|o| o.abs() < 0.005)).map(|(p, _)| IVec3::from_array(*p)));
+        let list = now.iter().filter(|(_, v)| !v.is_nan()).map(|(p, v)| (IVec3::from_array(*p), *v)).collect();
         all.insert(dim.to_owned(), now);
         list
     };
+    for p in started {
+        crate::simulated::awards::nearby(host, level, p, "aeronautics:for_every_action", 10.0);
+    }
     for (p, rpm) in list {
         if rpm.abs() <= STILL {
             continue;
@@ -65,7 +93,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
             // мира винт не тянет.
             let f = kinetics::thrust(&node, rpm, air) * air_pressure(point.y, world.top_y) * physics::SABLE_MASS;
             if f != 0.0 {
-                world.scene.apply_impulse(id, dir * f * DT, point);
+                world.scene.apply_named_impulse(physics::ForceGroup::Propulsion, id, dir * f * DT, point, DT);
             }
         } else if plot::in_area(p.x, p.z) {
             continue;
@@ -139,6 +167,6 @@ mod tests {
         }
         assert_eq!(v, 100.0);
         let n = kinetics::parse("aeronautics:andesite_propeller[facing=down,reversed=false]").unwrap();
-        assert_eq!(airflow(&n, 100.0), -10.0);
+        assert!((airflow(&n, 100.0) + 10.0).abs() < 1e-4);
     }
 }

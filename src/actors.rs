@@ -99,13 +99,21 @@ pub(crate) fn breakable(host: &dyn Host, b: BlockState, s: &str) -> Option<f32> 
     (hard >= 0.0).then_some(hard)
 }
 
-/// Сломает ли устройство постройки `actor` этот блок, а не упрётся в него.
-pub(crate) fn breaks(host: &dyn Host, actor: &str, b: BlockState, s: &str) -> bool {
-    match actor {
-        "create:mechanical_drill" => breakable(host, b, s).is_some(),
-        "create:mechanical_saw" => breakable(host, b, s).is_some() && sawable(host, b, s),
-        _ => false,
-    }
+/// Уберёт ли этот блок постройки то, во что она въезжает (`isCollidingWithWorld`: ветки
+/// `BlockBreakingMovementBehaviour` и `HarvesterMovementBehaviour`).
+pub(crate) fn clears(host: &dyn Host, level: LevelRef, cell: IVec3, actor: &str, b: BlockState, s: &str) -> bool {
+    let mode = match actor {
+        "create:mechanical_drill" => Mode::Drill,
+        "create:mechanical_saw" => Mode::Saw,
+        "create:mechanical_plough" => Mode::Plough,
+        roller::ID => Mode::Roller,
+        "create:mechanical_harvester" => {
+            let empty = block_boxes(host, level, cell).is_empty();
+            return valid_crop(host, b, s, empty) || valid_other(host, b, s, empty);
+        }
+        _ => return false,
+    };
+    can_break_moving(host, level, cell, b, s, mode)
 }
 
 fn path(id: &str) -> &str {
@@ -141,7 +149,7 @@ fn sawable(host: &dyn Host, b: BlockState, s: &str) -> bool {
     if in_tag(host, b, "minecraft:saplings") {
         return false;
     }
-    is_log(host, b, s) || in_tag(host, b, "minecraft:leaves") || is_root(s) || is_vertical_plant(s) || kinetics::block_of(s) == "minecraft:chorus_plant"
+    is_log(host, b, s) || in_tag(host, b, "minecraft:leaves") || is_root(s) || is_vertical_plant(s) || in_tag(host, b, "create:solid_crops") || kinetics::block_of(s) == "minecraft:chorus_plant"
 }
 
 pub(crate) fn is_falling(s: &str) -> bool {
@@ -332,7 +340,7 @@ fn crack(host: &mut dyn ServerHost, level: LevelRef, id: i32, p: IVec3, stage: i
 
 fn hit_sound(host: &mut dyn ServerHost, level: LevelRef, b: BlockState, at: DVec3) {
     if let Some(s) = host.block_states().sound(b) {
-        let _ = level.play_sound(host, &s.hit, arr(at), mod_api::SoundSource::Blocks, 0.25, 1.0);
+        crate::sounds::play(host, level, &s.hit, arr(at), mod_api::SoundSource::Blocks, 0.25, 1.0);
     }
 }
 
@@ -463,7 +471,7 @@ pub(crate) fn stalled(dim: &str, body: u64) -> bool {
 }
 
 /// В мире, от вращения (`BlockBreakingKineticBlockEntity.tick`).
-fn world_tick(host: &mut dyn ServerHost, _dim: &str, level: LevelRef, p: IVec3, n: &Node, speed: f64, b: &mut Breaker, tick: u64) {
+fn world_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec3, n: &Node, speed: f64, b: &mut Breaker, tick: u64) {
     let saw = matches!(n.kind, Kind::Saw { .. });
     let f = facing_of(n);
     if speed == 0.0 {
@@ -512,8 +520,9 @@ fn world_tick(host: &mut dyn ServerHost, _dim: &str, level: LevelRef, p: IVec3, 
         crack(host, level, b.id, bp, -1);
         b.progress = 0;
         b.next = -1;
+        let _auger = crate::auger::breaking(dim, p);
         if saw || !crate::cobblegen::keep(host, level, bp, &s) {
-            let _ = level.destroy_block(host, arr_i(bp), true, None, false);
+            crate::transport::break_into(host, level, &[], &[], bp, None);
         }
         if saw {
             let tree = find_tree(&*host, level, bp, &s);
@@ -610,6 +619,7 @@ fn actor_tick(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: L
     // Хранилища постройки: добытое складывается туда (`BlockBreakingMovementBehaviour.dropItem`).
     let cells = crate::transport::storage_cells(&*host, world, id);
     let carts=crate::cart::cargo_bearers(host,level,dim,world,id);
+    let _auger = world.subs.get(&id).and_then(|s| s.plot).and_then(|plot| crate::auger::breaking(dim, plot + local));
     if b.last_cell != Some(cell) {
         b.last_cell = Some(cell);
         match mode {

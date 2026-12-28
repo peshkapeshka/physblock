@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "create:pressing",
+  "ingredients": [
+    "#c:ingots/zinc"
+  ],
+  "results": [
+    {
+      "id": "createaddition:zinc_sheet"
+    }
+  ]
+}

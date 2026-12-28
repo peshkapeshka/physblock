@@ -1,0 +1,7 @@
+{
+  "parent": "createdeco:item/pane",
+  "textures": {
+    "pane": "createdeco:block/palettes/windows/copper_window",
+    "edge": "createdeco:block/palettes/windows/copper_window_end"
+  }
+}

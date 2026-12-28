@@ -1,0 +1,29 @@
+{
+  "template": "minecraft:quartz_pillar",
+  "properties": {
+    "hardness": 5.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": true,
+    "sounds": "minecraft:netherite_block"
+  },
+  "state_properties": {
+    "north": {
+      "type": "boolean"
+    },
+    "south": {
+      "type": "boolean"
+    },
+    "east": {
+      "type": "boolean"
+    },
+    "west": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "north": "false",
+    "south": "false",
+    "east": "false",
+    "west": "false"
+  }
+}

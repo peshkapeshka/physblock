@@ -62,6 +62,10 @@ impl Address {
             crate::suggest::clipboard_tip(host, draw, place, m);
         }
     }
+    /// Cursor and the other end of the selection, in bytes.
+    pub fn marks(&self) -> (usize, usize) {
+        (self.cursor, self.anchor)
+    }
     fn selection(&self) -> std::ops::Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }

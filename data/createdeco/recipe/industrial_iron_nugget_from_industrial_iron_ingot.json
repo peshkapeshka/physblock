@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "createdeco:industrial_iron_ingot"
+  ],
+  "result": {
+    "count": 9,
+    "id": "createdeco:industrial_iron_nugget"
+  }
+}

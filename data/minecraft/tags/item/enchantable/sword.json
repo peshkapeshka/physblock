@@ -1,1 +1,6 @@
-{"replace":false,"values":["create:cardboard_sword"]}
+{
+  "values": [
+    "create:cardboard_sword",
+    "#farmersdelight:tools/knives"
+  ]
+}

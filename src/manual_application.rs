@@ -70,7 +70,9 @@ fn find(h: &dyn Host, old: BlockState, held: &ItemStack) -> Option<Application> 
         return None;
     }
     for r in h.recipes_of_type(KIND).iter() {
-        let Some((out_id, advancement)) = original(&r.id) else {
+        // Create's own, and those of the added mods: their result is the block to place.
+        let added = r.id.strip_prefix("loconautics:").and_then(|_| r.json.get("results")?.get(0)?.get("id")?.as_str());
+        let Some((out_id, advancement)) = original(&r.id).or_else(|| Some((added?, None))) else {
             continue;
         };
         let Some(ings) = r.json.get("ingredients").and_then(|v| v.as_array()) else {

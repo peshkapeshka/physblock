@@ -1,0 +1,9 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "simulated:item/plunger_launcher",
+    "model": {
+      "type": "simulated:plunger_launcher"
+    }
+  }
+}

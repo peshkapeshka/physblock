@@ -898,6 +898,40 @@ pub(crate) fn station_targets(dim: &str) -> Vec<StationTarget> {
         })
         .collect()
 }
+/// One rail network for `/create trains`.
+pub(super) struct Summary {
+    pub dim: String,
+    pub id: u128,
+    pub nodes: usize,
+    pub stations: usize,
+    pub distance: f64,
+}
+/// Every rail network once, also those that run through a portal, with its squared distance to
+/// `at` in `from` (`TrackGraph.distanceToLocationSqr`).
+pub(super) fn summaries(from: &str, at: DVec3) -> Vec<Summary> {
+    let guard = lock();
+    let mut out = vec![];
+    for (dim, w) in &guard.worlds {
+        let other = portal::linked(dim);
+        let view = if from == dim { Some(true) } else if other == Some(from) { Some(false) } else { None };
+        let at = convert(at, from, dim);
+        for (&id, g) in &w.graphs {
+            let (own, far) = (g.nodes.keys().any(|&k| home(k)), g.nodes.keys().any(|&k| !home(k)));
+            if !own || far && other.is_some_and(|o| o < dim.as_str() && guard.worlds.contains_key(o)) {
+                continue;
+            }
+            let distance = g.nodes.keys().filter(|&&k| Some(home(k)) == view)
+                .map(|&k| super::travel::point(k).distance_squared(at)).fold(f64::MAX, f64::min);
+            let stations = w.all_stops().filter(|(_, s)| {
+                let p = if let Some(point) = s.curve { curve_locate(w, s.target, s.front, point) }
+                    else { locate(w, s.target, s.front).map(EdgePosition::from) };
+                p.is_some_and(|p| p.graph == id)
+            }).count();
+            out.push(Summary { dim: dim.clone(), id, nodes: g.nodes.len(), stations, distance });
+        }
+    }
+    out
+}
 /// Все станции на пути, всех измерений: сеть, имя, блок станции.
 pub(crate) fn named_stations() -> Vec<(u128, String, IVec3)> {
     let guard = lock();
@@ -1040,22 +1074,22 @@ pub(super) fn stops(dim: &str, center: IVec3, r: i32) -> Vec<(IVec3, station::St
 pub(crate) fn inspect(dim: &str, p: Pos) -> String {
     let s = lock();
     if s.quarantined.contains(dim) {
-        return "Граф отключён: неподдерживаемая версия, повреждённые данные или превышен лимит (131072 пути/65536 концов кривых). Сохранённая сеть не перезаписана.".into();
+        return "The rail network is off: unsupported version, damaged data, or over the limit (131072 tracks/65536 curve ends). The saved network was not overwritten.".into();
     }
     let Some(w) = s.worlds.get(dim) else {
-        return "Железнодорожный граф ещё не загружен".into();
+        return "The rail network is not loaded yet".into();
     };
     let Some(cell) = w.cells.get(&p) else {
-        return "В железнодорожном графе здесь нет пути".into();
+        return "The rail network has no track here".into();
     };
     let Some(k) = local_edges(IVec3::from_array(p), &cell.shape)
         .first()
         .map(|e| e[0].to_array())
     else {
-        return "Нет концов пути".into();
+        return "The track has no ends".into();
     };
     let Some((id, g)) = w.ids.get(&k).and_then(|id| Some((id, w.graphs.get(id)?))) else {
-        return "Нет сети для пути".into();
+        return "The track belongs to no network".into();
     };
     let curves = g.edges.iter().filter(|e| e.curve.is_some()).count();
     let len = g.edges.iter().map(|e| e.length).sum::<f64>();
@@ -1063,7 +1097,7 @@ pub(crate) fn inspect(dim: &str, p: Pos) -> String {
     let junctions = g.nodes.iter().filter(|(_, list)| list.len() > 2).count();
     let on_node = g.edges.iter().filter(|e| e.ends.contains(&k)).count();
     format!(
-        "Сеть {id:032x}: {} узлов, {} рёбер, {} кривых, {len:.2} м; тупиков: {dead}, развилок: {junctions}; у проверяемого конца: {on_node} рёбер узла",
+        "Network {id:032x}: {} nodes, {} edges, {} curves, {len:.2} m; dead ends: {dead}, junctions: {junctions}; at this end: {on_node} edges",
         g.nodes.len(),
         g.edges.len(),
         curves

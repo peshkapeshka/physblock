@@ -179,18 +179,11 @@ impl ItemPart for Bracket {
             return Some(InteractionResult::Fail);
         }
         let at = (IVec3::from_array(e.pos).as_dvec3() + 0.5).to_array();
-        let _ = l.play_sound(
-            h,
-            if held == ITEMS[0] {
+        crate::sounds::play(h, l, if held == ITEMS[0] {
                 "minecraft:block.scaffolding.place"
             } else {
                 "minecraft:block.netherite_block.place"
-            },
-            at,
-            mod_api::SoundSource::Blocks,
-            0.75,
-            1.,
-        );
+            }, at, mod_api::SoundSource::Blocks, 0.75, 1.);
         if !p.is_creative(&*h).unwrap_or(false) {
             let _ = mod_api::LivingRef::new(p.entity()).set_hand_item(
                 h,

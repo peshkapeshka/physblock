@@ -26,7 +26,7 @@ const SHOW_KEY: &str = "PbDepotShow";
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:depot").blocks(&[DEPOT]).build();
     if let Err(e) = r.block_entity_part(&ty, Depot) {
-        eprintln!("physblock: депо не подключено: {e:?}");
+        eprintln!("physblock: depot not registered: {e:?}");
     }
     let key = r.block_key(DEPOT);
     r.block_container(
@@ -279,7 +279,7 @@ impl BlockEntityPart for Depot {
                 s.next_ins = s.next_ins.wrapping_add(1).max(1);
                 st.ins = s.next_ins;
                 st.from = arrived.unwrap_or(IVec3::ZERO);
-                st.angle = (fx::rand() * 360.0) as i32;
+                st.angle = items[HELD].as_ref().map_or(0, |s| beltinv::angle_for(&*host, s));
             }
             s.depots.insert(key.clone(), st);
             if items[HELD].is_none() {
@@ -375,6 +375,7 @@ impl BlockEntityPart for Depot {
             draw.translate([0.5, 15.0 / 16.0, 0.5]);
             let slot = *slot;
             let mut angle = 0;
+            let mut random = beltinv::JavaRandom::new(0);
             if slot == 0 {
                 draw.translate(slide);
                 if let Some(Tag::Int(a)) = t.get("Angle") {
@@ -384,12 +385,12 @@ impl BlockEntityPart for Depot {
                 let i = (slot - 1) as f32;
                 draw.rotate_about([0.0, 1.0, 0.0], 360.0 / 8.0 * i, [0.0; 3]);
                 draw.translate([0.35, 0.0, 0.0]);
-                if block {
+                if beltinv::is_upright(host, &stack) {
                     draw.rotate_about([0.0, 1.0, 0.0], -(360.0 / 8.0 * i), [0.0; 3]);
                 }
-                angle = ((slot as u32).wrapping_mul(2_654_435_761) >> 8) as i32 % 360;
+                (angle, random) = beltinv::depot_angle(host, &stack, slot - 1);
             }
-            beltinv::draw_stack(draw, &stack, block, *count as u32, angle, slot as u32 + 7);
+            beltinv::draw_stack(host, draw, &stack, block, *count as u32, angle, crate::client::drawn_center(IVec3::from_array(e.pos)), beltinv::Surface::Depot(random));
             draw.pop();
         }
     }
@@ -431,7 +432,7 @@ fn riding_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, dim: &
     }
     let _ = living.set_hand_item(host, click.hand, lying);
     let pos = IVec3::from_array(click.pos);
-    let _ = level.play_sound(host, "create:depot_plop", arr(pos.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, "create:depot_plop", arr(pos.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, 1.0, 1.0);
     with_server(|s| {
         s.depots.remove(&(dim.to_owned(), pos));
     });
@@ -473,7 +474,7 @@ fn depot_use(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, with_it
                 let _ = mod_api::LivingRef::new(p).set_hand_item(host, click.hand, None);
             }
             let c = pos.as_dvec3() + 0.5;
-            let _ = level.play_sound(host, "create:depot_slide", arr(c), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, "create:depot_slide", arr(c), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
     with_server(|s| {

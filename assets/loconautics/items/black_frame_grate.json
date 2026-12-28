@@ -1,0 +1,77 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "loconautics:block/block/grate/black/frame"
+      },
+      {
+        "type": "minecraft:select",
+        "property": "minecraft:block_state",
+        "block_state_property": "wrap",
+        "cases": [
+          {
+            "when": "amethyst",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/amethyst"
+            }
+          },
+          {
+            "when": "copper",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/copper"
+            }
+          },
+          {
+            "when": "diamond",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/diamond"
+            }
+          },
+          {
+            "when": "emerald",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/emerald"
+            }
+          },
+          {
+            "when": "gold",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/gold"
+            }
+          },
+          {
+            "when": "obsidian",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/obsidian"
+            }
+          },
+          {
+            "when": "redstone",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/redstone"
+            }
+          },
+          {
+            "when": "zinc",
+            "model": {
+              "type": "minecraft:model",
+              "model": "loconautics:item/grate_wrap/zinc"
+            }
+          }
+        ],
+        "fallback": {
+          "type": "minecraft:empty"
+        }
+      }
+    ]
+  }
+}

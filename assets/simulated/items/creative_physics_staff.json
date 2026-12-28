@@ -1,0 +1,9 @@
+{
+  "model": {
+    "type": "minecraft:special",
+    "base": "simulated:item/creative_physics_staff",
+    "model": {
+      "type": "simulated:creative_physics_staff"
+    }
+  }
+}

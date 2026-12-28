@@ -1217,3 +1217,9 @@ fn update_signal(
         }
     }
 }
+
+/// `ToolboxScreen.getExtraAreas`: the picture of the toolbox beside the window.
+pub(crate) fn extra_areas(screen: &mod_api::ScreenView<'_>) -> Option<[f32; 4]> {
+    let [x, y, _, _] = screen.rect;
+    (screen.menu == Some(MENU)).then_some([x + 218., y + 116., 72., 68.])
+}

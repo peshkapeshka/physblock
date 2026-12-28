@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "create:splashing",
+  "ingredients": [
+    "create:limestone"
+  ],
+  "results": [
+    {
+      "id": "dndecor:weathered_limestone"
+    }
+  ]
+}

@@ -19,7 +19,7 @@ fn fail(h: &mut dyn ServerHost, p: PlayerRef) {
 }
 /// `AssemblyException` станции и `failedCarriageIndex` (-1 — не вагон).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Fault {
+pub(in crate::railway) struct Fault {
     pub carriage: i32,
     /// Ключ без `create.`; пустой — отказ без причины Create.
     pub key: String,
@@ -30,7 +30,7 @@ impl Fault {
         Self { carriage: carriage as i32, key: format!("train_assembly.{key}"), args: args.to_vec() }
     }
     /// Ошибка общего поиска постройки (`exception::error`).
-    fn search(carriage: usize, e: &str) -> Self {
+    pub fn search(carriage: usize, e: &str) -> Self {
         let Some((key, args)) = crate::exception::parts(e) else { return Self::silent() };
         Self { carriage: carriage as i32, key: format!("gui.assembly.exception.{key}"), args }
     }
@@ -79,8 +79,17 @@ fn set_text(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, key: &str, text: &st
         h.block_entity_sync(at.to_array());
     }
 }
+pub(in crate::railway) fn show_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, f: &Fault) {
+    set_text(h, l, at, FAULT, &f.stored());
+}
+/// `lastDisassembledTrainName`: the old one, `name` takes its place.
+pub(in crate::railway) fn swap_name(h: &mut dyn ServerHost, l: LevelRef, at: IVec3, name: &str) -> String {
+    let old = text_of(h, l, at, LAST_NAME);
+    set_text(h, l, at, LAST_NAME, name);
+    old
+}
 /// `StationBlockEntity.clearException`.
-pub(super) fn clear_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3) {
+pub(in crate::railway) fn clear_fault(h: &mut dyn ServerHost, l: LevelRef, at: IVec3) {
     set_text(h, l, at, FAULT, "");
 }
 pub(super) fn source(h: &dyn Host, l: LevelRef, p: IVec3) -> Option<Block> {
@@ -244,7 +253,22 @@ fn reserve(h: &mut dyn ServerHost, l: LevelRef, dim: &str, t: &mut Train) {
         plotsrv::forceload(h, dim, lo, hi, true);
     }
 }
-fn release(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
+/// The hidden blocks of a train that no longer exists. False: its chunks are not loaded yet.
+pub(super) fn clear(h: &mut dyn ServerHost, l: LevelRef, c: &Carriage, air: BlockState) -> bool {
+    let (lo, hi) = keys(c);
+    if !plotsrv::chunks_loaded(h, l, lo, hi) {
+        return false;
+    }
+    let rows: Vec<_> = c.cells.iter().chain(&c.added)
+        .map(|&p| Block { p: c.plot + p, state: air, nbt: None }).collect();
+    restore(h, l, &rows);
+    true
+}
+pub(super) fn wake(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
+    let (lo, hi) = keys(c);
+    plotsrv::forceload(h, dim, lo, hi, true);
+}
+pub(super) fn release(h: &mut dyn ServerHost, dim: &str, c: &Carriage) {
     let (lo, hi) = keys(c);
     plotsrv::forceload(h, dim, lo, hi, false);
     plot::free(dim, c.plot);
@@ -492,7 +516,7 @@ pub(super) fn cell_spec(h: &dyn ServerHost, l: LevelRef, base: IVec3, p: IVec3) 
     (!is_air(&name)).then(|| (BlockSpec {
         local: p,
         boxes: block_boxes(h,l,at),
-        material: material_for(&name),
+        material: crate::weights::of(h, state),
     },state))
 }
 

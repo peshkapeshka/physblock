@@ -1,0 +1,18 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "create:item_application",
+  "ingredients": [
+    "#c:stripped_logs",
+    "loconautics:industrial_iron_sheet"
+  ],
+  "results": [
+    {
+      "id": "loconautics:industrial_bolted_casing"
+    }
+  ]
+}

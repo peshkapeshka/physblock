@@ -12,10 +12,6 @@ use mod_api::InteractionResult;
 use mod_api::PayloadCodec;
 
 /// `SimAssembly`: наибольшие скорость и вращение при разборке, допуск наклона, тики.
-const MAX_SPEED: f64 = 5.0;
-const MAX_SPIN: f64 = std::f64::consts::FRAC_PI_2;
-const TOLERANCE: f64 = 4.0;
-const MAX_TICKS: u32 = 100;
 
 const FAIL: &str = "simulated:block.physics_assembler.fail";
 
@@ -76,6 +72,7 @@ pub(crate) fn from_player(host: &mut dyn ServerHost, level: LevelRef, dim: &str,
     let reach = mod_api::LivingRef::new(ent).attribute_value(&*host, "minecraft:block_interaction_range").unwrap_or(4.5) + 4.0;
     if is_assembler(&*host, level, pos).is_some() && ent.eye_position(&*host).is_some_and(|e| v3(e).distance(center) < reach) {
         request(dim, pos);
+        crate::simulated::awards::stat(host, p, "interact_with_assembler");
     }
 }
 
@@ -178,6 +175,11 @@ fn assemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRe
     }
     // Прошлая ошибка с телом не уезжает.
     exception::record(host, level, pos, &Ok(()));
+    // This assembler is the one of the structure; others in it no longer are.
+    for c in cells.iter().filter(|c| **c != pos && is_assembler(&*host, level, **c).is_some()).copied().collect::<Vec<_>>() {
+        set_primary(host, level, c, false);
+    }
+    set_primary(host, level, pos, true);
     let (made, _) = st.assemble_one(host, dim, &cells);
     let id = st.last_made.first().copied().filter(|_| made > 0).ok_or_else(String::new)?;
     let world = st.world(dim);
@@ -198,6 +200,31 @@ fn too(key: &str) -> String {
     exception::error(key, &[])
 }
 
+/// `PhysicsAssemblerBlockEntity.primaryAssembler`: it put its structure together.
+const PRIMARY: &str = "IsPrimary";
+
+fn is_primary(host: &dyn Host, level: LevelRef, pos: IVec3) -> bool {
+    let data = host.block_entity(level, pos.to_array()).and_then(|b| b.data(host));
+    data.is_some_and(|d| matches!(d.get(&PRIMARY.into()), Some(mod_api::Tag::Byte(1))))
+}
+
+fn set_primary(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, on: bool) {
+    if is_primary(&*host, level, pos) == on {
+        return;
+    }
+    let Some(be) = host.block_entity(level, pos.to_array()) else { return };
+    let mut data = mod_api::Compound::new();
+    data.insert(PRIMARY.into(), mod_api::Tag::Byte(i8::from(on)));
+    let _ = be.merge_data(host, data);
+}
+
+/// `DisassemblyPrevention.checkSubLevelForPrimary`: does another assembler of the structure have the say?
+fn other_primary(host: &dyn Host, world: &LevelWorld, level: LevelRef, id: u64, pos: IVec3) -> bool {
+    let Some((base, sub)) = world.subs.get(&id).and_then(|s| Some((s.plot?, s))) else { return false };
+    let mut cells = sub.visuals.iter().map(|v| base + v.local);
+    cells.any(|c| c != pos && is_assembler(host, level, c).is_some() && is_primary(host, level, c))
+}
+
 /// `throwDisassemblyExceptions`.
 fn check(host: &dyn ServerHost, world: &LevelWorld, level: LevelRef, id: u64) -> Result<(), String> {
     let (lo, hi) = world.scene.body_aabb(id).ok_or_else(String::new)?;
@@ -205,8 +232,11 @@ fn check(host: &dyn ServerHost, world: &LevelWorld, level: LevelRef, id: u64) ->
     if hi.y > max_y as f64 || lo.y < min_y as f64 {
         return Err(too("outOfWorld"));
     }
-    if world.scene.linvel(id).length() > MAX_SPEED || world.scene.angvel(id).length() > MAX_SPIN {
+    if world.scene.linvel(id).length() > crate::cfg::SIM_DISASSEMBLY_MAX_VELOCITY.wide() || world.scene.angvel(id).length() > crate::cfg::SIM_DISASSEMBLY_MAX_ANGULAR_VELOCITY.wide() {
         return Err(too("tooFast"));
+    }
+    if !crate::cfg::SIM_DISALLOW_MID_AIR_DISASSEMBLY.get() {
+        return Ok(());
     }
     let (a, b) = (lo.floor().as_ivec3().div_euclid(IVec3::splat(16)) - 1, hi.floor().as_ivec3().div_euclid(IVec3::splat(16)) + 1);
     let near = (a.x..=b.x).any(|x| {
@@ -233,6 +263,9 @@ fn start_disassembly(host: &mut dyn ServerHost, st: &mut State, dim: &str, level
     let id = body_of(world, pos)
         .filter(|id| world.subs.get(id).is_some_and(|s| s.train.is_none() && s.bearing.is_none() && s.cart.is_none() && s.plot_ready))
         .ok_or_else(String::new)?;
+    if crate::cfg::SIM_PRIMARY_DISASSEMBLY.get() && other_primary(&*host, world, level, id, pos) {
+        return Err(exception::error("simulated.prevent_disassembly", &[]));
+    }
     check(&*host, world, level, id)?;
     let q = upright(world.scene.pose(id).ok_or_else(String::new)?.rotation);
     // Постройки механизмов на этом теле встают в него блоками.
@@ -257,13 +290,13 @@ fn tick_align(host: &mut dyn ServerHost, st: &mut State, level: LevelRef, mut a:
         return None;
     }
     a.ticks += 1;
-    if a.ticks >= MAX_TICKS {
+    if a.ticks >= (crate::cfg::SIM_MAX_DISASSEMBLY_TICKS.get() as u32).saturating_mul(5) {
         world.scene.stop_align(id);
         failed(host, level, &a.dim, a.pos, too("couldNotAlign"));
         return None;
     }
     let (angle, far) = world.scene.align(id, a.q)?;
-    a.ready = if angle <= TOLERANCE && far < 0.2 { a.ready + 1 } else { 0 };
+    a.ready = if angle <= crate::cfg::SIM_DISASSEMBLY_DEGREE_TOLERANCE.wide() && far < 0.2 { a.ready + 1 } else { 0 };
     if a.ready <= 5 {
         return Some(a);
     }
@@ -304,7 +337,7 @@ impl mod_api::BlockEntityPart for Assembler {
         let Some(model) = create::model_ref(kinetics::LEVER_MODEL) else { return };
         let (x, y) = kinetics::lever_turns(kinetics::prop(&s, "face").unwrap_or("floor"), kinetics::prop(&s, "facing").unwrap_or("north"));
         let draw = &mut *e.draw;
-        let angle = client::angle((0, IVec3::from_array(e.pos)), draw.partial());
+        let angle = crate::ponder::show::look(e.pos, 0).map_or_else(|| client::angle((0, IVec3::from_array(e.pos)), draw.partial()), |v| v * client::FLICKED);
         draw.push();
         draw.rotate_about([0.0, 1.0, 0.0], -(y as f32), [0.5; 3]);
         draw.rotate_about([1.0, 0.0, 0.0], -(x as f32), [0.5; 3]);
@@ -322,7 +355,7 @@ pub(crate) mod client {
     /// Тело (0 — мир) и клетка в его сетке.
     pub(crate) type Key = (u64, IVec3);
 
-    const FLICKED: f32 = 45.0;
+    pub(super) const FLICKED: f32 = 45.0;
     const PULLED: f32 = 0.015;
 
     /// `LerpedFloat`: прошлое и нынешнее положение (0..1), цель, держать ли.

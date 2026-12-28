@@ -176,7 +176,7 @@ fn attachment_models(kind: &str) -> &'static [&'static str] {
 pub(crate) fn draw_attachments(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, pos: IVec3, own: &str) {
     for d in DIRS {
         let n = crate::create::client_state(host, pos + d).unwrap_or_default();
-        let kind = if block_of(own) == ENCASED { crate::fluids::encased_attachment(own, &n, d) } else { crate::fluids::straight_attachment(own, &n, d) };
+        let kind = if crate::fluids::pipe_block(own) == ENCASED { crate::fluids::encased_attachment(own, &n, d) } else { crate::fluids::straight_attachment(own, &n, d) };
         for m in attachment_models(kind) {
             crate::create::draw_model(draw, &format!("create:block/fluid_pipe/{m}/{}", dir_name(d)), &[], None);
         }
@@ -197,7 +197,7 @@ fn regular_pipe(host: &dyn Host, level: LevelRef, pos: IVec3, axis: IVec3, wet: 
 pub(crate) fn wrenched(host: &mut dyn ServerHost, player: mod_api::PlayerRef, level: LevelRef, pos: IVec3, face: IVec3, point: DVec3, state: &str) -> Option<InteractionResult> {
     let dim = level.dimension().id(&*host)?;
     let wet = flag(state, "waterlogged");
-    match block_of(state) {
+    match crate::fluids::pipe_block(state) {
         PIPE => {
             // Ось прямой трубы, иначе — сторона ближе всего к точке клика (кроме оси грани).
             let open: Vec<IVec3> = DIRS.iter().copied().filter(|d| prop(state, dir_name(*d)).is_some_and(|v| v != "false")).collect();
@@ -256,7 +256,17 @@ pub(crate) fn wrenched(host: &mut dyn ServerHost, player: mod_api::PlayerRef, le
 /// Медный корпус по трубе (`EncasableBlock.tryEncase` → `EncasedPipeBlock.handleEncasing`;
 /// `AxisPipeBlock.useItemOn`): открытые стороны переносятся. Корпус не тратится, как в Create.
 pub(crate) fn encase_takes(state: &str, held: &str) -> bool {
-    held == "create:copper_casing" && matches!(block_of(state), PIPE | GLASS)
+    encased_by(held).is_some() && matches!(block_of(state), PIPE | GLASS)
+}
+
+/// Труба в корпусе `held`.
+fn encased_by(held: &str) -> Option<String> {
+    if held == "create:copper_casing" {
+        return Some(ENCASED.to_owned());
+    }
+    let casing = kinetics::casing_of_item(held)?;
+    let block = format!("{}_encased_fluid_pipe", kinetics::casing_name(casing));
+    crate::addons::loconautics::pipe(&block).then_some(block)
 }
 
 pub(crate) fn encase(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, state: &str) -> Option<InteractionResult> {
@@ -265,7 +275,9 @@ pub(crate) fn encase(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>,
         GLASS => prop(state, "axis").and_then(|a| AXES.iter().position(|x| *x == a)) == Some(kinetics::axis_sign(d).0),
         _ => prop(state, dir_name(d)).is_some_and(|v| v != "false"),
     };
-    let mut s = format!("{ENCASED}[");
+    let held = click.stack.map(|s| s.item().id(&*host).to_string())?;
+    let encased = encased_by(&held)?;
+    let mut s = format!("{encased}[");
     for (i, d) in DIRS.iter().enumerate() {
         if i > 0 {
             s.push(',');
@@ -274,6 +286,14 @@ pub(crate) fn encase(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>,
     }
     s.push(']');
     crate::create::set_state_pub(host, &dim, click.pos, &s);
+    // `playEncaseSound`; `AxisPipeBlock` ставит корпус молча.
+    if block_of(state) == PIPE
+        && let Some(level) = level_of(&*host, &dim)
+    {
+        let sound = if encased == ENCASED { "minecraft:block.copper.place" } else { "minecraft:block.netherite_block.place" };
+        let at = IVec3::from_array(click.pos).as_dvec3() + 0.5;
+        let _ = level.play_sound(host, sound, at.to_array(), mod_api::SoundSource::Blocks, 1.0, 0.8);
+    }
     Some(InteractionResult::Success)
 }
 
@@ -444,9 +464,15 @@ impl mod_api::ItemPart for RegularPipeItem {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let i=r.item_key(PIPE);
     r.item_part(i,RegularPipeItem);
+    let bolted = crate::addons::loconautics::pipe_blocks();
+    let bolted: Vec<&str> = bolted.iter().map(String::as_str).collect();
+    let bolted = r.block_entity_type("loconautics:encased_fluid_pipe").blocks(&bolted).build();
+    if let Err(e) = r.block_entity_part(&bolted, Pipes) {
+        eprintln!("physblock: bolted pipes not registered: {e:?}");
+    }
     let ty = r.block_entity_type("create:glass_fluid_pipe").blocks(&[GLASS, ENCASED, SMART]).build();
     if let Err(e) = r.block_entity_part(&ty, Pipes) {
-        eprintln!("physblock: трубы не подключены: {e:?}");
+        eprintln!("physblock: pipes not registered: {e:?}");
     }
     let _ = VALVE;
 }

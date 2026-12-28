@@ -1,0 +1,26 @@
+{
+  "template": "minecraft:purple_wool",
+  "item": false,
+  "pick_item": "create:shaft",
+  "properties": {
+    "hardness": 0.8,
+    "explosion_resistance": 0.8,
+    "requires_tool": false,
+    "sounds": "minecraft:purple_wool",
+    "map_color": 24,
+    "occludes": false
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "y"
+  }
+}

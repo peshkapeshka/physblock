@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "aeronautics:envelope",
+  "ingredients": [
+    "#aeronautics:shaftless_envelope",
+    "minecraft:purple_dye"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeronautics:purple_envelope"
+  }
+}

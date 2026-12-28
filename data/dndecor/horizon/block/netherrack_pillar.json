@@ -1,0 +1,30 @@
+{
+  "template": "minecraft:quartz_pillar",
+  "properties": {
+    "map_color": 35,
+    "hardness": 0.4,
+    "explosion_resistance": 0.4,
+    "sounds": "minecraft:netherrack",
+    "requires_tool": true
+  },
+  "state_properties": {
+    "north": {
+      "type": "boolean"
+    },
+    "south": {
+      "type": "boolean"
+    },
+    "east": {
+      "type": "boolean"
+    },
+    "west": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "north": "false",
+    "south": "false",
+    "east": "false",
+    "west": "false"
+  }
+}

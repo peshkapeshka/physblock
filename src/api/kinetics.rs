@@ -92,12 +92,13 @@ pub struct Part {
     cog: bool,
     outer: bool,
     back: bool,
+    up: f32,
     when: Option<fn(&State<'_>) -> bool>,
 }
 
 impl Part {
     fn new(model: &str, pose: Pose) -> Part {
-        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, back: false, when: None }
+        Part { model: Box::leak(model.to_owned().into_boxed_str()), pose, speed: 1.0, cog: false, outer: false, back: false, up: 0.0, when: None }
     }
 
     /// Модель без поворота, крутится вокруг оси блока.
@@ -151,6 +152,12 @@ impl Part {
         self
     }
 
+    /// Moved up by `y` blocks, with its axis of rotation.
+    pub fn raised(mut self, y: f32) -> Part {
+        self.up = y;
+        self
+    }
+
     /// Рисовать, только когда это верно для состояния блока.
     pub fn when(mut self, test: fn(&State<'_>) -> bool) -> Part {
         self.when = Some(test);
@@ -167,7 +174,10 @@ pub(crate) struct Def {
     /// Второй вал и его мощность за 1 об/мин.
     second: Option<(OfState<Shape>, f64)>,
     impact: f64,
+    cog_impact: f64,
     capacity: f64,
+    /// The settings that replace impact and capacity, for the blocks that have them.
+    set: [Option<crate::cfg::Stress>; 2],
     generated: Option<OfState<f32>>,
     minimum: f32,
     parts: Vec<Part>,
@@ -190,7 +200,9 @@ impl KineticBlock {
             outer: None,
             second: None,
             impact: 0.0,
+            cog_impact: 0.0,
             capacity: 0.0,
+            set: [None; 2],
             generated: None,
             minimum: 0.0,
             parts: Vec::new(),
@@ -252,6 +264,12 @@ impl KineticBlock {
         self
     }
 
+    /// Нагрузка наружной шестерни за 1 об/мин — у неё своя сеть, отдельная от вала.
+    pub fn cog_stress_impact(mut self, su: f64) -> Self {
+        self.def.cog_impact = su.max(0.0);
+        self
+    }
+
     /// Нагрузка на сеть за 1 об/мин. У пресса Create — 8, у жерновов — 4, у вентилятора — 2.
     pub fn stress_impact(mut self, su: f64) -> Self {
         self.def.impact = su.max(0.0);
@@ -301,7 +319,8 @@ impl KineticBlock {
     }
 
     /// Только описать блок. Тип блок-сущности аддон объявляет сам и подключает его [`attach`].
-    pub fn define(self) {
+    pub fn define(mut self) {
+        self.def.set = ["impact", "capacity"].map(|p| crate::cfg::addon_stress(p, &self.id));
         super::wrench::allow(&self.id);
         let mut all = DEFS.write().unwrap_or_else(|e| e.into_inner());
         let def: &'static Def = Box::leak(Box::new(self.def));
@@ -362,7 +381,7 @@ pub fn cross_axis(state: &State<'_>) -> Axis {
 /// [`KineticBlock::define`].
 pub fn attach(r: &mut dyn Registrar, kind: &BlockEntityTypeKey) {
     if let Err(e) = r.block_entity_part(kind, Joined) {
-        eprintln!("physblock: вращение аддона не подключено: {e:?}");
+        eprintln!("physblock: addon rotation not registered: {e:?}");
     }
 }
 
@@ -424,6 +443,7 @@ struct Live {
     second: Option<f32>,
     impact: Option<f64>,
     capacity: Option<f64>,
+    far: Option<f32>,
     /// Блок уже был в сети: пропадёт — запись тоже.
     seen: bool,
 }
@@ -452,6 +472,20 @@ pub fn set_outer_ratio(host: &dyn ServerHost, pos: [i32; 3], ratio: f32) {
 pub fn set_second_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
     let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
     live(host, pos, |l| l.second = Some(rpm));
+}
+
+/// Server: the far half of a [`Shape::split`] turns at this speed whatever the near one does; the sign is relative
+/// to the near half, and 0 parts them.
+pub fn set_far_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
+    let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
+    live(host, pos, |l| l.far = Some(rpm));
+}
+
+static CLIENT_FAR: LazyLock<Mutex<HashMap<[i32; 3], f32>>> = LazyLock::new(Default::default);
+
+/// Client: the same speed, to draw a far half that nothing is joined to.
+pub fn set_client_far_speed(pos: [i32; 3], rpm: f32) {
+    CLIENT_FAR.lock().unwrap_or_else(|e| e.into_inner()).insert(pos, rpm);
 }
 
 /// Сервер: скорость наружной шестерни, об/мин.
@@ -493,6 +527,9 @@ pub(crate) fn prepare(dim: &str, nodes: &mut HashMap<IVec3, Node>) {
         if let Some(v) = l.impact {
             a.impact = (v as f32).to_bits();
         }
+        if let Some(v) = l.far {
+            a.far_speed = Some(v.to_bits());
+        }
         if let Some(v) = l.capacity {
             a.capacity = (v as f32).to_bits();
         }
@@ -515,6 +552,8 @@ pub struct Addon {
     def: u16,
     ends: [u32; 2],
     far: u32,
+    /// The speed of the far half, if it does not go by the near one.
+    far_speed: Option<u32>,
     pub(crate) cog: Cog,
     /// Скорость наружной шестерни относительно вала; None — её нет.
     gear: Option<u32>,
@@ -522,6 +561,7 @@ pub struct Addon {
     second: Option<([u32; 2], u32, u32)>,
     rpm: u32,
     impact: u32,
+    cog_impact: u32,
     capacity: u32,
 }
 
@@ -538,6 +578,15 @@ impl Addon {
         f32::from_bits(self.far) as f64
     }
 
+    /// The same when the near half turns at `speed`.
+    pub(crate) fn far_at(&self, speed: f64) -> f64 {
+        match self.far_speed.map(|v| f32::from_bits(v) as f64) {
+            None => self.far(),
+            Some(_) if speed == 0.0 => 0.0,
+            Some(v) => v / speed.abs(),
+        }
+    }
+
     pub(crate) fn gear(&self) -> Option<f64> {
         self.gear.map(|g| f32::from_bits(g) as f64)
     }
@@ -548,7 +597,7 @@ impl Addon {
             return Some(Addon { ends, far: 1f32.to_bits(), cog: Cog::None, gear: None, rpm, impact: 0, capacity, ..*self });
         }
         self.gear?;
-        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: 0, capacity: 0, ..*self })
+        Some(Addon { ends: [0; 2], far: 1f32.to_bits(), cog: Cog::Small, rpm: 0, impact: self.cog_impact, capacity: 0, ..*self })
     }
 
     pub(crate) fn rpm(&self) -> f64 {
@@ -582,16 +631,20 @@ pub(crate) fn parse(state: &str) -> Option<Node> {
     let view = State::new(state);
     let shape = (def.shape)(&view);
     let rpm = def.generated.as_ref().map_or(0.0, |f| f(&view));
+    // What a block sets by itself (as the propeller bearings do) stays as it is.
+    let set = |i: usize, own: f64| def.set[i].filter(|_| own > 0.0).map_or(own, |s| s.get()) as f32;
     let kind = Kind::Addon(Addon {
         def: index,
         ends: shape.ends.map(f32::to_bits),
         far: shape.far.to_bits(),
+        far_speed: None,
         cog: def.cog,
         gear: def.outer.as_ref().map(|f| f(&view)).map(|r| if r.is_finite() { r } else { 0.0 }.to_bits()),
-        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), (*su as f32).to_bits(), 0)),
+        second: def.second.as_ref().map(|(f, su)| (f(&view).ends.map(f32::to_bits), set(1, *su).to_bits(), 0)),
         rpm: if rpm.is_finite() { rpm } else { 0.0 }.to_bits(),
-        impact: (def.impact as f32).to_bits(),
-        capacity: (def.capacity as f32).to_bits(),
+        impact: set(0, def.impact).to_bits(),
+        cog_impact: set(0, def.cog_impact).to_bits(),
+        capacity: set(1, def.capacity).to_bits(),
     });
     let dir = view.facing().map_or(0, |f| vec_of(f).element_sum());
     Some(Node { kind, axis: shape.axis.index(), dir, reversed: false, rpm: 0 })
@@ -678,7 +731,10 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
         for sign in [1, -1] {
             let Some(ratio) = a.end(node.axis, axis * sign) else { continue };
             let own = speed * ratio as f32;
-            let rpm = if a.far() == 1.0 { own } else { half_speed(host, cell, &node, axis * sign, own * a.far() as f32) };
+            let rpm = if a.far() == 1.0 { own } else {
+                let set = CLIENT_FAR.lock().unwrap_or_else(|e| e.into_inner()).get(&pos).copied();
+                half_speed(host, cell, &node, axis * sign, set.map_or(own * a.far() as f32, |v| v * if own == 0.0 { 0.0 } else { own.signum() }))
+            };
             crate::create::turn(draw, turn, [0.5; 3], rpm * 0.3, net::phase(Kind::Shaft, node.axis, cell));
             crate::create::draw_model(draw, "create:block/shaft_half", &net::turn_steps(net::facing_turns_south(node.axis, sign)), None);
         }
@@ -690,6 +746,11 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
         None => (node.axis, 1),
     };
     for part in def.parts.iter().filter(|p| p.when.is_none_or(|test| test(&view))) {
+        if part.up != 0.0 {
+            crate::create::rest(draw);
+            draw.push();
+            draw.translate([0.0, part.up, 0.0]);
+        }
         if part.speed == 0.0 {
             crate::create::rest(draw);
         } else {
@@ -705,6 +766,10 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
             Pose::South => net::facing_turns_south(axis, dir),
         };
         crate::create::draw_model(draw, part.model, &net::turn_steps(turns), None);
+        if part.up != 0.0 {
+            crate::create::rest(draw);
+            draw.pop();
+        }
     }
     crate::create::rest(draw);
 }
@@ -781,6 +846,24 @@ mod tests {
         assert_eq!(line("east", -1, 1, false), Some(64.0));
         assert_eq!(line("west", 1, -1, false).map(f64::abs), Some(16.0));
         assert_eq!(line("east", -1, 1, true), None);
+    }
+
+    #[test]
+    fn far_half_turns_at_its_own_speed() {
+        KineticBlock::new("apitest:governor").shape(|_| Shape::split(Axis::X, 0.0)).define();
+        let line = |facing: &str, motor: i32, rpm: &str, far: f32| {
+            let motor_state = format!("create:creative_motor[facing={facing},rpm={rpm}]");
+            let mut n = nodes(&[(IVec3::X * motor, &motor_state), (IVec3::ZERO, "apitest:governor"), (IVec3::X * -motor, "create:shaft[axis=x]")]);
+            let Kind::Addon(a) = &mut n.get_mut(&IVec3::ZERO).unwrap().kind else { panic!() };
+            a.far_speed = Some(far.to_bits());
+            net::solve(&n).get(&(IVec3::X * -motor)).copied()
+        };
+        let sign = line("east", -1, "p16", 137.0).unwrap().signum();
+        assert_eq!(line("east", -1, "p16", 137.0).map(f64::abs), Some(137.0));
+        assert_eq!(line("east", -1, "p64", 137.0), Some(137.0 * sign));
+        assert_eq!(line("east", -1, "p64", -18.0), Some(-18.0 * sign));
+        assert_eq!(line("west", 1, "p32", 256.0).map(f64::abs), Some(256.0));
+        assert_eq!(line("east", -1, "p64", 0.0), None);
     }
 
     #[test]

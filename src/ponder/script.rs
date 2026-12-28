@@ -68,6 +68,97 @@ impl Stack {
     }
 }
 
+/// `SmoothMovementUtils` of Create Simulated (MIT): how a movement runs over its time.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Ease {
+    #[default]
+    Linear,
+    Smooth,
+    Quintic,
+    Jump,
+    Rise,
+    Out,
+    InOut,
+    CubicRise,
+    ElasticOut,
+    SoftElasticOut,
+    Asymptotic(f32),
+    /// Any other curve, as evenly spaced values.
+    Curve(Vec<f32>),
+}
+impl Ease {
+    fn of(v: &Value) -> Option<Self> {
+        Some(match v {
+            Value::String(s) => match s.as_str() {
+                "linear" => Self::Linear,
+                "cubic_smoothing" => Self::Smooth,
+                "quintic_smoothing" => Self::Quintic,
+                "quadratic_jump" => Self::Jump,
+                "quadratic_rise" => Self::Rise,
+                "quadratic_rise_out" | "quadratic_rise_dual" => Self::Out,
+                "quadratic_rise_in_out" => Self::InOut,
+                "cubic_rise" => Self::CubicRise,
+                "elastic_out" => Self::ElasticOut,
+                "soft_elastic_out" => Self::SoftElasticOut,
+                _ => return None,
+            },
+            Value::Array(l) if l.len() == 2 && l[0] == "asymptotic_acceleration" => Self::Asymptotic(l[1].as_f64()? as f32),
+            Value::Array(l) if l.len() > 2 => Self::Curve(l.iter().map(|v| v.as_f64().map(|v| v as f32)).collect::<Option<_>>()?),
+            _ => return None,
+        })
+    }
+    pub fn at(&self, t: f32) -> f32 {
+        let c4 = std::f32::consts::TAU / 3.0;
+        match self {
+            Self::Linear => t,
+            Self::Smooth => t * t * (3.0 - 2.0 * t),
+            Self::Quintic => t * t * t * (10.0 - 3.0 * t * (5.0 - 2.0 * t)),
+            Self::Jump => 4.0 * t * (1.0 - t),
+            Self::Rise => t * t,
+            Self::Out => t * (2.0 - t),
+            Self::InOut if t < 0.5 => 2.0 * t * t,
+            Self::InOut => 2.0 * t * (2.0 - t) - 1.0,
+            Self::CubicRise => t * t * t,
+            Self::ElasticOut => (-10.0 * t).exp2() * ((t * 10.0 - 0.75) * c4).sin() + 1.0,
+            Self::SoftElasticOut if t < 0.5 => 2.0 * t,
+            Self::SoftElasticOut => (-10.0 * t).exp2() * ((t * (t + 1.0).powi(5) - 0.75) * c4).sin() + 1.0,
+            Self::Asymptotic(s) => (t * s + (-s * t).exp() - 1.0) / (s + (-s).exp() - 1.0),
+            Self::Curve(v) => {
+                let x = t.clamp(0.0, 1.0) * (v.len() - 1) as f32;
+                let i = (x as usize).min(v.len() - 2);
+                v[i] + (v[i + 1] - v[i]) * (x - i as f32)
+            }
+        }
+    }
+}
+
+/// The air a propeller moves (`PropellerParticleSpawningInstruction.ParticleSpawner`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Air {
+    pub link: Option<Link>,
+    pub at: P,
+    pub amount: f32,
+    pub speed: f32,
+    pub radius: f32,
+    /// Stops at blocks.
+    pub solid: bool,
+}
+/// What `ChangePropellerRotateInstruction` changes on a turning propeller.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Spin {
+    Air(Option<Air>),
+    Add(Link),
+    Rate(f32),
+    Stop(f32),
+}
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Strand {
+    pub a: Option<V>,
+    pub b: Option<V>,
+    pub length: Option<f32>,
+    pub sag: Option<f32>,
+}
+
 /// Правка состояния блока (`modifyBlock`).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Change {
@@ -77,6 +168,8 @@ pub struct Change {
     pub cycle: Vec<(String, Vec<String>)>,
     pub add: Vec<(String, i32)>,
     pub flip: Vec<String>,
+    /// Only cells that hold this block.
+    pub only: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -85,6 +178,11 @@ pub enum Anim {
     Pulley,
     Bogey,
     Deployer,
+    /// Torsion spring, steering wheel, navigation table and altitude sensor.
+    Spring,
+    Wheel,
+    Needle,
+    Height,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,6 +205,8 @@ pub struct Text {
     pub y: f32,
     pub color: u32,
     pub near: bool,
+    /// Without the line to its target.
+    pub bare: bool,
     pub outline: Option<Cells>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -117,6 +217,8 @@ pub struct Input {
     pub mouse: Option<String>,
     pub icon: Option<String>,
     pub hold: Option<String>,
+    /// A key binding shown before the mouse button.
+    pub key: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -131,23 +233,42 @@ pub enum Op {
     Wait(u32),
     Finish,
     NextUp(bool),
-    Camera(f32),
+    Camera { turn: f32, tilt: f32 },
+    Zoom { to: f32, ticks: u32 },
+    Lift { to: f32, ticks: u32, ease: Ease },
+    /// The shadow of the base plate: on or off, or moving.
+    Shadow { by: Option<V>, ticks: u32, ease: Ease },
     Keyframe { late: bool },
     Show { cells: Cells, side: V, into: Option<Link>, link: Option<Link>, ticks: u32 },
     HideCells { cells: Cells, side: V },
-    HideLink { link: Link, side: V },
+    HideLink { link: Link, side: V, ticks: u32 },
     Detach { cells: Cells, link: Link },
-    Turn { link: Link, by: V, ticks: u32 },
-    Move { link: Link, by: V, ticks: u32 },
+    Turn { link: Link, by: V, ticks: u32, ease: Ease },
+    Move { link: Link, by: V, ticks: u32, ease: Ease },
     Pivot { link: Link, at: V },
     Steady { link: Link, at: V },
     Set { cells: Cells, state: String, dust: bool },
     Change { cells: Cells, change: Change, dust: bool },
     Power(Cells),
+    /// `RedstoneSignalInstruction`.
+    Signal { cells: Cells, power: i32 },
     Restore(Cells),
     Crack(P),
-    Speed { cells: Cells, rpm: Option<f32>, times: f32 },
+    Speed { cells: Cells, rpm: Option<f32>, times: f32, swivel: bool },
     Animate { what: Anim, at: P, by: f32, ticks: u32 },
+    Height { at: P, a: f32, b: f32, ticks: u32, ease: Ease, radial: bool },
+    /// The gyroscopic bearing leans against the tilt of a section.
+    Tilt { link: Link, at: P, ticks: u32, direct: bool, back: bool },
+    Propeller { run: Link, at: P, link: Link, side: P, rpm: f32, sails: f32 },
+    Spin { run: Link, what: Spin },
+    Air { run: Link, side: P, ticks: u32, air: Air },
+    End(Link),
+    Borehead { run: Link, at: P, link: Link, axis: usize, rpm: f32 },
+    BoreheadStop { run: Link, at: P, now: bool },
+    Rope { link: Link, a: V, b: V, length: f32, sag: f32, floor: f32 },
+    RopeTo { link: Link, to: Strand, ticks: u32, ease: Ease },
+    Flutter { link: Link, speed: Option<f32>, ticks: u32 },
+    Perch { link: Link, on: Link, at: V, ticks: u32 },
     Flow(P),
     Flap { at: P, out: bool },
     Arm { at: P, phase: String, item: Stack, target: i32 },
@@ -170,12 +291,17 @@ pub enum Op {
     Cart { at: V, yaw: f32, kind: String, link: Link },
     Text { ticks: u32, text: Text },
     Input { ticks: u32, input: Input },
-    Box { color: u32, slot: String, lo: V, hi: V, ticks: u32 },
+    /// `link` and `lag`: the box goes along with a section.
+    Box { color: u32, slot: String, lo: V, hi: V, ticks: u32, follow: Option<(Link, f32)> },
+    Stretch { color: u32, slot: String, a: [V; 2], b: [V; 2], width: f32, ticks: u32, hold: u32, ease: Ease },
+    Wind { color: u32, slot: String, lo: V, hi: V, dir: V, width: f32, ticks: u32, hold: u32 },
+    Airflow { color: u32, lo: V, hi: V, side: P, speed: f32, spacing: f32, ticks: u32, start: bool, stop: bool },
+    Crumble { lo: V, hi: V, state: String },
     Outline { color: u32, slot: String, cells: Cells, ticks: u32 },
     Line { color: u32, a: V, b: V, ticks: u32, big: bool },
     ValueBox { at: V, size: V, ticks: u32 },
     Dust { at: P, color: u32, n: f32 },
-    Particles { at: V, kind: Map<String, Value>, motion: V, jitter: f32, spread: bool, n: f32, ticks: u32, polish: bool },
+    Particles { at: V, kind: Map<String, Value>, motion: V, jitter: f32, spread: f32, n: f32, ticks: u32, polish: bool },
     Glue { at: P, side: P, full: bool },
     Rotation { at: P, direction: bool },
 }
@@ -278,6 +404,26 @@ impl Args {
     fn slide(&mut self) -> R<V> {
         if self.0.contains_key("side") { Ok(self.dir("side")?.map(|v| v as f32)) } else { Ok([0.0; 3]) }
     }
+    fn ease(&mut self) -> R<Ease> {
+        self.opt("ease").map_or(Ok(Ease::Linear), |v| Ease::of(&v).ok_or_else(|| format!("unknown ease {v}")))
+    }
+    fn opt_num(&mut self, k: &str) -> R<Option<f32>> {
+        if self.0.contains_key(k) { self.num(k, None).map(Some) } else { Ok(None) }
+    }
+    fn pair(&mut self, k: &str) -> R<[V; 2]> {
+        let v = self.need(k)?;
+        v.as_array().filter(|l| l.len() == 2).and_then(|l| Some([vec3(&l[0])?, vec3(&l[1])?])).ok_or_else(|| format!("{k} must be two points"))
+    }
+    fn air(&mut self) -> R<Air> {
+        Ok(Air {
+            link: self.opt_link("link")?,
+            at: self.pos("at")?,
+            amount: self.num("amount", Some(1.0))?,
+            speed: self.num("speed", Some(1.0))?,
+            radius: self.num("radius", Some(1.0))?,
+            solid: self.flag("solid", false)?,
+        })
+    }
     fn cells_of(&mut self, k: &str) -> R<Cells> {
         let bad = || format!("{k} must be a list of [x0, y0, z0, x1, y1, z1]");
         let v = self.need(k)?;
@@ -358,14 +504,18 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
         "wait" => Op::Wait(a.ticks(None)?),
         "finish" => Op::Finish,
         "next_up" => Op::NextUp(a.flag("on", true)?),
-        "camera" => Op::Camera(a.num("turn", None)?),
+        "camera" if !a.0.contains_key("turn") && !a.0.contains_key("tilt") => return Err("missing turn".into()),
+        "camera" => Op::Camera { turn: a.num("turn", Some(0.0))?, tilt: a.num("tilt", Some(0.0))? },
+        "zoom" => Op::Zoom { to: a.num("to", None)?, ticks: a.ticks(Some(1))? },
+        "lift" => Op::Lift { to: a.num("to", None)?, ticks: a.ticks(Some(0))?, ease: a.ease()? },
+        "shadow" => Op::Shadow { by: a.opt_vec("by")?, ticks: a.ticks(Some(1))?, ease: a.ease()? },
         "keyframe" => Op::Keyframe { late: a.flag("late", false)? },
         "show" => Op::Show { cells: a.cells()?, side: a.slide()?, into: a.opt_link("into")?, link: a.opt_link("as")?, ticks: a.ticks(Some(15))? },
-        "hide" if a.0.contains_key("link") => Op::HideLink { link: a.link("link")?, side: a.slide()? },
+        "hide" if a.0.contains_key("link") => Op::HideLink { link: a.link("link")?, side: a.slide()?, ticks: a.ticks(Some(15))? },
         "hide" => Op::HideCells { cells: a.cells()?, side: a.slide()? },
         "detach" => Op::Detach { cells: a.cells()?, link: a.link("as")? },
-        "turn" => Op::Turn { link: a.link("link")?, by: a.vec("by")?, ticks: a.ticks(Some(0))? },
-        "move" => Op::Move { link: a.link("link")?, by: a.vec("by")?, ticks: a.ticks(Some(0))? },
+        "turn" => Op::Turn { link: a.link("link")?, by: a.vec("by")?, ticks: a.ticks(Some(0))?, ease: a.ease()? },
+        "move" => Op::Move { link: a.link("link")?, by: a.vec("by")?, ticks: a.ticks(Some(0))?, ease: a.ease()? },
         "pivot" => Op::Pivot { link: a.link("link")?, at: a.vec("at")? },
         "steady" => Op::Steady { link: a.link("link")?, at: a.vec("at")? },
         "set" => Op::Set { cells: a.cells()?, state: a.str("state")?, dust: a.flag("dust", false)? },
@@ -391,17 +541,19 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
                 cycle: table(a.opt("cycle"), "cycle")?.into_iter().map(|(k, v)| names(Some(v), "cycle").map(|v| (k, v))).collect::<R<_>>()?,
                 add: table(a.opt("add"), "add")?.into_iter().map(|(k, v)| v.as_i64().map(|v| (k, v as i32)).ok_or("bad value in add".to_owned())).collect::<R<_>>()?,
                 flip: names(a.opt("flip"), "flip")?,
+                only: a.opt_str("only")?,
             };
             Op::Change { cells, change, dust }
         }
         "power" => Op::Power(a.cells()?),
+        "signal" => Op::Signal { cells: a.cells()?, power: a.num("power", None)? as i32 },
         "restore" => Op::Restore(a.cells()?),
         "crack" => Op::Crack(a.pos("at")?),
         "speed" => {
             let cells = a.cells()?;
             let rpm = if a.0.contains_key("rpm") { Some(a.num("rpm", None)?) } else { None };
             let times = a.num("times", if rpm.is_some() { Some(1.0) } else { None })?;
-            Op::Speed { cells, rpm, times }
+            Op::Speed { cells, rpm, times, swivel: a.flag("swivel", false)? }
         }
         "bearing" | "pulley" | "bogey" | "deployer" => Op::Animate {
             what: match kind {
@@ -414,6 +566,53 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
             by: a.num("by", None)?,
             ticks: a.ticks(Some(0))?,
         },
+        "value" => Op::Animate {
+            what: match a.str("key")?.as_str() {
+                "Angle" => Anim::Spring,
+                "TargetAngle" => Anim::Wheel,
+                "Needle" => Anim::Needle,
+                k => return Err(format!("unknown value {k}")),
+            },
+            at: a.pos("at")?,
+            by: a.num("by", None)?,
+            ticks: a.ticks(Some(0))?,
+        },
+        "height" => Op::Height { at: a.pos("at")?, a: a.num("a", None)?, b: a.num("b", None)?, ticks: a.ticks(Some(0))?, ease: a.ease()?, radial: a.flag("radial", false)? },
+        "tilt" => Op::Tilt { link: a.link("link")?, at: a.pos("at")?, ticks: a.ticks(None)?, direct: a.flag("direct", false)?, back: a.flag("back", false)? },
+        "propeller" => Op::Propeller { run: a.link("as")?, at: a.pos("at")?, link: a.link("link")?, side: a.dir("side")?, rpm: a.num("rpm", None)?, sails: a.num("sails", None)? },
+        "spin" => {
+            let run = a.link("run")?;
+            let what = if let Some(v) = a.opt("air") {
+                let Value::Object(m) = v else { return Err("air must be an object".into()) };
+                Spin::Air(if m.is_empty() { None } else { Some(Args(m).air()?) })
+            } else if let Some(l) = a.opt_link("add")? {
+                Spin::Add(l)
+            } else if let Some(v) = a.opt_num("rpm")? {
+                Spin::Rate(v)
+            } else {
+                Spin::Stop(a.num("stop", None)?)
+            };
+            Op::Spin { run, what }
+        }
+        "air" => Op::Air { run: a.link("as")?, side: a.dir("side")?, ticks: a.ticks(None)?, air: a.air()? },
+        "end" => Op::End(a.link("run")?),
+        "borehead" => Op::Borehead {
+            run: a.link("as")?,
+            at: a.pos("at")?,
+            link: a.link("link")?,
+            axis: ["x", "y", "z"].iter().position(|n| a.0.get("axis").is_some_and(|v| v == n)).and_then(|i| a.opt("axis").map(|_| i)).ok_or("axis must be x, y or z")?,
+            rpm: a.num("rpm", None)?,
+        },
+        "borehead_stop" => Op::BoreheadStop { run: a.link("run")?, at: a.pos("at")?, now: a.flag("now", false)? },
+        "rope" => Op::Rope { link: a.link("as")?, a: a.vec("a")?, b: a.vec("b")?, length: a.num("length", None)?, sag: a.num("sag", Some(0.0))?, floor: a.num("floor", Some(f32::MIN))? },
+        "rope_to" => Op::RopeTo {
+            link: a.link("link")?,
+            to: Strand { a: a.opt_vec("a")?, b: a.opt_vec("b")?, length: a.opt_num("length")?, sag: a.opt_num("sag")? },
+            ticks: a.ticks(None)?,
+            ease: a.ease()?,
+        },
+        "flutter" => Op::Flutter { link: a.link("link")?, speed: a.opt_num("speed")?, ticks: a.ticks(Some(0))? },
+        "perch" => Op::Perch { link: a.link("link")?, on: a.link("on")?, at: a.vec("at")?, ticks: a.ticks(None)? },
         "flow" => Op::Flow(a.pos("at")?),
         "flap" => Op::Flap { at: a.pos("at")?, out: a.flag("out", true)? },
         "arm" => {
@@ -480,6 +679,7 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
                     y: a.num("y", Some(0.0))?,
                     color: a.color("white")?,
                     near: a.flag("near", false)?,
+                    bare: a.flag("bare", false)?,
                     outline,
                 },
             }
@@ -491,10 +691,24 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
             }
             Op::Input {
                 ticks: a.ticks(None)?,
-                input: Input { at: a.vec("at")?, side, item: a.opt_stack("item")?, mouse: a.opt_str("mouse")?, icon: a.opt_str("icon")?, hold: a.opt_str("hold")? },
+                input: Input { at: a.vec("at")?, side, item: a.opt_stack("item")?, mouse: a.opt_str("mouse")?, icon: a.opt_str("icon")?, hold: a.opt_str("hold")?, key: a.opt_str("key")? },
             }
         }
-        "box" => Op::Box { color: a.color("white")?, slot: a.str("slot")?, lo: a.vec("lo")?, hi: a.vec("hi")?, ticks: a.ticks(None)? },
+        "box" => Op::Box { color: a.color("white")?, slot: a.str("slot")?, lo: a.vec("lo")?, hi: a.vec("hi")?, ticks: a.ticks(None)?, follow: a.opt_link("link")?.map(|l| Ok::<_, String>((l, a.num("lag", Some(1.0))?))).transpose()? },
+        "stretch" => Op::Stretch { color: a.color("white")?, slot: a.str("slot")?, a: a.pair("a")?, b: a.pair("b")?, width: a.num("width", None)?, ticks: a.ticks(None)?, hold: a.num("hold", None)? as u32, ease: a.ease()? },
+        "wind" => Op::Wind { color: a.color("white")?, slot: a.str("slot")?, lo: a.vec("lo")?, hi: a.vec("hi")?, dir: a.vec("dir")?, width: a.num("width", None)?, ticks: a.ticks(None)?, hold: a.num("hold", None)? as u32 },
+        "airflow" => Op::Airflow {
+            color: a.color("white")?,
+            lo: a.vec("lo")?,
+            hi: a.vec("hi")?,
+            side: a.dir("side")?,
+            speed: a.num("speed", None)?,
+            spacing: a.num("spacing", None)?,
+            ticks: a.ticks(None)?,
+            start: a.flag("start", true)?,
+            stop: a.flag("stop", false)?,
+        },
+        "crumble" => Op::Crumble { lo: a.vec("lo")?, hi: a.vec("hi")?, state: a.str("state")? },
         "outline" => Op::Outline { color: a.color("white")?, slot: a.str("slot")?, cells: a.cells()?, ticks: a.ticks(None)? },
         "line" => Op::Line { color: a.color("white")?, a: a.vec("a")?, b: a.vec("b")?, ticks: a.ticks(None)?, big: a.flag("big", false)? },
         "value_box" => Op::ValueBox { at: a.vec("at")?, size: a.vec("size")?, ticks: a.ticks(None)? },
@@ -507,7 +721,10 @@ fn op(kind: &str, a: &mut Args) -> R<Op> {
             },
             motion: a.opt_vec("motion")?.unwrap_or_default(),
             jitter: a.num("jitter", Some(0.0))?,
-            spread: a.flag("spread", false)?,
+            spread: match a.0.get("spread") {
+                Some(Value::Number(_)) => a.num("spread", None)?,
+                _ => f32::from(a.flag("spread", false)? as u8),
+            },
             n: a.num("n", Some(1.0))?,
             ticks: a.ticks(Some(1))?,
             polish: a.flag("polish", false)?,

@@ -161,14 +161,7 @@ pub(crate) fn wrench(
             0.5 + x
         })
         .unwrap_or(1.);
-    let _ = l.play_sound(
-        h,
-        "create:wrench_rotate",
-        (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(),
-        SoundSource::Blocks,
-        1.,
-        pitch,
-    );
+    crate::sounds::play(h, l, "create:wrench_rotate", (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1., pitch);
     Some(InteractionResult::SuccessServer)
 }
 #[mod_api::horizon_part]

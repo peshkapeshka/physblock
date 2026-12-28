@@ -122,6 +122,14 @@ impl Graph {
         }
         g
     }
+    /// Signals on this network and the groups they split it into.
+    pub(super) fn counts(&self) -> (usize, usize) {
+        let mut cuts: Vec<_> = self.gates.iter().map(|g| (sorted(g.cut.nodes), g.from.min(g.to), g.from.max(g.to))).collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let groups: HashSet<usize> = self.gates.iter().flat_map(|g| [g.from, g.to]).collect();
+        (cuts.len(), groups.len())
+    }
     pub(super) fn direct_span(&self, nodes: Nodes, a: f64, b: f64) -> bool {
         self.length(nodes).is_some_and(|len|
             a.is_finite() && b.is_finite() && a.min(b) >= -EPS && a.max(b) <= len + EPS)

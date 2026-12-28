@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "dndecor"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "#dndecor:stone_types/packed_mud",
+  "result": {
+    "count": 1,
+    "id": "dndecor:cut_packed_mud_brick_stairs"
+  }
+}

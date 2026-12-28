@@ -1,0 +1,7 @@
+{
+  "template": "minecraft:white_carpet",
+  "properties": {
+    "hardness": 0.2,
+    "sounds": "minecraft:short_grass"
+  }
+}

@@ -1816,7 +1816,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     for (ty, block) in [("create:andesite_tunnel", ANDESITE), ("create:brass_tunnel", BRASS)] {
         let t = r.block_entity_type(ty).blocks(&[block]).build();
         if let Err(e) = r.block_entity_part(&t, Tunnel) {
-            eprintln!("physblock: туннель {block} не подключён: {e:?}");
+            eprintln!("physblock: tunnel {block} not registered: {e:?}");
         }
         let key = r.block_key(block);
         let item = r.item_key(block);

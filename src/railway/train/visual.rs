@@ -51,6 +51,12 @@ pub(crate) struct TrainVisual {
     driver: Option<DriverLever>,
     cut: Option<PortalCut>,
     derailed: bool,
+    /// Whose carriage this is and which one: for the sounds.
+    train: i64,
+    car: i32,
+    stalled: bool,
+    /// How far its last bogey is from the first one of the next carriage; 0 if not known.
+    spacing: f32,
 }
 pub(crate) static PACKET: OnceLock<ToClient<TrainVisual>> = OnceLock::new();
 #[derive(Default)]
@@ -62,6 +68,8 @@ struct Render {
     doors: HashMap<(u64, IVec3), (f32, f32, u64)>,
     cuts: HashMap<u64, (u64, PortalCut)>,
     derailed: HashSet<u64>,
+    /// Whose carriage a body is, which one, and the spacing behind it.
+    cars: HashMap<u64, (i64, i32, f32)>,
 }
 static RENDER: LazyLock<Mutex<Render>> = LazyLock::new(Default::default);
 pub(crate) fn clear() {
@@ -85,6 +93,9 @@ pub(crate) fn receive(m: TrainVisual) {
     } else {
         r.derailed.remove(&(m.body as u64));
     }
+    let cells = m.bogeys.iter().map(|b| IVec3::new(b.x, b.y, b.z)).collect();
+    r.cars.insert(m.body as u64, (m.train, m.car, m.spacing));
+    super::noise::seen(m.body as u64, m.train, m.car, m.stalled, cells);
     r.trains.insert(m.body as u64, (t, m.bogeys, m.driver));
 }
 /// Вагон сошедшего поезда (`TrainRelocator.addToTooltip`).
@@ -118,6 +129,8 @@ pub(crate) fn send(
         };
         (
             t.derailed,
+            t.speed_before_stall.is_some(),
+            spacing_behind(t, i),
             i,
             t.speed,
             ghost.map_or(c.rotation, |g| g.1),
@@ -136,7 +149,7 @@ pub(crate) fn send(
                 }),
         )
     };
-    let (derailed, i, speed, rot, bogeys, axles, travel, forward, driver) = source;
+    let (derailed, stalled, spacing, i, speed, rot, bogeys, axles, travel, forward, driver) = source;
     let mut out = vec![];
     for (&cell, axis) in bogeys.iter().zip(axles.chunks_exact(2)) {
         let Some(block) = state(cell).filter(|_| !clip.is_some_and(|c| c.hidden(cell))) else {
@@ -179,8 +192,43 @@ pub(crate) fn send(
             driver,
             cut,
             derailed,
+            train: id as i64,
+            car: i as i32,
+            stalled,
+            spacing,
         },
     );
+}
+/// The bogeys of a Loconautics carriage: cell, direction on the body and size. `travel` is what it rolled, `speed` per tick.
+pub(crate) fn send_loose(h: &mut dyn ServerHost, p: PlayerRef, dim: &str, body: u64, train: u128, bogeys: &[(IVec3, DVec3, bool)], travel: f64, speed: f64) {
+    let Some(tok) = PACKET.get() else { return };
+    let bogeys = bogeys.iter().map(|&(c, f, large)| {
+        let r = if large { 12.5 / 16. } else { 6.5 / 16. };
+        BogeyVisual {
+            x: c.x,
+            y: c.y,
+            z: c.z,
+            fx: f.x,
+            fy: f.y,
+            fz: f.z,
+            travel_deg: (-travel / r).to_degrees().rem_euclid(360.) as f32,
+            delta_deg: (-speed / r).to_degrees() as f32,
+            large,
+        }
+    }).collect();
+    let m = TrainVisual {
+        dim: dim.into(), body: body as i64, bogeys, driver: None, cut: None, derailed: false, train: train as i64, car: 0, stalled: false, spacing: 0.,
+    };
+    let _ = tok.send(h, p, &m);
+}
+/// `Train.carriageSpacing`: from the middle of the last bogey of carriage `i` to that of the next one.
+fn spacing_behind(t: &Train, i: usize) -> f32 {
+    let last: usize = t.cars[..=i].iter().map(|c| c.axles.len()).sum();
+    // `gaps[last - 1]` lies between the two carriages, the ones beside it between the axles of a bogey.
+    if i + 1 >= t.cars.len() || last < 2 {
+        return 0.;
+    }
+    t.gaps.get(last - 2..=last).map_or(0., |g| (g[0] / 2. + g[1] + g[2] / 2.) as f32)
 }
 /// `CarriageContraptionEntity.spawnPortalParticles`.
 pub(crate) fn portal_particles(h: &mut dyn ClientHost) {
@@ -215,6 +263,8 @@ pub(crate) fn tick(h: &dyn ClientHost) {
     let tick = r.tick;
     r.trains
         .retain(|_, (n, _, _)| tick.saturating_sub(*n) <= 32);
+    let Render { cars, trains, .. } = &mut *r;
+    cars.retain(|b, _| trains.contains_key(b));
     let active = driver.and_then(|(lease, bits)| {
         r.trains.iter().find_map(|(&body, (_, _, d))| {
             let c = d
@@ -366,6 +416,70 @@ fn bogey(b: &mut Batches, pose: &BodyPose, p: IVec3, v: &BogeyVisual, angle: f64
         }
     }
 }
+/// `StandardBogeyBlock.getConnectorAnchorOffset`, from the middle of the bogey's floor.
+const CONNECTOR: DVec3 = DVec3::new(0., 7. / 32., 1.);
+
+/// `updateCouplingAnchor`: both ends of a bogey, in the world.
+fn connectors(pose: &BodyPose, v: &BogeyVisual) -> [DVec3; 2] {
+    let forward = DVec3::new(v.fx, v.fy, v.fz).normalize_or_zero();
+    let up = forward.cross(DVec3::Y).normalize_or_zero().cross(forward).normalize_or(DVec3::Y);
+    let floor = DVec3::new(v.x.into(), v.y.into(), v.z.into()) + DVec3::new(0.5, 0., 0.5);
+    [1., -1.].map(|s| pose.to_world(floor + up * CONNECTOR.y + forward * CONNECTOR.z * s))
+}
+
+/// `CarriageCouplingRenderer`: a head at each end and the cable between them.
+fn coupling(b: &mut Batches, from: DVec3, to: DVec3, spacing: f64, l: [LightCoords; 2]) {
+    const MARGIN: f64 = 3. / 16.;
+    let d = to - from;
+    let yaw = d.z.atan2(d.x).to_degrees() + 90.;
+    let pitch = d.y.atan2(d.x.hypot(d.z)).to_degrees();
+    let there = rotation(DVec3::Y, -yaw) * rotation(DVec3::X, pitch);
+    let back = rotation(DVec3::Y, 180. - yaw) * rotation(DVec3::X, -pitch);
+    let mut put = |name: &str, at: DVec3, m: DMat4, l| {
+        let a = m.to_cols_array();
+        let row = [a[0], a[4], a[8], a[12], a[1], a[5], a[9], a[13], a[2], a[6], a[10], a[14]].map(|x| x as f32);
+        b.entry(format!("create:block/track/bogey/{name}")).or_default().push(ModelInstance::new(at.to_array(), row, 0xffffffff, l, Overlay::NONE));
+    };
+    put("coupling_head", from, there, l[0]);
+    let (count, stretch) = cable(d.length(), spacing);
+    for j in 0..count {
+        let m = back * offset([0., 0., MARGIN + 2. / 16.]) * DMat4::from_scale(DVec3::new(1., 1., stretch)) * offset([0., 0., f64::from(j) / 4.]);
+        put("coupling_cable", from, m, l[0]);
+    }
+    put("coupling_head", to, back, l[1]);
+}
+
+/// How many pieces the cable has, and how much each is stretched.
+fn cable(length: f64, spacing: f64) -> (u32, f64) {
+    let free = length - 6. / 16.;
+    let rest = if spacing > 0. { spacing - 6. / 16. - 2. * CONNECTOR.z } else { free };
+    let count = (rest * 4.).round().clamp(0., 256.) as u32;
+    (count, if count == 0 { 1. } else { free * 4. / f64::from(count) })
+}
+
+/// The couplings of all trains that are shown.
+fn couplings(h: &dyn ClientHost, l: LevelRef, b: &mut Batches, r: &Render, camera: DVec3, pt: f64) {
+    let mut order: Vec<_> = r.cars.iter().map(|(&body, &(train, car, gap))| (train, car, body, gap)).collect();
+    order.sort_unstable_by_key(|c| (c.0, c.1, c.2));
+    for w in order.windows(2) {
+        let ((train, car, one, gap), (other, next, two, _)) = (w[0], w[1]);
+        if train != other || next != car + 1 {
+            continue;
+        }
+        let ends = |body: u64| -> Option<Vec<DVec3>> {
+            let pose = crate::client::frame_pose(body, pt)?;
+            Some(r.trains.get(&body)?.1.iter().flat_map(|v| connectors(&pose, v)).collect())
+        };
+        let (Some(a), Some(z)) = (ends(one), ends(two)) else { continue };
+        // The ends that face each other are the nearest ones.
+        let Some((from, to)) = a.iter().flat_map(|&p| z.iter().map(move |&q| (p, q))).min_by(|x, y| x.0.distance_squared(x.1).total_cmp(&y.0.distance_squared(y.1))) else { continue };
+        if from.distance(camera) > 64. || from.distance(to) > 64. {
+            continue;
+        }
+        coupling(b, from, to, gap.into(), [light(h, l, from), light(h, l, to)]);
+    }
+}
+
 fn doors(b: &mut Batches, pose: &BodyPose, p: IVec3, s: &str, v: f64, l: LightCoords) {
     if prop(s, "visible") == Some("true") && v <= 0. {
         return;
@@ -576,6 +690,7 @@ pub(crate) fn render(h: &dyn ClientHost, d: &mut dyn WorldDrawContext, camera: [
             break;
         }
     }
+    couplings(h, l, &mut b, &r, camera, f64::from(pt));
     drop(r);
     for (key, parts) in b {
         if let Some(m) = create::model_ref(&key) {
@@ -587,6 +702,20 @@ pub(crate) fn render(h: &dyn ClientHost, d: &mut dyn WorldDrawContext, camera: [
 #[cfg(test)]
 mod bogey_offset_tests {
     use super::*;
+    #[test]
+    fn a_coupling_reaches_from_head_to_head() {
+        // Five blocks between the bogeys: three between the connectors.
+        let (n, stretch) = cable(3., 5.);
+        assert_eq!(n, 11);
+        assert!((f64::from(n) * stretch / 4. - 2.625).abs() < 1e-9);
+        let mut b = Batches::new();
+        coupling(&mut b, DVec3::ZERO, DVec3::X * 3., 5., [LightCoords::FULL_BRIGHT; 2]);
+        assert_eq!(b["create:block/track/bogey/coupling_head"].len(), 2);
+        assert_eq!(b["create:block/track/bogey/coupling_cable"].len(), 11);
+        let v = BogeyVisual { x: 2, y: 0, z: 0, fx: 1., fy: 0., fz: 0., travel_deg: 0., delta_deg: 0., large: false };
+        let [front, back] = connectors(&BodyPose { origin: DVec3::ZERO, rotation: DQuat::IDENTITY, com_local: DVec3::ZERO }, &v);
+        assert_eq!((front, back), (DVec3::new(3.5, 7. / 32., 0.5), DVec3::new(1.5, 7. / 32., 0.5)));
+    }
 
     #[test]
     fn original_drop_is_in_bogey_local_y_not_world_y() {

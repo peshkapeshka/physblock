@@ -2,6 +2,8 @@
   "values": [
     "create:shadow_steel_casing",
     "create:refined_radiance_casing",
-    "create:railway_casing"
+    "create:railway_casing",
+    "loconautics:red_bolted_casing",
+    "loconautics:industrial_bolted_casing"
   ]
 }

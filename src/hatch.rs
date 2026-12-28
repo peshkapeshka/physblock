@@ -384,6 +384,6 @@ impl BlockPart for Hatch {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type(HATCH).blocks(&[HATCH]).build();
     if let Err(e) = r.block_entity_part(&ty, Hatch) {
-        eprintln!("physblock: складской люк не подключён: {e:?}");
+        eprintln!("physblock: item hatch not registered: {e:?}");
     }
 }

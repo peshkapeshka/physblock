@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "createdeco:mossy_blue_bricks",
+  "result": {
+    "count": 1,
+    "id": "createdeco:mossy_blue_brick_wall"
+  }
+}

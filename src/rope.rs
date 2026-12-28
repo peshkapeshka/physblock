@@ -25,9 +25,10 @@ pub(crate) const WINCH: &str = "simulated:rope_winch";
 pub(crate) const CONNECTOR: &str = "simulated:rope_connector";
 pub(crate) const COUPLING: &str = "simulated:rope_coupling";
 /// `max_rope_range`.
-pub(crate) const MAX_RANGE: f64 = 40.0;
+pub(crate) fn max_range() -> f64 {
+    crate::cfg::SIM_MAX_ROPE_RANGE.wide()
+}
 /// `max_rope_winch_stretch_allowed` (доля).
-const STRETCH: f64 = 0.25;
 /// Предел скорости лебёдки, блоков за тик (`RopeWinchBlockEntity.getMovementSpeed`).
 const MAX_SPEED: f64 = 0.49;
 /// Короче лебёдка не выбирает (последний отрезок верёвки).
@@ -85,6 +86,11 @@ fn with<R>(f: impl FnOnce(&mut Server) -> R) -> R {
 
 pub(crate) fn clear_server() {
     *SERVER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// `getCurrentExtension` of the rope this winch holds.
+pub(crate) fn length_at(dim: &str, owner: IVec3) -> f64 {
+    with(|s| s.ropes.get(&(dim.to_owned(), owner)).map_or(0.0, |r| r.length))
 }
 
 fn rope_key(dim: &str, owner: IVec3) -> u64 {
@@ -233,7 +239,7 @@ fn end_of(world: &LevelWorld, pos: IVec3, state: &str, visual: bool) -> Option<E
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 fn coupling(host: &dyn Host) -> Option<ItemStack> {
@@ -349,7 +355,7 @@ fn link_ends(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: Le
     let ea = end_of(world, l.first, &sa, false)?;
     let eb = end_of(world, l.second, &sb, false)?;
     let d = ea.world.distance(eb.world);
-    if d >= MAX_RANGE {
+    if d >= max_range() {
         return None;
     }
     // Хозяин — лебёдка, если она одна, иначе первый конец.
@@ -364,6 +370,7 @@ fn link_ends(host: &mut dyn ServerHost, world: &LevelWorld, dim: &str, level: Le
         s.ropes.insert((dim.to_owned(), owner), Rope { other, length: d.max(0.1), stretched: false, next_sound: 0, save: true, grace: 0 });
         s.dirty.insert(dim.to_owned());
     });
+    crate::simulated::awards::award(host, l.player, "learning_the_ropes");
     play(host, level, "minecraft:block.wool.place", ea.world, 0.5, 1.0);
     play(host, level, "minecraft:block.wool.place", eb.world, 0.5, 1.0);
     Some(())
@@ -423,7 +430,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
         if kinetics::block_of(&so) == WINCH {
             let speed = speeds.get(&owner).copied().unwrap_or(0.0);
             let dl = (speed / 512.0).clamp(-MAX_SPEED, MAX_SPEED);
-            let stretched = dist > r.length * (1.0 + STRETCH);
+            let stretched = dist > r.length * (1.0 + crate::cfg::SIM_MAX_ROPE_STRETCH_ALLOWED.wide() / 100.0);
             if stretched && !r.stretched {
                 r.next_sound = tick;
             }
@@ -432,9 +439,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
                 play(host, level, "simulated:block.rope_winch.stretch", ea.world, 0.1, 0.8 + 0.2 * fx::rand() as f32);
                 r.next_sound = tick + 100 + (fx::rand() * 200.0) as u64;
             }
-            let can = if dl < 0.0 { !stretched } else { r.length < MAX_RANGE };
+            let can = if dl < 0.0 { !stretched } else { r.length < max_range() };
             if can && dl != 0.0 {
-                r.length = (r.length + dl).clamp(MIN_LEN.min(before), MAX_RANGE.max(before));
+                r.length = (r.length + dl).clamp(MIN_LEN.min(before), max_range().max(before));
             }
         }
         // Физика: цепочка звеньев между концами (тела, мир).
@@ -626,6 +633,9 @@ pub fn on_msg(msg: RopeMsg) {
 
 /// Привязана ли к держателю `pos` верёвка (моток лебёдки, узел крепления).
 pub fn client_has_rope(pos: IVec3) -> bool {
+    if let Some((f, p)) = crate::ponder::show::at(pos.to_array()) {
+        return f.stage.cells.get(&p).is_some_and(|c| c.data.get("Attached") == Some(&mod_api::serde_json::Value::Bool(true)));
+    }
     with_client(|c| c.holders.contains(&pos))
 }
 
@@ -671,7 +681,7 @@ fn sag_point(a: DVec3, b: DVec3, len: f64, t: f64) -> DVec3 {
     a.lerp(b, t) - DVec3::Y * (4.0 * sag * t * (1.0 - t))
 }
 
-fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
+pub(crate) fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
     let Some(level) = host.local_player().and_then(|pl| pl.entity().level(host)) else { return mod_api::LightCoords::FULL_BRIGHT };
     let q = p.floor().as_ivec3().to_array();
     let block = level.brightness(host, mod_api::LightLayer::Block, q).unwrap_or(15).clamp(0, 15) as u8;
@@ -681,7 +691,7 @@ fn light_at(host: &dyn ClientHost, p: DVec3) -> mod_api::LightCoords {
 
 /// Поворот звена, идущего вдоль `d`: от вертикали кратчайшей дугой; у звена вниз — от низа,
 /// чтобы у отвесной верёвки грани не крутились.
-fn turn(d: DVec3) -> DQuat {
+pub(crate) fn turn(d: DVec3) -> DQuat {
     if d.y < -0.15 {
         DQuat::from_rotation_arc(DVec3::NEG_Y, d) * DQuat::from_rotation_z(std::f64::consts::PI)
     } else {
@@ -803,10 +813,14 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let ty = r.block_entity_type(CONNECTOR).blocks(&[CONNECTOR]).build();
     // Часть блок-сущности сама цепляется и к блоку.
     if let Err(e) = r.block_entity_part(&ty, Connector) {
-        eprintln!("physblock: крепление верёвки не подключено: {e:?}");
+        eprintln!("physblock: rope attachment not registered: {e:?}");
     }
     let item = r.item_key(COUPLING);
     r.item_part(item, Coupling);
+    // `RopeConnectorBlock`, `RopeWinchBlock`: held by the block behind.
+    for id in [CONNECTOR, "simulated:rope_winch"] {
+        crate::api::contraptions::BlockRules::new().attached_to(|s, d| s.facing() == Some(crate::api::opposite(d))).takes_support().register(id);
+    }
     zipline::register(r);
 }
 

@@ -212,6 +212,22 @@ fn tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec3, state: 
     changed
 }
 
+/// `EnchantedCountIncreaseFunctionMixin`: what a crushing wheel kills drops as if looted with level 2.
+pub(crate) fn enchanted_loot(e: &mut mod_api::EnchantedEntityLootEvent<'_>) {
+    if e.source.damage_type == "create:crush" {
+        e.level += 2;
+    }
+}
+
+/// `handleCrushedMobDrops`: the drops fall straight down, out of the wheels.
+pub(crate) fn mob_drops(e: &mut mod_api::LivingDropsEvent<'_>) {
+    if e.source.damage_type == "create:crush" {
+        for d in e.drops.iter_mut() {
+            d.velocity = [0.0; 3];
+        }
+    }
+}
+
 fn crusher_maxed(rpm: f64) -> bool {
     rpm.abs() > kinetics::max_rpm() - 1.0
 }
@@ -350,10 +366,10 @@ fn work(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVec3, state: 
     let rate = if div <= 0.0 { 20.0 } else { (speed4 / div).clamp(0.25, 20.0) };
     c.remaining -= rate;
     if let Some(s) = c.slots.iter().flatten().next().cloned() {
-        fx::item_particles(host, level, center, &s, [0.25, 0.25, 0.25], 0.0, 2);
-    }
-    if now % 8 == 0 {
-        let _ = level.play_sound(host, "minecraft:block.grindstone.use", center.to_array(), mod_api::SoundSource::Blocks, 0.25, 0.7);
+        for _ in 0..4 {
+            let at = center - 0.5 + DVec3::new(fx::rand(), fx::rand(), fx::rand());
+            fx::crumb(host, level, at, &s, DVec3::ZERO);
+        }
     }
     if c.remaining < 20.0 && !c.applied {
         // `applyRecipe`: вся стопка — в результаты (без рецепта предмет пропадает).
@@ -553,7 +569,7 @@ pub(crate) fn sweep(host: &mut dyn ServerHost, dim: &str, level: LevelRef) {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:crushing_wheel_controller").blocks(&[CONTROLLER]).build();
     if let Err(e) = r.block_entity_part(&ty, Controller) {
-        eprintln!("physblock: дробильные колёса не подключены: {e:?}");
+        eprintln!("physblock: crushing wheels not registered: {e:?}");
     }
     let key = r.block_key(CONTROLLER);
     r.block_capability(&ITEMS, &key, |host, side, _state, _be| {

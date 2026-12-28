@@ -1,0 +1,62 @@
+{
+  "template": "minecraft:heavy_core",
+  "item": false,
+  "pick_item": "simulated:white_symmetric_sail",
+  "properties": {
+    "hardness": 0.8,
+    "explosion_resistance": 0.8,
+    "occludes": false,
+    "requires_tool": false,
+    "sounds": "minecraft:white_wool"
+  },
+  "state_properties": {
+    "axis": {
+      "type": "enum",
+      "values": [
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  },
+  "default_state": {
+    "axis": "y"
+  },
+  "shapes": {
+    "properties": [
+      "axis"
+    ],
+    "values": {
+      "x": [
+        [
+          0.375,
+          0.0,
+          0.0,
+          0.625,
+          1.0,
+          1.0
+        ]
+      ],
+      "y": [
+        [
+          0.0,
+          0.375,
+          0.0,
+          1.0,
+          0.625,
+          1.0
+        ]
+      ],
+      "z": [
+        [
+          0.0,
+          0.0,
+          0.375,
+          1.0,
+          1.0,
+          0.625
+        ]
+      ]
+    }
+  }
+}

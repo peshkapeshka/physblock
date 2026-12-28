@@ -1,0 +1,29 @@
+{
+  "parent": "aeronautics:unidentified_floating_object",
+  "criteria": {
+    "0": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "display": {
+    "description": {
+      "color": "#DBA213",
+      "translate": "advancement.aeronautics.now_available_in_pink.desc"
+    },
+    "frame": "goal",
+    "hidden": true,
+    "icon": {
+      "count": 1,
+      "id": "aeronautics:pearlescent_levitite"
+    },
+    "title": {
+      "translate": "advancement.aeronautics.now_available_in_pink"
+    }
+  },
+  "requirements": [
+    [
+      "0"
+    ]
+  ],
+  "sends_telemetry_event": true
+}

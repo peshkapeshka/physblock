@@ -1,0 +1,10 @@
+{
+  "parent": "create:block/encased_large_cogwheel/block_bottom",
+  "textures": {
+    "1": "loconautics:block/block/boltedcasing/cyan/casing",
+    "4": "loconautics:block/block/boltedcasing/cyan/opening",
+    "casing": "loconautics:block/block/boltedcasing/cyan/casing",
+    "particle": "loconautics:block/block/boltedcasing/cyan/casing",
+    "side": "loconautics:block/block/boltedcasing/cyan/cogwheel_side_connected"
+  }
+}

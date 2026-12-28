@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "group": "aeronautics:envelope",
+  "ingredients": [
+    "#aeronautics:shaftless_envelope",
+    "minecraft:light_gray_dye"
+  ],
+  "result": {
+    "count": 1,
+    "id": "aeronautics:light_gray_envelope"
+  }
+}

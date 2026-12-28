@@ -43,7 +43,7 @@ fn label(name: &str, values: &[String]) -> Option<&'static str> {
 
 /// `BLOCK_BLACKLIST`.
 fn blacklisted(block: &str) -> bool {
-    matches!(block, "create:large_water_wheel" | "create:water_wheel_structure")
+    matches!(block, "create:large_water_wheel" | "create:water_wheel_structure" | "simulated:swivel_bearing" | "simulated:swivel_bearing_link_block" | "simulated:paired_docking_connector")
 }
 
 struct Prop {

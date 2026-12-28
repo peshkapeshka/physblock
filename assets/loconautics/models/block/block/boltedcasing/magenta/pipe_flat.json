@@ -1,0 +1,7 @@
+{
+  "parent": "create:block/encased_fluid_pipe/block_flat",
+  "textures": {
+    "0": "loconautics:block/block/boltedcasing/magenta/casing",
+    "particle": "loconautics:block/block/boltedcasing/magenta/casing"
+  }
+}

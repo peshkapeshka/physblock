@@ -558,6 +558,33 @@ pub(super) fn intrinsic(h: &mut dyn ServerHost, dim: &str, a: u128, b: u128) -> 
             .is_some_and(|r| r.intrinsic)
     })
 }
+/// `CouplingHandler.tryToCoupleCarts` without a player.
+pub(crate) fn couple(h: &mut dyn ServerHost, dim: &str, a: (EntityRef, u128), b: (EntityRef, u128)) -> bool {
+    let (Some(pa), Some(pb), Some(mut links)) = (a.0.position(h).map(v3), b.0.position(h).map(v3), load(h, dim)) else {
+        return false;
+    };
+    let gap = (pa.distance(pb) as u32).max(2);
+    if gap > cfg::MAX_CART_COUPLING_LENGTH.get() as u32 || validate(&links, a.1, b.1).is_err() {
+        return false;
+    }
+    let link = Link { a: a.1, b: b.1, gap, intrinsic: false };
+    links.insert(link.key(), link);
+    commit(h, dim, links)
+}
+pub(crate) fn couplings(h: &mut dyn ServerHost, dim: &str, id: u128) -> usize {
+    load(h, dim).map_or(0, |links| links.values().filter(|r| r.other(id).is_some()).count())
+}
+/// Takes off the coupling to `other`, or all of them; how many there were.
+pub(crate) fn decouple(h: &mut dyn ServerHost, dim: &str, id: u128, other: Option<u128>) -> usize {
+    let Some(mut links) = load(h, dim) else { return 0 };
+    let before = links.len();
+    links.retain(|_, r| r.other(id).is_none_or(|o| other.is_some_and(|x| x != o)));
+    let gone = before - links.len();
+    if gone > 0 && !commit(h, dim, links) {
+        return 0;
+    }
+    gone
+}
 pub(super) fn occupied(h: &mut dyn ServerHost, dim: &str, id: u128) -> bool {
     load(h, dim).is_some_and(|links| links.values().any(|r| r.intrinsic && r.other(id).is_some()))
 }

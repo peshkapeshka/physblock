@@ -1,0 +1,181 @@
+{
+  "template": "minecraft:netherite_block",
+  "properties": {
+    "occludes": false,
+    "requires_tool": true,
+    "hardness": 5.0,
+    "explosion_resistance": 1200.0
+  },
+  "state_properties": {
+    "assembled": {
+      "type": "boolean"
+    },
+    "facing": {
+      "type": "enum",
+      "values": [
+        "north",
+        "east",
+        "south",
+        "west",
+        "up",
+        "down"
+      ]
+    },
+    "locking": {
+      "type": "enum",
+      "values": [
+        "locked_always",
+        "locked_default",
+        "unlocked_default",
+        "unlocked_always"
+      ]
+    },
+    "powered": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "assembled": "false",
+    "facing": "up",
+    "locking": "locked_default",
+    "powered": "false"
+  },
+  "shapes": {
+    "properties": [
+      "facing",
+      "assembled"
+    ],
+    "default": [
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    ],
+    "values": {
+      "up,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "down,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "north,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "south,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "east,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "west,false": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "up,true": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.74375,
+          1.0
+        ]
+      ],
+      "down,true": [
+        [
+          0.0,
+          0.25625,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "north,true": [
+        [
+          0.0,
+          0.0,
+          0.25625,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "south,true": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          0.74375
+        ]
+      ],
+      "east,true": [
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.74375,
+          1.0,
+          1.0
+        ]
+      ],
+      "west,true": [
+        [
+          0.25625,
+          0.0,
+          0.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      ]
+    }
+  }
+}

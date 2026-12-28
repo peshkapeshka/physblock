@@ -1,0 +1,22 @@
+{
+  "parent": "create:block/symmetry_effect/plane",
+  "display": {
+    "gui": {
+      "rotation": [
+        3.271,
+        68.461,
+        3.271
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}

@@ -156,7 +156,7 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, p: PlayerRef) {
 }
 
 /// `findAndDamageExtendoGrip`.
-fn find_and_damage(host: &mut dyn ServerHost, p: PlayerRef) {
+pub(crate) fn find_and_damage(host: &mut dyn ServerHost, p: PlayerRef) {
     let living = LivingRef::new(p.entity());
     let slot = if is_grip(&*host, living.hand_item(&*host, Hand::Main).as_ref()) {
         EquipmentSlot::MainHand

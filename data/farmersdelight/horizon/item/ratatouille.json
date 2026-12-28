@@ -1,0 +1,29 @@
+{
+  "template": "minecraft:paper",
+  "crafting_remainder": "minecraft:bowl",
+  "max_stack_size": 16,
+  "components": {
+    "minecraft:food": {
+      "nutrition": 10,
+      "saturation": 12.0
+    },
+    "minecraft:consumable": {
+      "on_consume_effects": [
+        {
+          "type": "minecraft:apply_effects",
+          "effects": [
+            {
+              "id": "farmersdelight:nourishment",
+              "duration": 1200,
+              "ambient": false,
+              "show_particles": false
+            }
+          ]
+        }
+      ]
+    },
+    "minecraft:use_remainder": {
+      "id": "minecraft:bowl"
+    }
+  }
+}

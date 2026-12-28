@@ -435,7 +435,7 @@ impl BlockPart for Station {
         {
             return None;
         }
-        Some(InteractionResult::Success)
+        super::station_map::click(h, e.click).or(Some(InteractionResult::Success))
     }
     fn use_without_item(
         &self,
@@ -474,7 +474,10 @@ impl BlockEntityPart for Station {
         if let Some(s)=super::operations::schedule::shown_item(h,&e.entity.nbt) {
 // `DepotRenderer.renderItemsOf`.
             e.draw.push(); e.draw.translate([0.5,15./16.,0.5]);
-            crate::beltinv::draw_stack(&mut *e.draw,&s,false,s.count(),0,0); e.draw.pop();
+            let block = crate::beltinv::item_is_3d(h, &s.item().id(h), s.item());
+            let at = crate::client::drawn_center(IVec3::from_array(e.pos));
+            crate::beltinv::draw_stack(h, &mut *e.draw, &s, block, s.count(), 0, at, crate::beltinv::Surface::Depot(crate::beltinv::JavaRandom::new(0)));
+            e.draw.pop();
         }
         if let Some(stop) = Stop::read(IVec3::from_array(e.pos), &e.entity.nbt) {
             ui::overlay(h, e, &stop, prop(&st, "assembling") == Some("true"));
@@ -534,7 +537,11 @@ pub(crate) fn edit(
             let mut c=Compound::new();c.insert("PbDoorControl".into(),Tag::Byte(m.a as i8));
             if be.merge_data(h,c).is_ok(){h.block_entity_sync(p.to_array());}
         }
+        5 if crate::addons::loconautics::train::parked(h.dimension(), stop.id) => crate::addons::loconautics::train::request(h.dimension(), player, p, true),
+        4 if !cfg::LOCO_CREATE_TRAINS.get() && crate::addons::loconautics::ADDON.on() => {}
         4 | 5 => super::train::station_request(h.dimension(), player, p, m.value == 5),
+        // `AssembleSableTrainPacket`
+        9 => crate::addons::loconautics::train::request(h.dimension(), player, p, false),
         // `StationEditPacket.dropSchedule`.
         7 => {
             let dim = h.dimension().to_owned();
@@ -546,6 +553,7 @@ pub(crate) fn edit(
             let name: String = name.chars().filter(|c| !c.is_control()).take(35).collect();
             if let Ok(id) = u128::from_str_radix(id, 16) && !name.trim().is_empty() {
                 super::train::rename(stop.id, id, &name);
+                crate::addons::loconautics::train::rename(id, &name);
             }
         }
         1 | 2 => {

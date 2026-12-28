@@ -1,0 +1,20 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:long_scarlet_bricks",
+    "createdeco:scarlet_bricks",
+    "createdeco:short_scarlet_bricks",
+    "createdeco:tiled_scarlet_bricks",
+    "createdeco:corner_scarlet_bricks"
+  ],
+  "result": {
+    "count": 2,
+    "id": "createdeco:long_scarlet_brick_slab"
+  }
+}

@@ -45,8 +45,14 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         let id = r.block_key(&format!("create:{stone}_pillar"));
         r.block_part(id, Pillar);
     }
-    for metal in METALS {
-        let id = r.block_key(&format!("create:{metal}_ladder"));
+    let deco = ["createdeco:zinc", "createdeco:iron", "createdeco:industrial_iron"].map(String::from);
+    // Create Deco's sheet metal is a `ConnectedPillarBlock` too.
+    for metal in ["andesite", "zinc", "copper", "brass", "iron", "industrial_iron"] {
+        let id = r.block_key(&format!("createdeco:{metal}_sheet_metal"));
+        r.block_part(id, Pillar);
+    }
+    for metal in METALS.iter().map(|m| format!("create:{m}")).chain(deco) {
+        let id = r.block_key(&format!("{metal}_ladder"));
         r.block_part(id, Ladder);
     }
     for n in [TRAP, "create:train_trapdoor"] {
@@ -57,6 +63,11 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         let id = r.block_key(n);
         r.block_part(id, Cardboard);
     }
+}
+/// A `ConnectedPillarBlock` of another mod.
+pub(crate) fn register_pillar(r: &mut dyn mod_api::Registrar, name: &str) {
+    let id = r.block_key(name);
+    r.block_part(id, Pillar);
 }
 #[mod_api::horizon_part]
 impl BlockPart for Cardboard {
@@ -90,7 +101,7 @@ fn axis_vec(a: &str) -> IVec3 {
 fn joins(s: &str, o: &str) -> bool {
     block_of(s) == block_of(o) && prop(s, "axis") == prop(o, "axis")
 }
-fn conn(axis: &str, side: IVec3) -> Option<&'static str> {
+pub(crate) fn conn(axis: &str, side: IVec3) -> Option<&'static str> {
     if axis_vec(axis).dot(side) != 0 {
         return None;
     }
@@ -269,7 +280,7 @@ impl Trap {
                 })
                 .unwrap_or(0.5)
                 * 0.1;
-        let _ = l.play_sound(h, sound, at, mod_api::SoundSource::Blocks, 1., pitch);
+        crate::sounds::play(h, l, sound, at, mod_api::SoundSource::Blocks, 1., pitch);
         let ev = if open {
             "minecraft:block_open"
         } else {
@@ -297,10 +308,11 @@ impl BlockPart for Trap {
         Self::toggle(h, e.click, e.state)
     }
 }
-fn ladder(s: &str) -> bool {
+pub(crate) fn ladder(s: &str) -> bool {
     matches!(
         block_of(s),
         "create:andesite_ladder" | "create:brass_ladder" | "create:copper_ladder"
+            | "createdeco:zinc_ladder" | "createdeco:iron_ladder" | "createdeco:industrial_iron_ladder"
     )
 }
 pub(crate) fn block_face(v: IVec3) -> mod_api::BlockFace {

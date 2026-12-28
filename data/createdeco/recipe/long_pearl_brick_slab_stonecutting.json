@@ -1,0 +1,19 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:pearl_brick_slab",
+    "createdeco:short_pearl_brick_slab",
+    "createdeco:tiled_pearl_brick_slab",
+    "createdeco:corner_pearl_brick_slab"
+  ],
+  "result": {
+    "count": 1,
+    "id": "createdeco:long_pearl_brick_slab"
+  }
+}

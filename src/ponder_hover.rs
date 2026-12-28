@@ -195,10 +195,49 @@ pub(crate) fn tooltip(
             vec![mod_api::Text::literal(label)],
         )
     };
+    let text = match NEW_SCENES.iter().find(|(item, _)| *item == id) {
+        Some((_, scene)) if !seen(|s| s.contains(*scene)) => text
+            .append(mod_api::Text::literal(" "))
+            .append(mod_api::Text::translate("simulated.tooltip.new_ponder", vec![]).with_style(crate::package::color("gold"))),
+        _ => text,
+    };
     e.elements.insert(
         e.elements.len().min(1),
         mod_api::TooltipElement::Text(text, 0xffaaaaaa),
     );
+}
+
+/// `NewPonderTooltipManager`: items of Create for which Create Simulated has another scene.
+const NEW_SCENES: [(&str, &str); 3] = [
+    ("create:white_sail", "simulated:symmetric_sail"),
+    ("create:nozzle", "simulated:nozzle"),
+    ("create:encased_fan", "simulated:nozzle"),
+];
+const WATCHED: &str = "ponders_watched.json";
+static SEEN: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+/// The scenes in `ponders_watched.json`, read the first time.
+fn seen<R>(f: impl FnOnce(&mut std::collections::BTreeSet<String>) -> R) -> R {
+    let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    f(s.get_or_insert_with(|| std::fs::read_to_string(WATCHED).ok().and_then(|t| mod_api::serde_json::from_str(&t).ok()).unwrap_or_default()))
+}
+
+/// The scene the original knows a file of ours by, if it is one of the new ones.
+fn new_scene(file: &str) -> Option<&'static str> {
+    let name = file.rsplit('/').next()?;
+    NEW_SCENES.iter().map(|s| s.1).find(|s| s.strip_prefix("simulated:") == Some(name))
+}
+
+/// `setSceneWatched`.
+pub(crate) fn watched(file: &str) {
+    let Some(scene) = new_scene(file) else { return };
+    seen(|s| {
+        if s.insert(scene.to_owned())
+            && let Ok(text) = mod_api::serde_json::to_string(s)
+        {
+            let _ = crate::cfg::replace(std::path::Path::new(WATCHED), &text);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -215,6 +254,13 @@ mod tests {
             slot,
             subject: "create:deployer",
         }
+    }
+    #[test]
+    fn only_scenes_added_to_items_of_create_are_new() {
+        assert_eq!(new_scene("physblock:flying/nozzle"), Some("simulated:nozzle"));
+        assert_eq!(new_scene("physblock:flying/symmetric_sail"), Some("simulated:symmetric_sail"));
+        assert_eq!(new_scene("physblock:flying/symmetric_sail_windmill"), None);
+        assert_eq!(new_scene("physblock:fan_direction"), None);
     }
     #[test]
     fn swallowed_escape_and_close_click_end_without_a_parent_action() {

@@ -110,6 +110,8 @@ struct Link {
     /// Игровое время последнего тика.
     seen: i64,
     loaded: bool,
+    /// The frequencies as the block entity had them at the last tick.
+    saved: Option<Tag>,
     /// `FactoryPanelSupportBehaviour.linkedPanels`: панели контроллеров, связанные со связью.
     panels: Vec<crate::factory::PPos>,
     /// Где связь на самом деле, если она на постройке.
@@ -234,6 +236,7 @@ pub(crate) fn bodies_tick(host: &mut dyn ServerHost, b: &mut crate::api::bodies:
             m.iter().filter(|((d, _), l)| d == dim && !l.receiver && l.transmit > 0 && tuned(l, &freq) && now.abs_diff(l.seen) <= 2).map(|((_, q), l)| (l.at(*q), l.transmit)).collect()
         });
         from.extend(crate::controller::sources(dim, &freq).into_iter().map(|q| (q.as_dvec3() + 0.5, 15)));
+        from.extend(crate::simulated::typewriter::sources(dim, &freq).into_iter().map(|q| (q, 15)));
         let turn = body.and_then(|id| b.world.scene.pose(id)).map(|pose| pose.rotation.inverse());
         let sources: Vec<_> = from.into_iter().map(|(q, power)| {
             let d = q - at;
@@ -330,7 +333,7 @@ pub(crate) fn schedule_power(h:&dyn ServerHost,freq:&[Frequency;2])->bool {
         if !level.is_loaded(h,p.to_array()){return false;}
         let state=crate::transport::state_at(h,level,p);
         kinetics::block_of(&state)==LINK && !is_receiver(&state) && kinetics::prop(&state,"powered")==Some("true")
-    }) || crate::controller::schedule_power(h,freq)
+    }) || crate::controller::schedule_power(h,freq) || crate::simulated::typewriter::transmits(freq)
 }
 /// The controller awards only on a newly registered input with an actual
 /// listening link in the same frequency network, not on binding a button.
@@ -348,6 +351,11 @@ pub(crate) fn listens_at(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3
 }
 
 /// Наибольшая сила передатчиков той же частоты рядом (`RedstoneLinkNetworkHandler.updateNetworkOf`).
+/// What a receiver at `at` with these frequencies hears.
+pub(crate) fn power_at(dim: &str, at: DVec3, freq: &[Frequency; 2], now: i64) -> i32 {
+    with(|m| network_power(m, dim, at, freq, now))
+}
+
 fn network_power(m: &HashMap<(String, IVec3), Link>, dim: &str, at: DVec3, freq: &[Frequency; 2], now: i64) -> i32 {
     let pos = at.floor().as_ivec3();
     m.iter()
@@ -356,6 +364,7 @@ fn network_power(m: &HashMap<(String, IVec3), Link>, dim: &str, at: DVec3, freq:
         .max()
         .unwrap_or(0)
         .max(crate::controller::power(dim, pos, freq, cfg::LINK_RANGE.get() as f64))
+        .max(crate::simulated::typewriter::power(dim, at, freq, cfg::LINK_RANGE.get() as f64))
         .clamp(0, 15)
 }
 
@@ -408,6 +417,10 @@ impl BlockEntityPart for RedLink {
         .unwrap_or_default();
         if !l.loaded {
             load(host,&e.entity.nbt,&mut l);
+        } else if e.entity.nbt.get(&FREQ_KEY.into()) != l.saved.as_ref() {
+            // Written from outside (a schematic, a command) or another link in the same place.
+            l.freq = Default::default();
+            load(host,&e.entity.nbt,&mut l);
         }
         let was_receiver = l.receiver;
         l.receiver = receiver;
@@ -457,6 +470,11 @@ impl BlockEntityPart for RedLink {
             *e.reply = BlockEntityTickReply::Changed;
         }
         let tag = freq_tag(&l);
+        with(|m| {
+            if let Some(l) = m.get_mut(&(dim, pos)) {
+                l.saved = Some(tag.clone());
+            }
+        });
         if e.entity.nbt.get(&FREQ_KEY.into()) != Some(&tag) {
             e.entity.nbt.insert(FREQ_KEY.into(), tag);
             host.block_entity_sync(e.pos);
@@ -639,14 +657,14 @@ impl BlockPart for RedLink {
 /// Вид блока аддона — приёмник.
 pub(crate) fn attach(r: &mut dyn Registrar, kind: &mod_api::BlockEntityTypeKey) {
     if let Err(e) = r.block_entity_part(kind, RedLink) {
-        eprintln!("physblock: приёмник аддона не подключён: {e:?}");
+        eprintln!("physblock: addon receiver not registered: {e:?}");
     }
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     let ty = r.block_entity_type("create:redstone_link").blocks(&[LINK]).build();
     if let Err(e) = r.block_entity_part(&ty, RedLink) {
-        eprintln!("physblock: редстоун-связь не подключена: {e:?}");
+        eprintln!("physblock: redstone link not registered: {e:?}");
     }
 }
 

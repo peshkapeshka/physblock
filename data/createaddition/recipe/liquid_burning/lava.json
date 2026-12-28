@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createaddition"
+    }
+  ],
+  "type": "createaddition:liquid_burning",
+  "burn_time": 20000,
+  "ingredients": [
+    {
+      "amount": 1000,
+      "tag": "minecraft:lava"
+    }
+  ],
+  "results": []
+}

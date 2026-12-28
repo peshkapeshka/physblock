@@ -1,6 +1,10 @@
 {
   "values": [
     "create:framed_glass_trapdoor",
-    "create:train_trapdoor"
+    "create:train_trapdoor",
+    "createdeco:andesite_trapdoor",
+    "createdeco:zinc_trapdoor",
+    "createdeco:brass_trapdoor",
+    "createdeco:industrial_iron_trapdoor"
   ]
 }

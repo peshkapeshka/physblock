@@ -1,0 +1,17 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "loconautics:transmission"
+  ],
+  "result": {
+    "id": "loconautics:transmission",
+    "count": 1
+  }
+}

@@ -49,12 +49,14 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
     if crate::toolbox::client_click(&state,sneaking,click.pos) { return true; }
     if crate::clipboard::client_click(host, click, &state, &held, sneaking) { return true; }
     if crate::worldshaper::takes(&held, sneaking) { if let Some(s)=click.stack { crate::worldshaper_ui::open(s,click.hand); } return true; }
+    if held == crate::symmetry::ID && sneaking { if let Some(s)=click.stack { crate::symmetry_ui::open(s,click.hand); } return true; }
     let pos = IVec3::from_array(click.pos);
     let block = kinetics::block_of(&state);
     if crate::arm::wears_goggles(block,&held) { return true; }
     let face = IVec3::from_array(click.hit.face);
     if crate::decor::takes(host, player, level, pos, &state, &held, sneaking) { return true; }
     if crate::scaffold::takes(&state, &held) { return true; }
+    if crate::wheelwood::takes(&*host, level, pos, &state, &held).is_some() { return true; }
     if crate::chute::takes(host, level, &state, &held, sneaking, pos, face) { return true; }
     if crate::brackets::takes(&state, &held) { return true; }
     if crate::girders::takes(host, level, player, &state, &held, sneaking, click) { return true; }
@@ -64,6 +66,7 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         && crate::railway::operations::schedule::has_auto(host,level,pos) && !matches!(held.as_str(),"create:wrench"|"minecraft:filled_map")
     {return true;}
     if crate::create_bells::takes(host,level,player,&state,click) { return true; }
+    if !sneaking && crate::steering::takes(host, level, pos, &state, &held) { return true; }
     if crate::elevator::takes_click(&state,&held,sneaking) { crate::elevator_ui::open(pos); return true; }
     if crate::railway::station::ui::click(host,pos,&state,&held,sneaking){return true}
     if crate::railway::operations::schedule::item_takes(&held,sneaking,click.hand) && let Some(s)=click.stack {
@@ -71,6 +74,9 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         return true;
     }
     if crate::backtank::client_takes(host, &state, sneaking) {
+        return true;
+    }
+    if crate::simulated::client_click(host, &state, &held, sneaking, pos) {
         return true;
     }
     if crate::sequencer::takes(&state, &held, face) {
@@ -114,6 +120,8 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         || crate::frogport::takes_click(&state, &held, sneaking)
         || crate::seat::takes_click(&state, sneaking)
         || crate::engine::takes(&state, &held)
+        || crate::portable::takes(host, &state, &held)
+        || crate::auger::takes(&state, &held)
         || crate::whistle::takes(&state, &held, sneaking)
         || crate::placard::takes(&state, &held, sneaking)
         || crate::requester::takes_click(&state, &held, sneaking)
@@ -129,6 +137,7 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         || crate::crafter::takes(&state, &held, sneaking, face)
         || crate::flapdisplay::takes_click(&state, &held, sneaking)
         || crate::burner::takes_click(host, &state, &held)
+        || click.stack.is_some_and(|s| crate::balloon::takes_click(host, &state, s))
         || crate::stockticker::takes_click(&state, &held)
         || crate::fluids::bucket_takes(&state, &held)
         || (held != "create:wrench" && crate::fluids::drain_takes(host, &state, click.stack))
@@ -171,6 +180,8 @@ pub(crate) fn body_takes(host: &dyn ClientHost, state: &str, held: &str, sneakin
         || crate::transport::filter_hit(state, pos, point.to_array())
         || crate::detector::takes_click(state, held, sneaking, pos, point.to_array())
         || crate::engine::takes(state, held)
+        || crate::portable::takes(host, state, held)
+        || crate::auger::takes(state, held)
         || crate::whistle::takes(state, held, sneaking)
         || crate::placard::takes(state, held, sneaking)
         || crate::requester::takes_click(state, held, sneaking)

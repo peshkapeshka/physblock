@@ -67,6 +67,10 @@ fn noisy(block: &str) -> bool {
         || block.ends_with("encased_large_cogwheel"))
 }
 
+fn mills(block: &str) -> bool {
+    matches!(block, crate::processing::MILLSTONE | crate::addons::crafts::ROLLING_MILL)
+}
+
 /// Какие группы звучат у крутящегося блока.
 fn groups(state: &str, busy: bool) -> Vec<Group> {
     let block = kinetics::block_of(state);
@@ -77,7 +81,7 @@ fn groups(state: &str, busy: bool) -> Vec<Group> {
     if kinetics::parse(state).is_some_and(|n| n.kind == Kind::Gearbox || kinetics::small_cog(n.kind) || kinetics::large_cog(n.kind)) {
         out.push(Group::Cog);
     }
-    if busy && block == crate::processing::MILLSTONE {
+    if busy && mills(block) {
         out.push(Group::Milling);
     }
     out
@@ -126,7 +130,7 @@ fn collect(host: &dyn ClientHost, at: DVec3) -> HashMap<(Group, u8), (f32, DVec3
             continue;
         }
         let Some(s) = level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b)) else { continue };
-        for g in groups(&s, kinetics::block_of(&s) == crate::processing::MILLSTONE && busy(p)) {
+        for g in groups(&s, mills(kinetics::block_of(&s)) && busy(p)) {
             add(g, pitch(speed), c);
         }
         // Контроллер дробильных колёс — своя блок-сущность сбоку от колеса.

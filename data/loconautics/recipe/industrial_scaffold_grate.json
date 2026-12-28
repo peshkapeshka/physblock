@@ -1,0 +1,14 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "loconautics"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": "create:zinc_block",
+  "result": {
+    "id": "loconautics:industrial_scaffold_grate",
+    "count": 8
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:long_verdant_bricks",
+    "createdeco:verdant_bricks",
+    "createdeco:short_verdant_bricks",
+    "createdeco:tiled_verdant_bricks",
+    "createdeco:corner_verdant_bricks"
+  ],
+  "result": {
+    "count": 2,
+    "id": "createdeco:long_verdant_brick_slab"
+  }
+}

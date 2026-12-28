@@ -124,15 +124,22 @@ public final class PonderSourceIr {
         var units=task.parse();
         var positions=Trees.instance(task).getSourcePositions();
         var results=new TreeMap<String,Object>();
-        for (var unit:units) for (var tree:unit.getTypeDecls()) if (tree instanceof ClassTree cls) {
-            var name=cls.getSimpleName().toString();
-            var wanted=requested.get(name);
+        for (var unit:units) for (var tree:unit.getTypeDecls()) if (tree instanceof ClassTree top) {
+            var wanted=requested.get(top.getSimpleName().toString());
             if (wanted==null) continue;
             var ir=new PonderSourceIr(unit,positions);
-            for (var member:cls.getMembers()) if (member instanceof MethodTree m && (wanted.contains("*") || wanted.contains(m.getName().toString()))) {
-                var key=name+"::"+m.getName()+(wanted.contains("*")?"/"+m.getParameters().size():"");
-                var value=obj("source",unit.getSourceFile().getName(),"line",ir.line(m),"parameters",ir.many(m.getParameters()),"body",ir.node(m.getBody()));
-                if (results.put(key,value)!=null) throw new IllegalArgumentException("overloaded storyboard: "+key);
+            var classes=new ArrayDeque<ClassTree>(List.of(top));
+            while (!classes.isEmpty()) {
+                var cls=classes.pop();
+                var name=cls.getSimpleName().toString();
+                for (var member:cls.getMembers()) {
+                    // Nested classes only with Class::*; their methods are keyed by their own simple name.
+                    if (member instanceof ClassTree inner && wanted.contains("*")) classes.add(inner);
+                    if (!(member instanceof MethodTree m) || m.getBody()==null || !(wanted.contains("*") || wanted.contains(m.getName().toString()))) continue;
+                    var key=name+"::"+m.getName()+(wanted.contains("*")?"/"+m.getParameters().size():"");
+                    var value=obj("source",unit.getSourceFile().getName(),"line",ir.line(m),"parameters",ir.many(m.getParameters()),"body",ir.node(m.getBody()));
+                    if (results.put(key,value)!=null) throw new IllegalArgumentException("overloaded storyboard: "+key);
+                }
             }
         }
         for (var d:diagnostics.getDiagnostics()) if (d.getKind()==Diagnostic.Kind.ERROR)

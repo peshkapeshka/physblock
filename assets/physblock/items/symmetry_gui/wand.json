@@ -1,0 +1,24 @@
+{
+  "model": {
+    "type": "minecraft:composite",
+    "models": [
+      {
+        "type": "minecraft:model",
+        "model": "physblock:item/symmetry_gui/wand_item"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "physblock:item/symmetry_gui/wand_core"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "physblock:item/symmetry_gui/wand_core_glow"
+      },
+      {
+        "type": "minecraft:model",
+        "model": "physblock:item/symmetry_gui/wand_bits"
+      }
+    ]
+  },
+  "oversized_in_gui": true
+}

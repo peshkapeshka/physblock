@@ -564,9 +564,13 @@ fn tick_active(host: &dyn ClientHost) {
 /// Рамка выбранной связи в режиме привязки (0xB73C2D).
 pub(crate) fn draw_world(host: &dyn ClientHost, out: &mut Vec<mod_api::WorldLine>) {
     let (mode, pos) = client(|c| (c.mode, c.selected));
-    if mode != Mode::Bind {
-        return;
+    if mode == Mode::Bind {
+        outline(host, pos, out);
     }
+}
+
+/// The box of the block that waits for a key.
+pub(crate) fn outline(host: &dyn ClientHost, pos: IVec3, out: &mut Vec<mod_api::WorldLine>) {
     let boxes = host.block_collision(pos.to_array());
     if boxes.is_empty() {
         return;
@@ -589,13 +593,17 @@ pub(crate) fn hud(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, gu
         return;
     }
     let keys: Vec<Text> = (0..6).map(|i| Text::literal(key_name(host, i))).collect();
+    let full = host.text_string(&Text::translate("create.linked_controller.press_keybind", keys)).unwrap_or_default();
+    bind_tip(host, draw, &full);
+}
+
+pub(crate) fn bind_tip(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, full: &str) {
     let mut gold = mod_api::text::TextStyle::default();
     gold.color = Some("gold".into());
     let mut gray = mod_api::text::TextStyle::default();
     gray.color = Some("gray".into());
     let mut lines = vec![Text::translate("create.linked_controller.bind_mode", Vec::new()).with_style(gold)];
     // `TooltipHelper.cutTextComponent`: по словам, не шире 200 пикселей.
-    let full = host.text_string(&Text::translate("create.linked_controller.press_keybind", keys)).unwrap_or_default();
     let mut cur = String::new();
     for w in full.split(' ') {
         let probe = if cur.is_empty() { w.to_owned() } else { format!("{cur} {w}") };

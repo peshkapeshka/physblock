@@ -322,6 +322,8 @@ mod tests {
                 .map(|i| ([i % 256, 0, i / 256], i as usize % 3))
                 .collect(),
             version: 3955,
+            data: Default::default(),
+            glue: vec![],
         };
         let c = plan_cells(&t, placed(1, 2), choices, |_| true);
         assert_eq!(c.models.len(), MAX_MODEL_CELLS);

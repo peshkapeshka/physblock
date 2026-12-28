@@ -51,14 +51,19 @@ mod valuesettings;
 mod wrenchmenu;
 mod chassisrange;
 pub mod client;
+mod viewpoint;
 pub mod look;
 pub mod mobs;
 mod jei;
 pub mod kinetics;
 mod worldshaper;
 mod worldshaper_ui;
+mod zapper;
+mod symmetry;
+mod symmetry_ui;
 mod toolbox;
 mod toolbelt;
+mod weights;
 
 /// Identify a radial slot from the live native Controls mappings; first match wins.
 #[doc(hidden)]
@@ -77,6 +82,7 @@ pub fn toolbox_radial_has_view() -> bool {
     toolbelt::ui::has_view()
 }
 mod item_tips;
+mod schematic_data;
 mod schematic_io;
 mod ponder;
 pub mod ponder_hover;
@@ -90,9 +96,12 @@ mod schematic_preview;
 mod clipboard;
 mod clipboard_ui;
 mod cardboard;
+mod addons;
 mod advancements;
 pub mod manual_application;
 mod super_glue;
+mod symsail;
+mod blockprops;
 mod assembler;
 mod glue_removal;
 mod honey;
@@ -107,6 +116,7 @@ mod cardboard_sword;
 pub mod tree_fertilizer;
 mod create;
 mod bearing;
+mod commands;
 mod contraption;
 mod elevator;
 mod elevator_ui;
@@ -114,6 +124,8 @@ mod actors;
 mod roller;
 mod logistics;
 mod fx;
+mod fluid_fx;
+mod kinetic_fx;
 mod transport;
 pub mod mounted;
 mod openpipe;
@@ -123,9 +135,11 @@ mod sawing;
 mod vault;
 mod redlink;
 mod create_jei;
+mod viewer;
 #[cfg(any(test, feature = "jei"))]
 #[path = "jei/sequence_scene.rs"]
 mod jei_sequence_scene;
+mod operators;
 mod processing;
 mod procrecipes;
 mod materials;
@@ -138,6 +152,7 @@ mod clicks;
 mod rope;
 mod zipline;
 mod wheel;
+mod wheelwood;
 mod redstone;
 mod filters;
 mod goggles;
@@ -154,6 +169,8 @@ mod suggest;
 mod threshold_ui;
 mod sequencer;
 mod sequencer_ui;
+mod simulated;
+mod sounds;
 mod fluids;
 mod pipes;
 mod hose;
@@ -169,6 +186,7 @@ mod sandpaper;
 mod backtank;
 pub mod diving;
 mod extendo;
+mod portable;
 mod potato;
 mod controls;
 mod engine;
@@ -180,6 +198,7 @@ pub mod createui;
 pub mod create_outlines;
 pub mod exception;
 mod levitation;
+mod levitite;
 pub mod mech;
 mod package;
 mod packager;
@@ -207,6 +226,12 @@ mod factory_ui;
 mod controller;
 mod lectern;
 pub mod api;
+mod balloon;
+mod gusts;
+mod hotair;
+mod aerosound;
+mod bigcannon;
+mod bigprops;
 mod burner;
 mod flapdisplay;
 mod crafter;
@@ -214,6 +239,15 @@ mod valueboard;
 mod displaylink;
 mod nixie;
 mod frogport;
+mod auger;
+mod borehead;
+mod docking;
+mod merging_glue;
+mod spring;
+mod steering;
+mod swivel;
+mod torsion;
+mod transmission;
 
 use mod_api::HostBlockStates;
 use mod_api::{
@@ -319,6 +353,7 @@ struct SubLevel {
     train: Option<u128>,
     /// Вагон в портале: какая его часть видна в этом измерении.
     clip: Option<railway::train::halves::Clip>,
+    named: simulated::names::Named,
 }
 
 static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -346,6 +381,7 @@ impl SubLevel {
             cart: None,
             train: None,
             clip: None,
+            named: Default::default(),
         }
     }
     /// Увезённый клей, обрезанный до блоков тела.
@@ -473,11 +509,11 @@ fn material_for(id: &str) -> Material {
         || has("fence") || has("trapdoor") || has("door") || has("ladder") || has("_bars") || path == "iron_bars"
         || (wooden && (has("slab") || has("stairs")))
         || is(&["cocoa", "lily_pad", "big_dripleaf", "turtle_egg", "snow", "bamboo", "sea_pickle", "chain", "lightning_rod", "flower_pot", "end_rod", "lantern", "soul_lantern", "repeater", "comparator", "clipboard", "redstone_link", "copycat_step", "copycat_panel"])
-        || has("sail") || has("table_cloth");
+        || has("sail") || has("table_cloth") || has("nameplate") || path == "swivel_bearing_link_block" || has("linked_receiver") || (path.ends_with("_handle") && !has("valve_handle"));
     let weightless = is(&["rope", "pulley_magnet"]);
     let normal_slab = is(&["stone_slab", "cobblestone_slab", "mossy_cobblestone_slab", "granite_slab", "diorite_slab", "andesite_slab", "cobbled_deepslate_slab", "tuff_slab", "blackstone_slab"]);
     let light = has("planks") || has("_log") || has("_wood") || has("stem") || has("hyphae") || has("slab") || has("stairs")
-        || is(&["piston_head", "barrel", "chest", "trapped_chest", "bamboo_block", "stripped_bamboo_block", "belt", "track", "nixie_tube", "desk_bell", "piston_extension_pole", "turntable", "andesite_funnel", "brass_funnel", "factory_gauge", "display_link", "stock_link", "cardboard_block", "bound_cardboard_block", "shaft", "cogwheel", "large_cogwheel", "hand_crank"])
+        || is(&["piston_head", "barrel", "chest", "trapped_chest", "bamboo_block", "stripped_bamboo_block", "belt", "track", "nixie_tube", "desk_bell", "piston_extension_pole", "turntable", "andesite_funnel", "brass_funnel", "factory_gauge", "display_link", "stock_link", "cardboard_block", "bound_cardboard_block", "shaft", "cogwheel", "large_cogwheel", "hand_crank", "spring", "paired_docking_connector", "steering_wheel"])
         || has("encased_") || has("cluster") || has("valve_handle") || has("seat");
     let super_heavy = (path.ends_with("_block") && any(&["iron", "gold", "diamond", "emerald", "netherite", "lapis", "redstone", "coal", "raw_", "amethyst", "quartz"]) && !is(&["quartz_block", "amethyst_block"]))
         || has("anvil") || path == "heavy_core";
@@ -521,7 +557,7 @@ fn material_for(id: &str) -> Material {
     // Хрупкие блоки Sable (`sable:fragile`): от сильного удара ломаются.
     let fragile = has("leaves") || path == "bamboo" || path == "melon" || path == "pumpkin" || path == "carved_pumpkin" || path == "jack_o_lantern"
         || path == "cactus" || path == "ice" || path == "frosted_ice" || path == "lily_pad";
-    Material { mass, friction, restitution, volume, fragile }
+    Material { mass, friction, restitution, volume, fragile, brittle: false }
 }
 
 fn is_air(id: &str) -> bool {
@@ -554,13 +590,30 @@ fn block_id(host: &dyn Host, state: BlockState) -> String {
     state.block().id(host)
 }
 
+/// The block a player is breaking and its data: the game has already removed it when the drops are rolled.
+static BROKEN: Mutex<Option<(String, [i32; 3], mod_api::Compound)>> = Mutex::new(None);
+
+fn remember_broken(host: &dyn ServerHost, pos: [i32; 3]) {
+    let dim = host.dimension().to_owned();
+    let data = level_of(host, &dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host));
+    *BROKEN.lock().unwrap_or_else(|e| e.into_inner()) = data.map(|d| (dim, pos, d));
+}
+
+/// The data of the block whose drops are rolled (`LootContextParams.BLOCK_ENTITY`).
+pub(crate) fn dropped_data(host: &dyn Host, dim: &str, pos: [i32; 3]) -> Option<mod_api::Compound> {
+    if let Some(d) = level_of(host, dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host)) {
+        return Some(d);
+    }
+    BROKEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(d, p, _)| d == dim && *p == pos).map(|(_, _, c)| c.clone())
+}
+
 pub(crate) fn level_of(host: &dyn Host, dim: &str) -> Option<LevelRef> {
     host.level(dim)
 }
 
 fn tell(host: &mut dyn ServerHost, player: Option<PlayerRef>, msg: &str) {
     if let Some(p) = player {
-        let _ = p.tell(host, Text::literal(format!("§6[physblock]§r {msg}")));
+        let _ = p.tell(host, Text::literal(format!("§6[Create Rustified]§r {msg}")));
     }
 }
 
@@ -667,6 +720,9 @@ fn rotate_state_string(s: &str, turns: u8) -> String {
 /// знает игра, и ставится.
 fn rotate_state_q(s: &str, q: DQuat) -> Vec<String> {
     let r = |v: IVec3| (q * v.as_dvec3()).round().as_ivec3();
+    if let Some(s) = addons::crafts::servo::turned(s, r) {
+        return vec![s];
+    }
     let up = r(IVec3::Y);
     if up == IVec3::Y {
         let fwd = q * DVec3::Z;
@@ -876,7 +932,9 @@ impl State {
         let mut data: HashMap<IVec3, mod_api::Compound> = HashMap::new();
         for &p in cells {
             let Some(state) = level.block_state(&*host, arr_i(p)) else { continue };
-            if !movable(&*host, state) {
+            // The physics assembler takes glued water and lava along (`SimAssemblyContraption`).
+            let liquid = one_body && is_fluid_block(&block_id(&*host, state));
+            if !liquid && !movable(&*host, state) {
                 continue;
             }
             let boxes = block_boxes(&*host, level, p);
@@ -909,7 +967,7 @@ impl State {
                     BlockSpec {
                         local: *p - min,
                         boxes: boxes.clone(),
-                        material: material_for(&block_id(&*host, *state)),
+                        material: weights::of(&*host, *state),
                     }
                 })
                 .collect();
@@ -956,6 +1014,13 @@ impl State {
             let tick = world.tick;
             for v in &visuals {
                 world.pending.insert(v.uid, (id, tick));
+            }
+            if on_body.is_none() {
+                for v in &visuals {
+                    if seat::is_seat(&block_id(&*host, v.state)) {
+                        seat::board(host, dim, level, v.uid, min + v.local);
+                    }
+                }
             }
             let mut sub = SubLevel::new(visuals, pose.com_local);
             sub.plot = base;
@@ -1062,7 +1127,7 @@ fn reload_section(host: &dyn Host, level: LevelRef, world: &mut LevelWorld, key:
             continue;
         }
         let Some(state) = level.block_state(host, cell.to_array()) else { continue };
-        let m = material_for(&block_id(host, state));
+        let m = weights::of(host, state);
         if m.friction != 1.0 || m.restitution != 0.0 {
             props.insert(cell, (m.friction, m.restitution));
         }
@@ -1080,6 +1145,9 @@ enum Settle {
     Force,
     /// Поверх стоящих блоков (`disassembleSubLevel`).
     Overwrite,
+    /// Как постройки Create (`Contraption.addBlocksToWorld`): стоящий блок ломается с добычей;
+    /// неразрушимый остаётся, а блок постройки выпадает предметом.
+    Create,
 }
 
 impl Settle {
@@ -1091,10 +1159,11 @@ impl Settle {
 /// Вернуть тело в мир блоками вместе с его клеем. Возвращает false, если тело осталось телом.
 fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id: u64, how: Settle) -> bool {
     let force = how == Settle::Force;
+    let create = how == Settle::Create;
     let Some(level) = level_of(&*host, dim) else { return false };
     let Some(pose) = world.scene.pose(id) else { return false };
     let (_, angle) = Scene::snapped_rotation(pose.rotation);
-    if !force && angle > 0.2 {
+    if !force && !create && angle > 0.2 {
         return false;
     }
     let Some(targets) = world.scene.settle_targets(id) else { return false };
@@ -1128,14 +1197,24 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     let plot_base = sub.plot;
     let glue = create::body_glue(&*host, dim, sub);
     let mut moves: HashMap<IVec3, IVec3> = HashMap::new();
+    let mut lost: Vec<(IVec3, IVec3)> = Vec::new();
     for (local, mut cell, turns) in targets {
         let Some(&state) = states.get(&local) else { continue };
         if Some(cell) == skip {
             continue;
         }
-        let open = if how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
+        if create && !taken.contains(&cell) && !free(&*host, cell) {
+            let Some(there) = level.block_state(&*host, arr_i(cell)) else { return false };
+            let empty = |p: IVec3| mech::cell_boxes(&*host, level, p).is_some_and(|b| b.is_empty());
+            let unbreakable = host.block_states().destroy_speed(there).is_none_or(|s| s < 0.0);
+            if unbreakable || (plot_base.is_some_and(|pb| empty(pb + local)) && !empty(cell)) {
+                lost.push((local, cell));
+                continue;
+            }
+        }
+        let open = if create || how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
         if !open || taken.contains(&cell) {
-            if !force {
+            if !force && !create {
                 return false;
             }
             match (1..=6).map(|dy| cell + IVec3::new(0, dy, 0)).find(|c| free(&*host, *c) && !taken.contains(c)) {
@@ -1157,6 +1236,18 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     // Хрупкое — после опор (`Contraption.addBlocksToWorld`).
     plan.sort_by_key(|(c, s, _)| (contraption::brittle_state(&*host, *s), c.y));
     let drop = !cfg::NO_DROP_WHEN_CONTRAPTION_REPLACE_BLOCKS.get();
+    // Сиденья постройки и клетки, куда они встали (`addPassengersToWorld`).
+    let seats: Vec<(u64, IVec3)> = plot_base
+        .map(|pb| sub.visuals.iter().filter(|v| seat::is_seat(&block_id(&*host, v.state))).filter_map(|v| Some((v.uid, *moves.get(&(pb + v.local))?))).collect())
+        .unwrap_or_default();
+    for (local, cell) in lost {
+        if let (true, Some(pb)) = (drop, plot_base) {
+            for stack in level.block_drops(host, arr_i(pb + local), None, None).ok().flatten().unwrap_or_default() {
+                let at = cell.as_dvec3() + 0.5;
+                let _ = level.spawn_item(host, at.x, at.y, at.z, stack, 10);
+            }
+        }
+    }
     for (cell, state, _) in &plan {
         // Трава, снег и подобное уступают место с добычей (`destroyBlock`); жидкость — молча.
         if how != Settle::Overwrite
@@ -1173,6 +1264,9 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
         if let (Some(d), Some(be)) = (d, host.block_entity(level, arr_i(cell))) {
             let _ = be.merge_data(host, d);
         }
+    }
+    for (uid, cell) in seats {
+        seat::leave(host, dim, uid, cell);
     }
     remove_visuals(host, dim, world, id);
     world.scene.remove_body(id);
@@ -1270,7 +1364,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     }
 
     // 2. Мир вокруг тел.
-    prof("tw: начало (debris, загрузка тел)", tp);
+    prof("tw: start (debris, loading bodies)", tp);
     tp = std::time::Instant::now();
     // Секция перечитывается, только когда её ещё нет, в ней менялись блоки или она была
     // не загружена (тогда раз в секунду). Раньше все секции у тел перечитывались каждые
@@ -1300,20 +1394,31 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     }
 
     // 3. Вода и лава: плавучесть и сопротивление каждого блока тел.
-    prof("tw: секции мира", tp);
+    prof("tw: world sections", tp);
     tp = std::time::Instant::now();
     // (Сама сила — в каждом подшаге физики, ниже; здесь только кэш жидкостей мира.)
     let mut fluids: HashMap<IVec3, Option<(physics::Fluid, f64)>> = HashMap::new();
 
     // 3. Паруса Create на телах — крылья (подъёмная сила и сопротивление, как в Sable).
-    prof("tw: жидкости", tp);
+    prof("tw: fluids", tp);
     tp = std::time::Instant::now();
     let top = world.top_y;
     for id in world.scene.body_ids() {
         let Some(sub) = world.subs.get(&id) else { continue };
         let sails = sail_cells(&*host, sub);
         if !sails.is_empty() {
-            world.scene.apply_lift(id, &sails, DT, |p| air_pressure(p.y, top));
+            // `KinematicContraption`: a part on a bearing is a contraption of the structure that carries it,
+            // so its wings push that structure. `PropellerBearingContraptionEntityMixin`: a propeller has no
+            // wings at all. A swivel bearing holds a structure of its own.
+            let on = sub.bearing.map(|(p, _)| (p, bearing::block_at(&*host, level, p)));
+            let carrier = match &on {
+                Some((_, b)) if bigprops::is_bearing(b) => None,
+                Some((p, b)) if api::bearings::swivel(b).is_none() => Some(world.scene.hinge_parent(bearing::hinge_key(*p)).unwrap_or(id)),
+                _ => Some(id),
+            };
+            if let Some(carrier) = carrier {
+                world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+            }
         }
         let drags = drag_cells(&*host, sub);
         if !drags.is_empty() {
@@ -1325,12 +1430,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
 
     // 3a. Шаг физики.
-    prof("tw: паруса", tp);
+    prof("tw: sails", tp);
     tp = std::time::Instant::now();
     let before: HashMap<u64, BodyPose> = world.scene.body_ids().into_iter().filter_map(|id| world.scene.pose(id).map(|p| (id, p))).collect();
 
     let ts = std::time::Instant::now();
-    let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_with(DT, SUBSTEPS, |scene, dt| {
+    let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_around(DT, SUBSTEPS, |scene, dt| {
         for id in scene.body_ids() {
             scene.apply_fluids(id, dt, |p| {
                 let cell = p.floor().as_ivec3();
@@ -1352,12 +1457,16 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
             level.block_state(&*host, cell.to_array()).and_then(|b| host.block_state_string(b)).map_or(1.0, |s| material_for(kinetics::block_of(&s)).friction)
         };
         wheel::physics_substep(scene, dim, dt, &mut friction);
-    }));
-    prof("физика (rapier)", ts);
+        spring::physics_substep(scene, dim, dt);
+        docking::physics_substep(scene, dim, dt);
+        simulated::endsea::physics_substep(scene, dim, dt);
+        addons::loconautics::train::before(scene, dim, dt);
+    }, |scene, dt| addons::loconautics::train::after(scene, dim, dt)));
+    prof("physics (rapier)", ts);
     for id in fell {
         remove_visuals(host, dim, world, id);
     }
-    prof("tw: шаг физики + упавшие", tp);
+    prof("tw: physics step + fallen", tp);
     tp = std::time::Instant::now();
     let impacts = world.scene.take_impacts();
 
@@ -1367,7 +1476,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // 3a. Выброшенные предметы сталкиваются с телами и едут на них.
     push_items(host, level, world, &before);
     // 3c. Тела для столкновений мобов (их ходы — в хуке entity_move).
-    prof("tw: предметы", tp);
+    prof("tw: items", tp);
     tp = std::time::Instant::now();
     let mut solid = Vec::new();
     for id in world.scene.body_ids() {
@@ -1388,16 +1497,17 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
 
     // 3b. Участки: загрузить новые, вернуть к телам выпавшие там предметы, сообщить меню,
     // где тела.
-    prof("tw: мобы", tp);
+    prof("tw: mobs", tp);
     tp = std::time::Instant::now();
+    plotsrv::separate(host, dim, level, world);
     plotsrv::run_jobs(host, dim, level, world);
-    prof("tw: задачи участков", tp);
+    prof("tw: plot tasks", tp);
     tp = std::time::Instant::now();
     plotsrv::pull_items(host, level, world);
-    prof("tw: предметы участков", tp);
+    prof("tw: plot items", tp);
     tp = std::time::Instant::now();
     plotsrv::publish_reach(dim, world);
-    prof("tw: досягаемость", tp);
+    prof("tw: reach", tp);
     tp = std::time::Instant::now();
     plotsrv::ambient_particles(host, dim, world);
 
@@ -1438,7 +1548,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // невидимые display нужны только для сохранения: по ним тело собирается после загрузки.
     // Поэтому они догоняют тело раз в секунду и когда оно уснуло, а не каждый тик, — это
     // тысячи пакетов в тик у большого тела.
-    prof("tw: частицы участков/pending", tp);
+    prof("tw: plot particles/pending", tp);
     tp = std::time::Instant::now();
     let ids = world.scene.body_ids();
     for id in &ids {
@@ -1488,7 +1598,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         sub.last_pose = Some(pose);
     }
     // Уезжающие с тел блоки.
-    prof("tw: тела: display и пр.", tp);
+    prof("tw: bodies: display etc.", tp);
     tp = std::time::Instant::now();
     let mut ghosts = std::mem::take(&mut world.ghosts);
     ghosts.retain_mut(|g| {
@@ -1521,10 +1631,10 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         true
     });
     world.ghosts = ghosts;
-    prof("tw: призраки", tp);
+    prof("tw: ghosts", tp);
     tp = std::time::Instant::now();
     handle_impacts(host, dim, level, st, impacts);
-    prof("tw: удары", tp);
+    prof("tw: impacts", tp);
 }
 
 /// Давление воздуха на высоте `y` (Sable `DimensionPhysics`, кривая по умолчанию):
@@ -1651,6 +1761,11 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
             acts.push((i.body, cell, center, state, Act::Ignite));
             continue;
         }
+        // Leaves of a felled tree break at any touch.
+        if i.body.and_then(|id| world.scene.body(id)?.specs.get(&cell)).is_some_and(|s| s.material.brittle) {
+            acts.push((i.body, cell, center, state, Act::Break));
+            continue;
+        }
         // Листву, посаженную игроком, Sable не ломает.
         if i.speed >= physics::FRAGILE_SPEED && material_for(block).fragile && kinetics::prop(&text, "persistent") != Some("true") {
             acts.push((i.body, cell, center, state, Act::Break));
@@ -1662,7 +1777,7 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
             if let Some(snd) = host.block_states().sound(state) {
                 let vol = snd.volume * (0.15 + 0.1 * i.speed).min(0.8) as f32;
                 let pitch = snd.pitch * (0.75 + 0.1 * hash01(tick ^ (cell.x as u64) << 20 ^ cell.z as u64) as f32);
-                let _ = level.play_sound(host, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
+                crate::sounds::play(host, level, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
             }
             plotsrv::run_logged(
                 host,
@@ -1957,6 +2072,8 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         cart: Vec<String>,
         /// Скорость тела при сохранении (тег pbm…).
         motion: Option<(DVec3, DVec3)>,
+        /// Имя постройки (тег pbn…).
+        name: Option<String>,
     }
     let mut groups: HashMap<[i64; 7], (DVec3, DQuat, Vec<Orphan>)> = HashMap::new();
     let mut loose: Vec<([i64; 7], DVec3, DQuat, Orphan)> = Vec::new();
@@ -2021,7 +2138,11 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         if let Some(t) = tags.iter().find(|t| t.starts_with("pbm")) {
             let _ = e.remove_tag(host, t); // тело заведёт свой, когда поедет
         }
-        let orphan = Orphan { display: d, uid, t, state, boxes, local, plot, bearing, bearing_x, cart, motion };
+        let name = tags.iter().find(|t| simulated::names::read(t).is_some()).cloned();
+        if let Some(t) = &name {
+            let _ = e.remove_tag(host, t); // как и скорость
+        }
+        let orphan = Orphan { display: d, uid, t, state, boxes, local, plot, bearing, bearing_x, cart, motion, name };
         // Только что созданная сущность (мир сохранился раньше, чем её нашли) стоит ещё в
         // углу своей клетки, со сдвигом 0: к телу её привяжем после остальных.
         if t.length_squared() < 1e-12 && local.is_some() {
@@ -2089,6 +2210,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         let bearing_x = orphans.iter().find_map(|o| o.bearing_x).unwrap_or(IVec3::ZERO);
         let cart_link = orphans.iter().find_map(|o| cart::from_tags(&o.cart));
         // Как в Sable: после загрузки у тела остаётся 90 % скорости.
+        let named = simulated::names::Named::found(orphans.iter().filter_map(|o| o.name.clone()));
         let (lin0, ang0) = orphans.iter().find_map(|o| o.motion).map_or((DVec3::ZERO, DVec3::ZERO), |(l, a)| (l * 0.9, a * 0.9));
         let mut seen = HashSet::new();
         let mut specs = Vec::new();
@@ -2102,11 +2224,10 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
                 let _ = o.display.entity().discard(host); // дубль
                 continue;
             }
-            let id = block_id(&*host, o.state);
             specs.push(BlockSpec {
                 local,
                 boxes: o.boxes.unwrap_or_else(|| vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]),
-                material: material_for(&id),
+                material: weights::of(&*host, o.state),
             });
             // Тело рисует клиент сам: display (в том числе видимые из старых сохранений) скрыть.
             let _ = o.display.set_view_range(host, 0.0);
@@ -2132,6 +2253,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         sub.bearing_x = bearing_x;
         sub.bearing_tagged = bearing.is_some();
         sub.cart = cart_link;
+        sub.named = named;
         match plot {
             // Участок сохранён вместе с миром: дождаться его чанков и сверить с ним вид.
             Some(base) => {
@@ -2187,7 +2309,7 @@ impl State {
         if self.worlds.get(dim).and_then(|w|w.subs.get(&id)).is_some_and(|s|s.train.is_some()) {
             // A train has no visual-only placement fallback. Refusing here
             // leaves its held item alone if native placement could not write.
-            return Err("Блок не установлен на участке поезда".into());
+            return Err("The block was not placed on the train".into());
         }
         self.add_cell(host, dim, id, local + face, state, vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]], None)
     }
@@ -2195,27 +2317,26 @@ impl State {
     /// Добавить телу клетку `new` с блоком `state` и формой `boxes`.
     fn add_cell(&mut self, host: &mut dyn ServerHost, dim: &str, id: u64, new: IVec3, state: BlockState, boxes: Vec<Box6>, slide: Option<DVec3>) -> Result<(), String> {
         let uid = self.new_uid();
-        let world = self.worlds.get_mut(dim).ok_or("нет мира")?;
-        let pose = world.scene.pose(id).ok_or("тело пропало")?;
-        let body = world.scene.body(id).ok_or("тело пропало")?;
+        let world = self.worlds.get_mut(dim).ok_or("no world")?;
+        let pose = world.scene.pose(id).ok_or("the structure is gone")?;
+        let body = world.scene.body(id).ok_or("the structure is gone")?;
         if body.specs.contains_key(&new) {
-            return Err("там уже есть блок".into());
+            return Err("there is already a block".into());
         }
-        let sub = world.subs.get(&id).ok_or("у тела нет участка")?;
+        let sub = world.subs.get(&id).ok_or("the structure has no plot")?;
         let on_train = sub.train.is_some();
         if let Some(train) = sub.train {
-            let base = sub.plot.filter(|_| sub.plot_ready).ok_or("вагон не готов")?;
-            let level = level_of(&*host, dim).ok_or("нет мира")?;
+            let base = sub.plot.filter(|_| sub.plot_ready).ok_or("the carriage is not ready")?;
+            let level = level_of(&*host, dim).ok_or("no world")?;
             if level.block_state(&*host, arr_i(base + new)) != Some(state)
                 || is_air(&block_id(&*host, state))
                 || !railway::train::cells::remember_added(host, dim, train, Some(id), base, new)
             {
-                return Err("клетка не принадлежит участку вагона".into());
+                return Err("that spot is outside the carriage's plot".into());
             }
         }
         let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
-        let name = block_id(&*host, state);
-        specs.push(BlockSpec { local: new, boxes: boxes.clone(), material: material_for(&name) });
+        specs.push(BlockSpec { local: new, boxes: boxes.clone(), material: weights::of(&*host, state) });
         world.scene.set_blocks(id, &specs);
         let tick = world.tick;
         let uid = if on_train {
@@ -2223,7 +2344,7 @@ impl State {
             // Spawning a separate persistent display gives them two owners.
             0
         } else {
-            let sstr = host.block_state_string(state).unwrap_or(name);
+            let sstr = host.block_state_string(state).unwrap_or_else(|| block_id(&*host, state));
             let (anchor, plot) = world.subs.get(&id).map_or((pose.com_local, None), |s| (s.anchor, s.plot));
             summon_visual_at(host, dim, &pose, anchor, new, slide.unwrap_or(DVec3::ZERO), &sstr, uid, &boxes, plot);
             world.pending.insert(uid, (id, tick));
@@ -2257,11 +2378,13 @@ impl State {
             let _ = d.set_block_state(host, state);
         }
         let Some(body) = world.scene.body(id) else { return };
-        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes) {
+        let mut material = weights::of(&*host, state);
+        material.brittle = material.fragile && body.specs.get(&local).is_some_and(|s| s.material.brittle);
+        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes || s.material != material) {
             let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
             if let Some(s) = specs.iter_mut().find(|s| s.local == local) {
                 s.boxes = boxes;
-                s.material = material_for(&block_id(&*host, state));
+                s.material = material;
             }
             world.scene.set_blocks(id, &specs);
             sub.rev = next_rev();
@@ -2443,13 +2566,19 @@ fn draw_screens(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, scre
         wrenchmenu::render(host, draw, screen);
         return;
     }
+    if addons::loconautics::picker::active(host) {
+        addons::loconautics::picker::render(host, draw, screen);
+        return;
+    }
     cfg::ui::render(host, draw, m);
     schematic_ui::editor(host, draw);
     blueprint::screen(host, draw, m);
     createui::screen_render(host, draw, m);
     filterui::screen_render(host, draw, m);
     sequencer_ui::render(host, draw, m);
+    simulated::ui::render(host, draw, m);
     worldshaper_ui::render(host, draw, m);
+    symmetry_ui::render(host, draw, m);
     clipboard_ui::render(host, draw, m);
     railway::station::ui::render(host, draw, m);
     elevator_ui::render(host, draw, m);
@@ -2654,6 +2783,65 @@ fn register_payloads(r: &mut dyn Registrar) {
     let _=blueprint::SERVER.set(bp_action);
     let bp_open=view.play_to_client_typed::<blueprint::Open>(PayloadId("physblock:crafting_blueprint_open".into()), |a,_| {blueprint::open(a);Ok(())});
     let _=blueprint::CLIENT.set(bp_open);
+    let diagram_act = view.play_to_server_typed::<simulated::diagram::Act>(PayloadId("physblock:contraption_diagram_action".into()), |a, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::diagram::queue(p.uuid(), a);
+        Ok(())
+    });
+    let _ = simulated::diagram::SERVER.set(diagram_act);
+    let diagram_sheet = view.play_to_client_typed::<simulated::diagram::Sheet>(PayloadId("physblock:contraption_diagram".into()), |s, _| {
+        simulated::diagram::receive(s);
+        Ok(())
+    });
+    let _ = simulated::diagram::CLIENT.set(diagram_sheet);
+    let hit = view.play_to_server_typed::<simulated::plunger::Hit>(PayloadId("physblock:plunger_hit".into()), |h, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::plunger::queue_hit(p.uuid(), h);
+        Ok(())
+    });
+    let _ = simulated::plunger::HIT.set(hit);
+    let all = view.play_to_client_typed::<simulated::plunger::Plungers>(PayloadId("physblock:plungers".into()), |m, _| {
+        simulated::plunger::heard(m);
+        Ok(())
+    });
+    let _ = simulated::plunger::TO_CLIENT.set(all);
+    let shot = view.play_to_client_typed::<simulated::plunger::Shot>(PayloadId("physblock:plunger_shot".into()), |m, _| {
+        simulated::plunger::shot(m);
+        Ok(())
+    });
+    let _ = simulated::plunger::SHOT.set(shot);
+    let drag = view.play_to_server_typed::<simulated::staff::Drag>(PayloadId("physblock:staff_drag".into()), |d, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::staff::queue_drag(p.uuid(), d);
+        Ok(())
+    });
+    let _ = simulated::staff::DRAG.set(drag);
+    let toggle = view.play_to_server_typed::<simulated::staff::Toggle>(PayloadId("physblock:staff_lock".into()), |t, c| {
+        let p = c.player().map_err(|e| format!("{e:?}"))?;
+        simulated::staff::queue_toggle(p.uuid(), t);
+        Ok(())
+    });
+    let _ = simulated::staff::TOGGLE.set(toggle);
+    let told = view.play_to_client_typed::<simulated::staff::Told>(PayloadId("physblock:staff_state".into()), |t, _| {
+        simulated::staff::heard(t);
+        Ok(())
+    });
+    let _ = simulated::staff::TO_CLIENT.set(told);
+    let seas = view.play_to_client_typed::<simulated::endsea::Seas>(PayloadId("physblock:end_sea".into()), |t, _| {
+        simulated::endsea::heard(t);
+        Ok(())
+    });
+    let _ = simulated::endsea::TO_CLIENT.set(seas);
+    let rules = view.play_to_client_typed::<weights::Rules>(PayloadId("physblock:block_weights".into()), |t, _| {
+        weights::heard(t);
+        Ok(())
+    });
+    let _ = weights::TO_CLIENT.set(rules);
+    let blown = view.play_to_client_typed::<gusts::Blown>(PayloadId("physblock:gust".into()), |t, _| {
+        gusts::heard(t);
+        Ok(())
+    });
+    let _ = gusts::TO_CLIENT.set(blown);
 
     let leff = view.play_to_client_typed::<stocklink::LinkEffect>(PayloadId("physblock:link_effect".into()), |msg, _| {
         stocklink::on_effect(msg);
@@ -2665,6 +2853,16 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = factory::TO_CLIENT.set(geff);
+    let sym = view.play_to_client_typed::<symmetry::Effect>(PayloadId("physblock:symmetry_effect".into()), |msg, _| {
+        symmetry::on_effect(msg);
+        Ok(())
+    });
+    let _ = symmetry::TO_CLIENT.set(sym);
+    let highlight = view.play_to_client_typed::<commands::Highlight>(PayloadId("physblock:highlight".into()), |msg, _| {
+        commands::on_highlight(msg);
+        Ok(())
+    });
+    let _ = commands::TO_CLIENT.set(highlight);
     let lheld = view.play_to_client_typed::<stocklink::HeldFreq>(PayloadId("physblock:link_held".into()), |msg, _| {
         stocklink::on_held(msg);
         Ok(())
@@ -2675,11 +2873,21 @@ fn register_payloads(r: &mut dyn Registrar) {
         Ok(())
     });
     let _ = pkgentity::TO_CLIENT.set(pop);
+    let pipe = view.play_to_client_typed::<fluid_fx::PipeMsg>(PayloadId("physblock:pipe_flow".into()), |msg, _| {
+        fluid_fx::on_pipe(msg);
+        Ok(())
+    });
+    let _ = fluid_fx::TO_CLIENT.set(pipe);
     let shot = view.play_to_client_typed::<potato::ShotMsg>(PayloadId("physblock:potato_shot".into()), |msg, _| {
         potato::on_shot(msg);
         Ok(())
     });
     let _ = potato::SHOT_TO_CLIENT.set(shot);
+    let beam = view.play_to_client_typed::<zapper::BeamMsg>(PayloadId("physblock:zapper_beam".into()), |msg, _| {
+        zapper::on_beam(msg);
+        Ok(())
+    });
+    let _ = zapper::TO_CLIENT.set(beam);
     let hit = view.play_to_client_typed::<potato::HitMsg>(PayloadId("physblock:potato_hit".into()), |msg, _| {
         potato::on_hit(msg);
         Ok(())
@@ -2826,6 +3034,9 @@ fn sync_players(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &L
             if let Some(train)=sub.train && (world.tick%2==0 || !s.poses.contains_key(id)){
                 let states = |c: IVec3| sub.visuals.iter().find(|v| v.local == c).map(|v| v.state);
                 railway::train::visual::send(host,p,dim,*id,train,None,sub.clip,&states);
+            }
+            if sub.train.is_none() {
+                addons::loconautics::train::show(host, p, dim, *id, world.tick, !s.poses.contains_key(id));
             }
 
             let k = pose_key(&pose);
@@ -3150,9 +3361,9 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                     return;
                 }
                 plotsrv::Used::Refused(why) => {
-                    eprintln!("physblock: клик по телу на участке не выполнен: {why}");
+                    eprintln!("physblock: click on a body failed: {why}");
                     if st.settings.debug {
-                        tell(host, Some(player), &format!("участок отказал: {why}"));
+                        tell(host, Some(player), &format!("the plot refused: {why}"));
                     }
                 }
                 plotsrv::Used::NotReady => {}
@@ -3166,7 +3377,7 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                 // Участок готов — блок ставится на него (тело и участок не расходятся).
                 let placed = plotsrv::place_plain(host, st, &dim, id, local + face, state);
                 if let Err(why) = &placed && st.settings.debug {
-                    tell(host,Some(player),&format!("постановка: тело={id} клетка={local:?} грань={face:?}: {why}"));
+                    tell(host,Some(player),&format!("placing: structure={id} cell={local:?} face={face:?}: {why}"));
                 }
                 if placed.is_ok() {
                     plotsrv::apply_changes(host, st);
@@ -3335,6 +3546,9 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     // Луч от глаз по взгляду; ванильная цель дальше тела — значит, клик по телу.
     // (С миксином прицела ванильная цель за телом уже отброшена; без него считаем здесь.)
     update_aim_at(host, REACH);
+    if simulated::staff::client_input(host, event) { return Flow::Cancel; }
+    if simulated::plunger::client_input(host, event) { return Flow::Cancel; }
+    if simulated::diagram::client_input(host, event) { return Flow::Cancel; }
     if client::aimed().is_none() && railway::curve_break::interaction(host, event) { return Flow::Cancel; }
     if client::aimed().is_none() && arm::client_deselect(host,event) { return Flow::Cancel; }
     if client::aimed().is_none() && ejector::client_attack(host, event) { return Flow::Cancel; }
@@ -3347,6 +3561,9 @@ fn client_interaction(host: &mut dyn ClientHost, event: &mut InteractionKeyMappi
     // Подсказки и меню Create — и по миру, и по телу (их цель посчитана в тике клиента).
     if let Some(flow) = createui::interaction(host, event) {
         return flow;
+    }
+    if event.key == InteractionKey::Attack && simulated::plunger::spares_blocks(host) {
+        return Flow::Cancel;
     }
     let Some(hit) = client::aimed() else { return Flow::Continue };
     // Блоки и предметы других модов: обычный клик игры по настоящему блоку на участке.
@@ -3449,11 +3666,28 @@ fn predict_use(host: &dyn ClientHost, hit: &client::AimHit) -> Option<i64> {
 impl Hooks for Mod {
     // Register the original Create sheets as runtime regions, not bundled images.
     fn register_texture_atlases(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterTextureAtlasesEvent<'_>) {
-        let id = mod_api::Identifier::parse("physblock:create_ctm").expect("literal atlas ID");
-        event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
+        for id in ["physblock:create_ctm", "physblock:crafts_ctm", "physblock:deco_ctm"] {
+            let id = mod_api::Identifier::parse(id).expect("literal atlas ID");
+            event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
+        }
     }
 
-    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+    fn register_sprite_sources(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterSpriteSourcesEvent<'_>) {
+        event.sources.push(addons::loconautics::sprites::SOURCE.to_owned());
+        event.sources.push(addons::dndecor::SOURCE.to_owned());
+    }
+
+    fn register_face_sprite_pickers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) {
+        addons::loconautics::joined::register(event);
+        addons::dndecor::register_pickers(event);
+    }
+
+    fn sprite_source_read(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::SpriteSourceReadEvent<'_>) {
+        addons::loconautics::sprites::answer(event);
+        addons::dndecor::answer(event);
+    }
+
+    fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         package::register(r);
         packager::register(r);
         frogport::register(r);
@@ -3461,6 +3695,7 @@ impl Hooks for Mod {
         seat::register(r);
         stockticker::register(r);
         register_payloads(r);
+        viewer::register(r, cx);
         toolbelt::register(r);
         wrenchmenu::register(r);
         create::register(r);
@@ -3471,6 +3706,14 @@ impl Hooks for Mod {
 
     fn data_map_types(&self, _host: &mut dyn ServerHost, event: &mut mod_api::DataMapTypesEvent<'_>) {
         burner::fuel_data_types(event);
+    }
+
+    fn register_load_conditions(&self, _ctx: &mod_api::RegistrationContext, event: &mut mod_api::RegisterLoadConditionsEvent<'_>) {
+        addons::register_load_conditions(event);
+    }
+
+    fn edit_creative_mode_tab_contents(&self, host: &dyn mod_api::Host, event: &mut mod_api::EditCreativeModeTabContentsEvent<'_>) {
+        addons::edit_creative_tab(host, event);
     }
 
     fn register_configs(&self, _host: HostSide, event: &mut mod_api::RegisterConfigsEvent<'_>) {
@@ -3497,9 +3740,16 @@ impl Hooks for Mod {
         materials::legacy::tint(host, event);
     }
 
+    fn modify_baking_result(&self, _cx: &RegistrationContext, event: &mut mod_api::ModifyBakingResultEvent<'_, '_>) {
+        simulated::diagram_draw::bake(event.models);
+    }
+
     fn standalone_models(&self, _cx: &RegistrationContext, event: &mut mod_api::StandaloneModelsEvent<'_>) {
         event.models.extend(kinetics::EXTRA_MODELS.iter().map(|m| m.to_string()));
+        event.models.extend(simulated::plunger::MODELS.iter().map(|m| m.to_string()));
+        event.models.extend(simulated::staff::MODELS.iter().map(|m| m.to_string()));
         event.models.extend(cart::visual::MODELS.iter().map(|m| m.to_string()));
+        event.models.extend(wheelwood::models().map(str::to_owned));
         // Resolve only in the private Water package; lookup alone does not
         // register these genuine resource models with Horizon's bake phase.
         event.models.extend(ponder::water::models().map(str::to_owned));
@@ -3527,6 +3777,7 @@ impl Hooks for Mod {
     }
 
     fn client_resources_reloaded(&self, host: &mut dyn ClientHost, _event: &mut mod_api::ClientResourcesReloadedEvent) {
+        viewer::client_resources_reloaded(host, _event);
         create::resolve_models(&*host);
         ponder::library::reload(&*host);
         ponder::show::bake(&*host);
@@ -3537,6 +3788,7 @@ impl Hooks for Mod {
     }
 
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        if event.key == mod_api::InteractionKey::Use && addons::loconautics::picker::use_button(host) { return Flow::Cancel; }
         if toolbelt::ui::pick(host,event) { return Flow::Cancel; }
         if let Some(flow) = chainconv::client_interaction(host, event) {
             return flow;
@@ -3564,7 +3816,10 @@ impl Hooks for Mod {
         if ponder::replaces_player_view(host) {
             return Flow::Cancel;
         }
-        if potato::render_hand(host, event) == Flow::Cancel {
+        if potato::render_hand(host, event) == Flow::Cancel || zapper::render_hand(host, event) == Flow::Cancel {
+            return Flow::Cancel;
+        }
+        if simulated::staff::render_hand(host, event) == Flow::Cancel || simulated::plunger::render_hand(host, event) == Flow::Cancel {
             return Flow::Cancel;
         }
         if extendo::render_hand(host, event) == Flow::Cancel {
@@ -3585,15 +3840,18 @@ impl Hooks for Mod {
         controller::movement_input(e);
         diving::movement_input(e);
         ejector::movement_input(e);
+        simulated::movement_input(e);
+        steering::movement_input(e);
     }
 
     fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut mod_api::RegisterClientCommandsEvent<'_>) {
         ponder::register_commands(event.commands);
         cfg::ui::register_commands(event.commands);
+        commands::register_client(event.commands);
     }
 
     fn command(&self, host: &mut dyn ClientHost, event: &mut mod_api::CommandEvent<'_>) -> Flow {
-        if cfg::ui::command(host, event.command) {
+        if cfg::ui::command(host, event.command) || commands::run_client(host, event.command) {
             return Flow::Cancel;
         }
         ponder::command(host, event.command)
@@ -3605,7 +3863,10 @@ impl Hooks for Mod {
         cfg::ui::tick(host);
         look::tick();
         client::zoom_tick();
+        viewpoint::tick(&*host);
+        commands::client_tick(host);
         kinetics::client_tick();
+        steering::client_tick(&*host);
         burner::tick_mounted(&*host);
         extendo::client_tick(&*host);
         diving::client_tick(&*host);
@@ -3616,20 +3877,26 @@ impl Hooks for Mod {
         materials::experience::client_tick(host);
         railway::portal::client_tick(host);
         potato::client_tick(host);
+        zapper::client_tick(host);
+        simulated::staff::scroll_keys(&*host);
         client_mining(host);
         update_aim(host);
         createui::tick(host, client::aimed());
         create_jei::tick(host);
-        wheel::client_tick();
+        wheel::client_tick(&*host);
         redstone::client_tick();
+        simulated::client_tick(host);
         filterui::tick(host);
         worldshaper::preview_tick(host);
+        symmetry::client_tick(host);
         toolbox::client_tick(host);
         toolbelt::ui::tick(host);
         wrenchmenu::tick(host);
+        addons::loconautics::picker::tick(host);
         chassisrange::tick(&*host);
         createui::glue_tick(host);
         createui::honey_tick(host);
+        createui::spring_tick(host);
         createui::lever_tick(host);
         createui::ejector_tick(host);
         steam::client_tick(&*host);
@@ -3637,6 +3904,7 @@ impl Hooks for Mod {
         blueprint::client_tick(host);
         clipboard_ui::tick(host);
         worldshaper_ui::tick(host);
+        symmetry_ui::tick(host);
         sequencer_ui::tick(host);
         railway::station::ui::tick(host);
         elevator_ui::tick(host);
@@ -3662,6 +3930,7 @@ impl Hooks for Mod {
         railway::train::controls::client_tick(host);
         railway::train::hud::tick(host);
         railway::train::horn::tick(&*host);
+        railway::train::noise::tick(&*host);
         railway::train::visual::tick(&*host);
         railway::train::visual::portal_particles(host);
         controller::tick(host);
@@ -3672,9 +3941,13 @@ impl Hooks for Mod {
         stocklink::client_tick(host);
         stockticker::client_tick(host);
         jei::tick(host);
+        viewer::client_tick_post(host, _event);
         pkgentity::client_tick(host);
+        fluid_fx::client_tick(host);
+        kinetic_fx::client_tick(host);
         mech::client_tick(host);
         api::airflow::client_end();
+        aerosound::tick(&*host);
         beltinv::client_tick(&*host);
         machines::client_tick();
         if let Some(t) = host.local_player().and_then(|p| p.entity().level(&*host)).and_then(|l| l.day_time(&*host)) {
@@ -3703,8 +3976,10 @@ impl Hooks for Mod {
             chainconv::hud(host, &mut *draw, false);
         }
         controller::hud(host, &mut *draw, false);
+        simulated::typewriter::hud(host, &mut *draw);
         railway::train::hud::render(host, &mut *draw, false);
         toolbelt::ui::hud(host, &mut *draw, false);
+        addons::loconautics::picker::hud(host, &mut *draw);
         schematic_ui::hud(host, &mut *draw, false);
     }
 
@@ -3718,8 +3993,13 @@ impl Hooks for Mod {
         }
     }
 
+    fn music(&self, h: &dyn ClientHost, e: &mut mod_api::MusicEvent<'_>) {
+        blockprops::music(h, e.music);
+    }
+
     fn render_tooltip_gather_components(&self, h: &dyn ClientHost, e: &mut mod_api::RenderTooltipGatherComponentsEvent<'_>) -> Flow {
         item_tips::gather(h, e);
+        blockprops::tooltip(h, e);
         ponder_hover::tooltip(h, e);
         Flow::Continue
     }
@@ -3730,7 +4010,12 @@ impl Hooks for Mod {
         railway::train::visual::render(host,&mut *e.draw,e.view.camera,e.view.partial_tick);
 
         worldshaper::draw_preview(e.draw);
+        zapper::draw_world(&mut *e.draw, e.view.camera, e.view.partial_tick);
+        symmetry::draw_world(host, &mut *e.draw, e.view.game_time, e.view.partial_tick);
         schematic_ui::preview(e.draw);
+        simulated::draw_world(host, &mut *e.draw, e.view.partial_tick);
+        hotair::draw_world(&mut *e.draw, e.view.partial_tick);
+        gusts::draw_world(host, &mut *e.draw, e.view.partial_tick);
         potato::frame(host);
     }
 
@@ -3740,6 +4025,7 @@ impl Hooks for Mod {
             draw_screens(host, &mut *e.draw, e.screen);
             jei::frame(host, e.draw.size(), e.screen.mouse);
         }
+        viewer::screen_render_foreground(host, e);
     }
 
     fn screen_init_post_v2(&self, _: &dyn ClientHost, e: &mut mod_api::ScreenInitPostV2Event<'_>) {
@@ -3755,7 +4041,11 @@ impl Hooks for Mod {
     }
 
     fn screen_render_post(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenRenderPostEvent<'_>) {
+        viewer::screen_render_post(host, e);
         if host.mod_screen() == Some(createui::MOD_ID) {
+            if let Some((view, _)) = viewer::beside(host, e.screen) {
+                viewer::beside_render(host, &mut *e.draw, &view);
+            }
             return;
         }
         if ponder_hover::parent_of_overlay().is_none() {
@@ -3769,6 +4059,7 @@ impl Hooks for Mod {
     }
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_release(host, e.screen.mouse, e.button) { return Flow::Cancel; }
         if jei::released() { return Flow::Continue; }
         if cfg::ui::mouse(host, e.screen.mouse, e.button, true) { return Flow::Cancel; }
         if stockticker::mouse_released(host, e.button, e.screen.mouse) {
@@ -3777,18 +4068,19 @@ impl Hooks for Mod {
         if factory_ui::mouse(host, e.screen.mouse, e.button, true) || displaylink::mouse(host, e.screen.mouse, e.button, true) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,true) || railway::station::ui::mouse(host,e.screen.mouse,e.button,true) || elevator_ui::mouse(host,e.screen.mouse,e.button,true) || clipboard_ui::mouse(host, e.screen.mouse, e.button, true) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, true) || sequencer_ui::mouse(host, e.screen.mouse, e.button, true) || threshold_ui::mouse(host, e.screen.mouse, e.button, true) || filterui::mouse_button(host, e.button, true, e.screen.mouse) {
+        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,true) || railway::station::ui::mouse(host,e.screen.mouse,e.button,true) || elevator_ui::mouse(host,e.screen.mouse,e.button,true) || clipboard_ui::mouse(host, e.screen.mouse, e.button, true) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, true) || symmetry_ui::mouse(host, e.screen.mouse, e.button, true) || sequencer_ui::mouse(host, e.screen.mouse, e.button, true) || simulated::ui::mouse(host, e.screen.mouse, e.button, true) || threshold_ui::mouse(host, e.screen.mouse, e.button, true) || filterui::mouse_button(host, e.button, true, e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_button(host, e.button, true) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_button(host, e.button, true) { Flow::Cancel } else { viewer::screen_mouse_button_released_pre(host, e) }
     }
 
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_click(host, e.screen.mouse, e.button, e.modifiers) { return Flow::Cancel; }
         if jei::takes_mouse(host, e.screen.mouse) { return Flow::Continue; }
         if cfg::ui::mouse(host, e.screen.mouse, e.button, false) || ponder::mouse(host, e.screen.mouse, e.button) { return Flow::Cancel; }
         if blueprint::mouse(e.screen.mouse,e.button){return Flow::Cancel;}
         if schematic_ui::click(host,e){return Flow::Cancel;}
-        if wrenchmenu::mouse(host,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
+        if wrenchmenu::mouse(host,e.button) || addons::loconautics::picker::mouse(host,e.screen,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
         if frogport::mouse_pressed(host, e.screen, e.button) {
             return Flow::Cancel;
         }
@@ -3798,45 +4090,50 @@ impl Hooks for Mod {
         if factory_ui::mouse(host, e.screen.mouse, e.button, false) || displaylink::mouse(host, e.screen.mouse, e.button, false) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,false) || railway::station::ui::mouse(host,e.screen.mouse,e.button,false) || elevator_ui::mouse(host,e.screen.mouse,e.button,false) || clipboard_ui::mouse(host, e.screen.mouse, e.button, false) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, false) || sequencer_ui::mouse(host, e.screen.mouse, e.button, false) || threshold_ui::mouse(host, e.screen.mouse, e.button, false) || filterui::mouse_button(host, e.button, false, e.screen.mouse) {
+        if railway::operations::schedule::ui::mouse(host,e.screen.mouse,e.button,false) || railway::station::ui::mouse(host,e.screen.mouse,e.button,false) || elevator_ui::mouse(host,e.screen.mouse,e.button,false) || clipboard_ui::mouse(host, e.screen.mouse, e.button, false) || worldshaper_ui::mouse(host, e.screen.mouse, e.button, false) || symmetry_ui::mouse(host, e.screen.mouse, e.button, false) || sequencer_ui::mouse(host, e.screen.mouse, e.button, false) || simulated::ui::mouse(host, e.screen.mouse, e.button, false) || threshold_ui::mouse(host, e.screen.mouse, e.button, false) || filterui::mouse_button(host, e.button, false, e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_button(host, e.button, false) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_button(host, e.button, false) { Flow::Cancel } else { viewer::screen_mouse_button_pressed_pre(host, e) }
     }
 
     fn player_turn(&self, host: &dyn ClientHost, event: &mut mod_api::PlayerTurnEvent) -> Flow {
-        if assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { Flow::Cancel } else { Flow::Continue }
+        if simulated::staff::turn(host, event.xo, event.yo) || assembler::client::turn(host, event.yo) || api::hold::turn(host, event.xo, event.yo) { return Flow::Cancel; }
+        viewpoint::turn(event.xo, event.yo);
+        Flow::Continue
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
-        if api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
+        if addons::loconautics::picker::world_scroll(host, e.scroll[1]) || simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) || viewpoint::scroll(e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_scroll(e.screen.mouse, e.scroll[1], host.modifiers().shift()) { return Flow::Cancel; }
         if jei::takes_mouse(host, e.screen.mouse) { return Flow::Continue; }
         if cfg::ui::scroll(host, e.screen.mouse, e.scroll[1]) || schematic_ui::screen_scroll(e){return Flow::Cancel;}
-        if wrenchmenu::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
+        if wrenchmenu::scroll(host,e.scroll[1]) || addons::loconautics::picker::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::scroll(e.screen.mouse,e.scroll[1],e.modifiers) || clipboard_ui::scroll(e.scroll[1]) || worldshaper_ui::scroll(host, e.screen.mouse, e.scroll[1]) || sequencer_ui::scroll(host, e.screen.mouse, e.scroll[1]) || threshold_ui::scroll(host, e.screen.mouse, e.scroll[1]) || filterui::scroll(host, e.scroll[1], e.screen.mouse) {
+        if railway::operations::schedule::ui::scroll(e.screen.mouse,e.scroll[1],e.modifiers) || clipboard_ui::scroll(e.scroll[1]) || worldshaper_ui::scroll(host, e.screen.mouse, e.scroll[1]) || symmetry_ui::scroll(host, e.screen.mouse, e.scroll[1]) || sequencer_ui::scroll(host, e.screen.mouse, e.scroll[1]) || simulated::ui::scroll(host, e.screen.mouse, e.scroll[1]) || threshold_ui::scroll(host, e.screen.mouse, e.scroll[1]) || filterui::scroll(host, e.scroll[1], e.screen.mouse) {
             return Flow::Cancel;
         }
         if elevator_ui::scroll(host,e.screen.mouse,e.scroll[1]) || railway::station::ui::scroll(host,e.screen.mouse,e.scroll[1]) || stockticker::scroll(host, e.scroll[1], e.screen.mouse) {
             return Flow::Cancel;
         }
-        if createui::screen_scroll(host, e.scroll[1], e.screen.mouse) { Flow::Cancel } else { Flow::Continue }
+        if createui::screen_scroll(host, e.scroll[1], e.screen.mouse) { Flow::Cancel } else { viewer::screen_mouse_scrolled_pre(host, e) }
     }
 
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        if viewer::beside(host, e.screen).is_some() && viewer::beside_drag(e.screen.mouse) { return Flow::Cancel; }
         if jei::drags() { return Flow::Continue; }
         if cfg::ui::drag(host, e.screen.mouse, e.delta[1] as f32) { return Flow::Cancel; }
         if railway::operations::schedule::ui::drag(host,e.screen.mouse,e.button) { return Flow::Cancel; }
         filterui::mouse_dragged(host, e.screen.mouse);
         stockticker::mouse_dragged(host, e.screen.mouse);
-        Flow::Continue
+        viewer::screen_mouse_dragged_pre(host, e)
     }
 
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if let Some((view, typing)) = viewer::beside(host, e.screen) && viewer::beside_key(host, &view, e.key, e.modifiers, typing) { return Flow::Cancel; }
         if jei::takes_keys() { return Flow::Continue; }
         if cfg::ui::key(host, e.key, e.modifiers) || ponder::key(host, e.key) { return Flow::Cancel; }
         if toolbelt::ui::key(host,e.screen) || frogport::key_pressed(e.screen, e.key) {
@@ -3848,14 +4145,14 @@ impl Hooks for Mod {
         if factory_ui::key(host, e.key, e.modifiers) || displaylink::key(host, e.key, e.modifiers) {
             return Flow::Cancel;
         }
-        if railway::operations::schedule::ui::key(host,e.key,e.modifiers) || elevator_ui::key(host,e.key,e.modifiers) || railway::station::ui::key(host,e.key,e.modifiers) || schematic_ui::key(host,e.key,e.modifiers) || clipboard_ui::key(host,e.key,e.modifiers) || worldshaper_ui::key(e.key) || sequencer_ui::key(e.key) || threshold_ui::key(e.key) || filterui::key(host, e.key, e.modifiers) { Flow::Cancel } else { Flow::Continue }
+        if railway::operations::schedule::ui::key(host,e.key,e.modifiers) || elevator_ui::key(host,e.key,e.modifiers) || railway::station::ui::key(host,e.key,e.modifiers) || schematic_ui::key(host,e.key,e.modifiers) || clipboard_ui::key(host,e.key,e.modifiers) || worldshaper_ui::key(e.key) || symmetry_ui::key(e.key) || sequencer_ui::key(e.key) || simulated::ui::key(host, e.key, e.modifiers) || threshold_ui::key(e.key) || filterui::key(host, e.key, e.modifiers) { Flow::Cancel } else { viewer::screen_key_pressed_pre(host, e) }
     }
 
     fn screen_key_released_pre(&self, host:&dyn ClientHost,e:&mut mod_api::ScreenKeyReleasedPreEvent<'_>)->Flow {
         if wrenchmenu::release(host,e.key) || toolbelt::ui::release(host,e.key) { Flow::Cancel } else { Flow::Continue }
     }
     fn screen_transparent_background(&self, host:&dyn ClientHost,_e:&mut mod_api::ScreenTransparentBackgroundEvent<'_>)->Flow {
-        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) { Flow::Cancel } else { Flow::Continue }
+        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) || addons::loconautics::picker::active(host) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn player_tick_post(&self, host: HostSide, event: &mut mod_api::PlayerTickPostEvent) {
@@ -3907,6 +4204,24 @@ impl Hooks for Mod {
     }
 
     /// `CameraDistanceModifier`: в поезде камера от третьего лица дальше.
+    fn map_decorations(&self, host: &dyn ClientHost, event: &mut mod_api::MapDecorationsEvent<'_>) {
+        railway::station_map::draw(host, event);
+    }
+
+    fn camera_type_cycle(&self, host: &mut dyn ClientHost, e: &mut mod_api::CameraTypeCycleEvent<'_>) {
+        viewpoint::cycle(host, e.previous, e.next);
+    }
+
+    fn camera_pose(&self, host: &dyn ClientHost, e: &mut mod_api::CameraPoseEvent<'_>) {
+        viewpoint::pose(host, f64::from(e.partial), &mut e.position, &mut e.yaw, &mut e.pitch);
+    }
+
+    fn camera_roll(&self, _: &dyn ClientHost, e: &mut mod_api::CameraRollEvent) {
+        if let Some(roll) = viewpoint::roll(f64::from(e.partial)) {
+            e.roll += roll;
+        }
+    }
+
     fn camera_distance(&self, _host: &dyn ClientHost, e: &mut mod_api::CameraDistanceEvent<'_>) {
         e.distance *= client::zoom(e.partial);
     }
@@ -3918,6 +4233,7 @@ impl Hooks for Mod {
 
     fn register_fluid_models(&self, _cx:&RegistrationContext,event:&mut mod_api::RegisterFluidModelsEvent<'_>) {
         material_fluids::models(event);
+        levitite::models(event);
     }
 
     fn register_gui_layers(&self, _context: &RegistrationContext, event: &mut mod_api::RegisterGuiLayersEvent<'_>) {
@@ -3937,6 +4253,9 @@ impl Hooks for Mod {
     fn entity_tick_pre(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPreEvent<'_>) -> Flow {
         diving::mob_tick_pre(host, event.entity);
         cardboard::mob_tick(host, event.entity);
+        if let Some(e) = host.entity(event.entity) {
+            simulated::bouncy::before(host, e);
+        }
         Flow::Continue
     }
 
@@ -3960,17 +4279,23 @@ impl Hooks for Mod {
         stocklink::register_particles(e);
         potato::register_particles(e);
         api::airflow::register_particles(e);
+        aerosound::register_particles(e);
         create_bells::register_particles(e);
         ponder::register_provider(e);
+        kinetic_fx::register_provider(e);
+        simulated::register_particles(e);
         railway::portal::register_particles(e);
+        addons::farmers::pot::register_particles(e);
     }
 
     fn component_types(&self, _cx: &RegistrationContext, e: &mut mod_api::ComponentTypesEvent<'_>) {
         package::component_types(e.types);
+        addons::farmers::pot::component_types(e.types);
         e.types.push(clipboard::CONTENT.into());
         e.types.extend([toolbox::INV.into(), toolbox::UUID.into()]);
         e.types.extend(schematics::TYPES.map(str::to_owned));
         e.types.extend(worldshaper::COMPONENTS.map(str::to_string));
+        e.types.extend(symmetry::COMPONENTS.map(str::to_string));
         e.types.push(potato::SHAPER_SWAP.into());
         e.types.extend([backtank::AIR.into(), backtank::LEGACY_AIR.into()]);
         e.types.push(materials::SEQUENCED_ASSEMBLY.into());
@@ -3990,7 +4315,10 @@ impl Hooks for Mod {
     }
 
     fn get_arm_pose(&self, _host: &dyn ClientHost, e: &mut mod_api::GetArmPoseEvent<'_>) -> Option<mod_api::ArmPose> {
-        if let Some(p) = potato::arm_pose(_host, e) {
+        if let Some(p) = potato::arm_pose(_host, e).or_else(|| zapper::arm_pose(_host, e)) {
+            return Some(p);
+        }
+        if let Some(p) = simulated::plunger::arm_pose(_host, e) {
             return Some(p);
         }
         chainconv::arm_pose(e)
@@ -4000,33 +4328,69 @@ impl Hooks for Mod {
         chainconv::arm_pose_transform(host, e);
     }
 
+    fn input_key(&self, host: &mut dyn ClientHost, e: &mut mod_api::InputKeyEvent<'_>) {
+        simulated::typewriter::key(host, e);
+    }
+
+    fn key_mapping_pre(&self, host: &mut dyn ClientHost, e: &mut mod_api::KeyMappingPreEvent<'_>) -> Flow {
+        if simulated::typewriter::swallows(&*host, e) { Flow::Cancel } else { Flow::Continue }
+    }
+
+    fn screen_opening(&self, _host: &dyn ClientHost, e: &mut mod_api::ScreenOpeningEvent<'_>) -> Option<mod_api::ScreenOpening> {
+        simulated::typewriter::keeps_playing(e).then_some(mod_api::ScreenOpening::Cancel)
+    }
+
+    fn living_model_posed(&self, _context: &dyn mod_api::LoopContext, e: &mut mod_api::LivingModelPosedEvent<'_>) {
+        simulated::pose(e);
+    }
+
     fn screen_char_typed_pre(&self, _host: &dyn ClientHost, e: &mut mod_api::ScreenCharTypedPreEvent<'_>) -> Flow {
+        if viewer::beside(_host, e.screen).is_some() && viewer::beside_char(e.c) { return Flow::Cancel; }
         if jei::takes_keys() { return Flow::Continue; }
         if cfg::ui::char_typed(_host, e.c) || schematic_ui::char_typed(e.c) || clipboard_ui::char_typed(_host,e.c) || filterui::char_typed(_host, e.c) { return Flow::Cancel; }
-        if railway::operations::schedule::ui::typed(_host,e.c) || elevator_ui::typed(_host,e.c) || railway::station::ui::typed(e.c) || factory_ui::char_typed(_host, e.c) || displaylink::char_typed(_host, e.c) {
+        if railway::operations::schedule::ui::typed(_host,e.c) || elevator_ui::typed(_host,e.c) || simulated::ui::typed(_host, e.c) || railway::station::ui::typed(e.c) || factory_ui::char_typed(_host, e.c) || displaylink::char_typed(_host, e.c) {
             return Flow::Cancel;
         }
         if stockticker::char_typed(_host, e.c) {
             return Flow::Cancel;
         }
-        if frogport::char_typed(e.screen, e.c) { Flow::Cancel } else { Flow::Continue }
+        if frogport::char_typed(e.screen, e.c) { Flow::Cancel } else { viewer::screen_char_typed_pre(_host, e) }
+    }
+
+    fn screen_exclusion_areas(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenExclusionAreasEvent<'_>) {
+        e.areas.extend(schematic_ui::extra_areas(e.screen));
+        e.areas.extend(toolbox::extra_areas(e.screen));
+        e.areas.extend(frogport::extra_areas(e.screen));
+        viewer::screen_exclusion_areas(host, e);
+    }
+
+    fn item_tooltip(&self, host: &dyn ClientHost, e: &mut mod_api::ItemTooltipEvent<'_>) {
+        viewer::item_tooltip(host, e);
+    }
+
+    fn client_player_logging_out(&self, host: &mut dyn ClientHost, e: &mut mod_api::ClientPlayerLoggingOutEvent) {
+        viewer::client_player_logging_out(host, e);
     }
 
     fn screen_closing(&self, host: &dyn ClientHost, _e: &mut mod_api::ScreenClosingEvent<'_>) {
+        viewer::screen_closing(host, _e);
         cfg::ui::closing();
         ponder_hover::dismiss();
         toolbelt::ui::closing(host);
         wrenchmenu::closing();
+        addons::loconautics::picker::closing();
         frogport::screen_closing(host);
         filterui::screen_closing(host);
         schematic_ui::closed();
         blueprint::closed();
         clipboard_ui::closing();
         worldshaper_ui::closing();
+        symmetry_ui::closing();
         railway::station::ui::closing();
         elevator_ui::closing();
         railway::operations::schedule::ui::closing();
         sequencer_ui::closing();
+        simulated::ui::closing();
         threshold_ui::closing();
         factory_ui::closing(host);
         displaylink::closing(host);
@@ -4058,12 +4422,13 @@ impl Hooks for Mod {
     }
 
     fn server_tick(&self,host:&mut dyn ServerHost,e:&mut mod_api::ServerTickEvent<'_>){
-       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); stocklink::advance(); factory::advance(); }
+       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); addons::crafts::server_tick(host); addons::farmers::server_tick(host); stocklink::advance(); factory::advance(); }
        railway::train::journal::server_tick(host,e.phase,e.context.tick.get());
     }
 
     fn level_save(&self,host:&mut dyn ServerHost,e:&mut mod_api::LevelSaveEvent<'_>){
        railway::train::journal::level_save(host,e.dimension);
+       addons::loconautics::train::save();
        railway::train::transfer::level_saved(e.dimension);
     }
 
@@ -4103,9 +4468,11 @@ impl Hooks for Mod {
         ponder_hover::dismiss();
         toolbelt::ui::clear();
         wrenchmenu::clear();
+        addons::loconautics::picker::clear();
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear(); borehead::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -4123,6 +4490,7 @@ impl Hooks for Mod {
         suggest::clear();
 
         railway::train::horn::clear(&*_host);
+        railway::train::noise::clear();
         railway::train::visual::clear();
         railway::preview::clear();
         railway::device_hint::clear();
@@ -4137,9 +4505,11 @@ impl Hooks for Mod {
         zipline::clear();
         wheel::client_clear();
         redstone::client_clear();
+        simulated::client_clear();
         filterui::clear();
         clipboard_ui::clear();
         worldshaper_ui::clear();
+        symmetry_ui::clear();
         sequencer_ui::clear();
         threshold_ui::clear();
         factory_ui::clear();
@@ -4147,6 +4517,9 @@ impl Hooks for Mod {
         displaylink::clear_client();
         lectern::clear_client();
         burner::clear_client();
+        balloon::clear_client();
+        bigprops::clear_client(); bigcannon::clear_client();
+        aerosound::clear_client(_host);
         whistle::clear_client(_host);
         soundscape::clear(_host);
         flapdisplay::clear_client();
@@ -4157,6 +4530,7 @@ impl Hooks for Mod {
         stockticker::client_clear();
         pkgentity::client_clear();
         potato::client_clear();
+        zapper::clear();
         backtank::clear_client();
         diving::clear_client();
         cardboard::clear();
@@ -4178,9 +4552,11 @@ impl Hooks for Mod {
         cfg::left_server();
         toolbelt::ui::clear();
         wrenchmenu::clear();
+        addons::loconautics::picker::clear();
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
+        spring::client::clear(); docking::client::clear(); merging_glue::client::clear(); steering::client_clear(); borehead::client_clear();
         assembler::client::clear();
         api::hold::clear();
         railway::curve_break::clear();
@@ -4193,9 +4569,11 @@ impl Hooks for Mod {
         zipline::clear();
         wheel::client_clear();
         redstone::client_clear();
+        simulated::client_clear();
         filterui::clear();
         clipboard_ui::clear();
         worldshaper_ui::clear();
+        symmetry_ui::clear();
         sequencer_ui::clear();
         threshold_ui::clear();
         factory_ui::clear();
@@ -4203,6 +4581,9 @@ impl Hooks for Mod {
         displaylink::clear_client();
         lectern::clear_client();
         burner::clear_client();
+        balloon::clear_client();
+        bigprops::clear_client(); bigcannon::clear_client();
+        aerosound::clear_client(_host);
         whistle::clear_client(_host);
         soundscape::clear(_host);
         flapdisplay::clear_client();
@@ -4213,6 +4594,7 @@ impl Hooks for Mod {
         stockticker::client_clear();
         pkgentity::client_clear();
         potato::client_clear();
+        zapper::clear();
         backtank::clear_client();
         diving::clear_client();
         cardboard::clear();
@@ -4244,6 +4626,8 @@ impl Hooks for Mod {
     }
 
     fn datapack_sync(&self, _host: &mut dyn ServerHost, event: &mut mod_api::DatapackSyncEvent<'_>) {
+        simulated::endsea::load(_host);
+        weights::load(_host);
         materials::assembly::invalidate(false);
         event.recipe_types.push(materials::SEQUENCED_ASSEMBLY.into());
         // Both sides match the authoritative right-click recipe for casings,
@@ -4258,12 +4642,14 @@ impl Hooks for Mod {
 
     fn recipes_received(&self, _host: &mut dyn ClientHost, _event: &mut mod_api::RecipesReceivedEvent) {
         materials::assembly::invalidate(true);
+        viewer::recipes_received(_host, _event);
         create_jei::received(_event.recipe_types);
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         let p = host.player(event.player);
         if let Some(p) = p { cfg::sync(host, p); }
+        simulated::presets::joined(event.player);
     }
 
     fn block_changed(&self, _level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockChangedEvent) {
@@ -4301,6 +4687,8 @@ impl Hooks for Mod {
             if toolbox::color(kinetics::block_of(&o)).is_some() && toolbox::color(kinetics::block_of(&n)).is_none() {
                 toolbelt::removed(event.dimension.key().id(),[event.pos.x,event.pos.y,event.pos.z]);
             }
+            levitite::changed(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
+            balloon::changed(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
             material_fluids::changed(event.dimension.key().id(),IVec3::new(event.pos.x,event.pos.y,event.pos.z),&o,&n);
             fluids::block_replaced(event.dimension.key().id(), IVec3::new(event.pos.x, event.pos.y, event.pos.z), &o, &n);
         }
@@ -4443,6 +4831,7 @@ impl Hooks for Mod {
         burner::settle(host);
         railway::network::tick(host, event.level);
         railway::portal::tick(host,event.level);
+        railway::station_map::tick(host, event.level);
         railway::operations::tick(host,event.level);
         redstone::level_tick_post(host, event.level);
         let now=event.level.game_time(host).unwrap_or(0).max(0) as u64;
@@ -4451,8 +4840,10 @@ impl Hooks for Mod {
         schematics::tick(host,event.level,now);
         toolbelt::menu_deposits(host,event.level);
         wrenchmenu::run(host,event.level);
+        addons::loconautics::picker::run(host,event.level);
         blueprint::tick(host,event.level);
         potato::server_tick(host, event.level);
+        symmetry::tick(host, event.level);
         decor::check_support(host, event.level);
         brackets::flush_pipes(host,event.level);
         pipes::settle_regular(host,event.level);
@@ -4467,8 +4858,14 @@ impl Hooks for Mod {
         let flow = redstone::entity_place(host, event);
         if flow == Flow::Continue {
             extendo::placed(host, event);
+            symmetry::placed(host, event);
+            kinetic_fx::placed(host.dimension(), IVec3::new(event.pos.x, event.pos.y, event.pos.z));
         }
         flow
+    }
+
+    fn menu_slot_take(&self, host: &mut dyn ServerHost, e: &mut mod_api::MenuSlotTakeEvent<'_>) {
+        addons::farmers::pot::slot_taken(host, e);
     }
 
     fn block_drops(&self, l:&dyn mod_api::LevelHost, e:&mut mod_api::BlockDropsEvent<'_>)->Flow{
@@ -4482,7 +4879,20 @@ impl Hooks for Mod {
 
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
         if railway::train::journal::guarded(host.dimension(),IVec3::from_array(event.pos)){return Flow::Cancel}
+        remember_broken(&*host, event.pos);
         extendo::block_broken(host);
+        symmetry::broken(host, event);
+        addons::falling_trees::block_broken(host, event);
+        Flow::Continue
+    }
+
+    fn living_destroy_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingDestroyBlockEvent<'_>) -> Flow {
+        addons::falling_trees::mob_broke(host, event);
+        Flow::Continue
+    }
+
+    fn neighbor_notify(&self, _host: &dyn mod_api::LevelHost, event: &mut mod_api::NeighborNotifyEvent) -> Flow {
+        addons::falling_trees::updated(event.dimension, event.pos);
         Flow::Continue
     }
 
@@ -4493,19 +4903,25 @@ impl Hooks for Mod {
 
     fn register_special_model_renderer(&self, _cx: &RegistrationContext, event: &mut mod_api::RegisterSpecialModelRendererEvent<'_>) {
         extendo::register_renderer(event);
+        symmetry::register_renderer(event);
         potato::register_renderer(event);
+        simulated::plunger::register_renderer(event);
+        simulated::staff::register_renderer(event);
     }
 
     fn level_tick_pre(&self, host: HostSide, event: &mut LevelTickPreEvent) {
         let HostSide::Server(host) = host else { return };
         if level_of(&*host, "minecraft:overworld") == Some(event.level) {
         }
+        if level_of(&*host, "minecraft:overworld") == Some(event.level) {
+            simulated::presets::tick(host, event.level);
+        }
         railway::network::tick(host,event.level);
         sticker::resolve_states(&*host);
         // Звуки участков — у тел.
         for echo in plot::take_echoes(host.dimension()) {
             if let Some(level) = level_of(&*host, &echo.dim) {
-                let _ = level.play_sound(host, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
+                crate::sounds::play(host, level, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
             }
         }
         let mut st = state();
@@ -4522,6 +4938,7 @@ impl Hooks for Mod {
             *q = rest.into_iter().filter(|(p, _)| p.level(&*host).is_some()).collect();
             mine
         };
+        weights::ready(host);
         PROF.lock().unwrap_or_else(|e| e.into_inner()).clear();
         let t0 = std::time::Instant::now();
         for (p, msg) in &actions {
@@ -4535,7 +4952,7 @@ impl Hooks for Mod {
                 native_use::rerun(false);
             }
         }
-        prof("клики", t0);
+        prof("clicks", t0);
         let t = std::time::Instant::now();
         // Действия из интерфейса Create (установка, мотор, клей, ручка сборщика).
         create::run_ui(host, &mut st, event.level);
@@ -4549,22 +4966,24 @@ impl Hooks for Mod {
         stockticker::server_tick(host, event.level);
         // Физические сборщики: собрать или разобрать.
         assembler::run(host, &mut st);
-        prof("create ui/сборка", t);
+        addons::loconautics::train::run(host, &mut st, event.level);
+        addons::falling_trees::tick(host, &mut st, event.level);
+        prof("create ui/assembly", t);
         let t = std::time::Instant::now();
         // Блоки участков, изменившиеся с прошлого тика (редстоун, поршни, печи), — на тела.
         plotsrv::apply_changes(host, &mut st);
         plotsrv::send_lids(host, &st);
-        prof("правки участков", t);
+        prof("plot edits", t);
         let dims: Vec<String> = st.worlds.keys().cloned().collect();
         for dim in dims {
             if level_of(&*host, &dim) == Some(event.level) {
                 let t = std::time::Instant::now();
                 create::server_tick(host, &mut st, &dim, event.level);
-                prof("create (кинетика, машины)", t);
+                prof("create (kinetics, machines)", t);
                 let t = std::time::Instant::now();
                 tick_world(host, &dim, event.level, &mut st);
                 pfi::after_movement(&*host,st.world(&dim),&dim,event.level);
-                prof("тик тел всего", t);
+                prof("all bodies", t);
                 plotsrv::mining_tick(host, &mut st, &dim);
                 let t = std::time::Instant::now();
                 let enabled = st.settings.carry_players;
@@ -4572,14 +4991,14 @@ impl Hooks for Mod {
                 if let Some(world) = worlds.get(&dim) {
                     sync_players(host, &dim, event.level, world, seen, enabled);
                 }
-                prof("рассылка клиентам", t);
+                prof("sending to clients", t);
             }
         }
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         if ms > 45.0 && st.worlds.values().all(|w| w.tick > 100) {
             let parts = PROF.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|(_, v)| *v >= 1.0).map(|(n, v)| format!("{n} {v:.0}")).collect::<Vec<_>>().join(", ");
             let bodies: usize = st.worlds.values().map(|w| w.scene.body_count()).sum();
-            eprintln!("physblock diag: сервер: тик мода {ms:.0} мс, тел {bodies}: {parts}");
+            eprintln!("physblock diag: server: mod tick {ms:.0} ms, bodies {bodies}: {parts}");
         }
         // Забыть ушедших игроков.
         if st.worlds.values().next().is_some_and(|w| w.tick % 200 == 0) {
@@ -4681,7 +5100,18 @@ impl Hooks for Mod {
     }
 
     fn entity_tick_post(&self, host: &mut dyn ServerHost, event: &mut mod_api::EntityTickPostEvent<'_>) {
+        if event.kind == simulated::diagram::ID {
+            if let Some(e) = host.entity(event.entity) { simulated::diagram::entity_tick(host, e); }
+            return;
+        }
         if event.kind==blueprint::ID{if let Some(e)=host.entity(event.entity){blueprint::entity_tick(host,e);}return;}
+        if event.kind == "minecraft:item" {
+            if let Some(e) = host.entity(event.entity) {
+                simulated::bouncy::after(host, e);
+                levitite::item_tick(host, &event.dimension.to_string(), e);
+            }
+            return;
+        }
         diving::mob_tick_post(host, event.entity);
         if event.kind == pkgentity::KIND {
             let dim = event.dimension.to_owned();
@@ -4703,9 +5133,37 @@ impl Hooks for Mod {
         shop::loot(host, e);
         clipboard::loot(host,e);
         backtank::loot(host, e);
+        simulated::typewriter::loot(host, e);
+    }
+
+    fn enchanted_entity_loot(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EnchantedEntityLootEvent<'_>) {
+        crushing::enchanted_loot(event);
+    }
+
+    fn block_spread(&self, level: &dyn mod_api::LevelHost, event: &mut mod_api::BlockSpreadEvent<'_>) -> Flow {
+        let at = |p: mod_api::BlockPos| IVec3::new(p.x, p.y, p.z);
+        if event.kind == "fluid" && wheelwood::holds_fluid(level, at(event.from), at(event.to)) {
+            return Flow::Cancel;
+        }
+        Flow::Continue
+    }
+
+    /// `WrenchItem.wrenchInstaKillsMinecarts`.
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        if !event.kind.ends_with("minecart") {
+            return Flow::Continue;
+        }
+        let Some(p) = host.acting_player() else { return Flow::Continue };
+        let wrench = mod_api::LivingRef::new(p.entity()).hand_item(&*host, Hand::Main).is_some_and(|s| s.item().id(&*host) == "create:wrench");
+        if wrench && p.is_creative(&*host) == Some(false) && let Some(cart) = host.entity(event.entity as u32) {
+            let by = Some(p.entity());
+            let _ = cart.hurt(host, "minecraft:player_attack", 100.0, by, by);
+        }
+        Flow::Continue
     }
 
     fn living_drops(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LivingDropsEvent<'_>) -> Flow {
+        crushing::mob_drops(event);
         pkgentity::living_drops(event)
     }
 
@@ -4713,12 +5171,17 @@ impl Hooks for Mod {
         pkgentity::register_renderers(event);
         potato::register_renderers(event);
         blueprint::renderer(event);
+        simulated::diagram::renderer(event);
     }
 
     fn right_click_block(&self, mut host: HostSide, event: &mut RightClickBlockEvent<'_>) -> Flow {
         if clipboard::copy_block(&mut host,event.click) {*event.cancellation_result=mod_api::InteractionResult::Success;return Flow::Cancel;}
         if let Some(result) = super_glue::click(&mut host, *event.click) {
             *event.cancellation_result = result;
+            return Flow::Cancel;
+        }
+        if levitite::lit_by_hand(&mut host, event.click.player, event.click.hand, event.click.stack) {
+            *event.cancellation_result = mod_api::InteractionResult::Success;
             return Flow::Cancel;
         }
         if let Some(result) = manual_application::click(&mut host, *event.click) {
@@ -4747,7 +5210,10 @@ impl Hooks for Mod {
         Flow::Continue
     }
 
-    fn right_click_item(&self, host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+    fn right_click_item(&self, mut host: HostSide, event: &mut RightClickItemEvent<'_>) -> Flow {
+        if levitite::lit_by_hand(&mut host, event.click.player, event.click.hand, Some(event.click.stack)) {
+            return Flow::Cancel;
+        }
         let HostSide::Server(host) = host else { return Flow::Continue };
         let held=event.click.stack.item().id(&*host);
         if held == super_glue::ID {
@@ -4788,6 +5254,7 @@ impl Hooks for Mod {
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
         event.blocks.retain(|p|!railway::train::journal::guarded(event.dimension,IVec3::from_array(*p)));
+        addons::falling_trees::blast(&*host, event.dimension, &event.blocks, event.center);
 
         let mut st = state();
         let real_radius = {
@@ -4854,9 +5321,14 @@ impl Hooks for Mod {
         ] {
             event.commands.push(mod_api::Command::op(usage, 2));
         }
+        railway::train::commands::register(event.commands);
+        commands::register(event.commands);
     }
 
     fn run_mod_command(&self, host: &mut dyn ServerHost, event: &mut RunModCommandEvent<'_>) -> Flow {
+        if railway::train::commands::run(host, event) || commands::run(host, event) {
+            return Flow::Cancel;
+        }
         let lits = &event.command.literals;
         if lits.first().map(String::as_str) != Some("physblock") {
             return Flow::Continue;
@@ -4879,7 +5351,7 @@ impl Hooks for Mod {
         let sub = lits.get(1).map(String::as_str).unwrap_or("");
         let mut st = state();
         let reply = match sub {
-            "trains" => railway::train::inspect(&dim),
+            "trains" => railway::train::inspect(&dim) + &addons::loconautics::train::inspect(&dim),
             "rails" => {
                 let Some(CommandArgumentValue::BlockPos(at))=arg("at") else {return Flow::Cancel};
                 railway::network::inspect(&dim,*at)
@@ -4892,7 +5364,7 @@ impl Hooks for Mod {
                 let (lo, hi) = (a.min(b), a.max(b));
                 let size = (hi - lo + 1).as_i64vec3();
                 if size.x * size.y * size.z > 64 * 64 * 64 {
-                    "область больше 64³".to_owned()
+                    "the area is larger than 64x64x64".to_owned()
                 } else {
                     let mut cells = Vec::new();
                     for x in lo.x..=hi.x {
@@ -4903,7 +5375,7 @@ impl Hooks for Mod {
                         }
                     }
                     let (n, k) = st.assemble(host, &dim, &cells, |_| DVec3::ZERO, |_| DVec3::ZERO, true);
-                    format!("собрано тел: {n}, блоков: {k}")
+                    format!("structures assembled: {n}, blocks: {k}")
                 }
             }
             "settle" | "clear" => {
@@ -4919,7 +5391,7 @@ impl Hooks for Mod {
                         }
                     }
                 }
-                format!("возвращено в мир: {done}, осталось телами: {left}{}", if left > 0 { " (лежат криво или место занято — /physblock settle force)" } else { "" })
+                format!("returned to the world: {done}, still structures: {left}{}", if left > 0 { " (crooked, or the space is taken: /physblock settle force)" } else { "" })
             }
             "gravity" => {
                 let g = num("g").unwrap_or(physics::SABLE_GRAVITY);
@@ -4927,15 +5399,15 @@ impl Hooks for Mod {
                 for w in st.worlds.values_mut() {
                     w.scene.set_gravity(g);
                 }
-                format!("гравитация: {g} м/с²")
+                format!("gravity: {g} m/s²")
             }
             "debris" => {
                 st.settings.debris = flag("on").unwrap_or(true);
-                format!("обломки от взрывов: {}", st.settings.debris)
+                format!("debris from explosions: {}", st.settings.debris)
             }
             "carry" => {
                 st.settings.carry_players = flag("on").unwrap_or(true);
-                format!("игроки стоят на телах: {}", st.settings.carry_players)
+                format!("players stand on structures: {}", st.settings.carry_players)
             }
             "push" => {
                 let dir = DVec3::new(num("x").unwrap_or(0.0), num("y").unwrap_or(0.0), num("z").unwrap_or(0.0));
@@ -4948,7 +5420,7 @@ impl Hooks for Mod {
                         n += 1;
                     }
                 }
-                format!("толкнуто тел: {n}")
+                format!("structures pushed: {n}")
             }
             "purge" => {
                 let mut n = 0;
@@ -4961,20 +5433,21 @@ impl Hooks for Mod {
                     }
                     host.commands().run_command(&format!("execute in {d} run kill @e[type=minecraft:block_display,tag={TAG}]"));
                 }
-                format!("удалено тел (без возврата блоков): {n}")
+                format!("structures removed (blocks not returned): {n}")
             }
             "debug" => {
                 st.settings.debug = flag("on").unwrap_or(false);
-                format!("отладка в чат (раз в секунду): {}", st.settings.debug)
+                format!("debug lines in chat (once a second): {}", st.settings.debug)
             }
             _ => {
-                let mut s = format!("g = {} м/с², обломки: {}, перенос игроков: {}", st.settings.gravity, st.settings.debris, st.settings.carry_players);
-                s.push_str(&format!("\nкинетика: {}", kinetics::debug_line()));
+                let mut s = format!("g = {} m/s², debris: {}, carrying players: {}", st.settings.gravity, st.settings.debris, st.settings.carry_players);
+                s.push_str(&format!("\nkinetics: {}", kinetics::debug_line()));
                 for (d, w) in &st.worlds {
                     let awake = w.scene.body_ids().into_iter().filter(|i| !w.scene.is_sleeping(*i)).count();
                     let blocks: usize = w.subs.values().map(|s| s.visuals.len()).sum();
+                    let mass: f64 = w.scene.body_ids().into_iter().map(|i| w.scene.mass(i) / physics::SABLE_MASS).sum::<f64>() + 0.0;
                     s.push_str(&format!(
-                        "\n{d}: тел {} (движутся {awake}), блоков {blocks}, секций мира {}",
+                        "\n{d}: {} structures ({awake} moving), {blocks} blocks, mass {mass:.2}, {} world sections",
                         w.scene.body_count(),
                         w.scene.section_count()
                     ));
@@ -5007,6 +5480,10 @@ impl Hooks for Mod {
         create::clear();
         controls::clear();
         beltinv::clear_server();
+        balloon::clear_server();
+        bigprops::clear_server();
+        bigcannon::clear_server();
+        levitite::clear_server();
         seat::clear_server();
         logistics::clear_server();
         machines::clear_server();
@@ -5023,7 +5500,7 @@ impl Hooks for Mod {
         detector::clear_server();
         requester::clear();
         materials::assembly::invalidate(false);
-        processing::clear_server();
+        processing::clear_server(); addons::crafts::clear_server(); addons::farmers::clear_server();
         crushing::clear_server();
         ejector::clear_server();
         burner::clear_server();
@@ -5032,8 +5509,21 @@ impl Hooks for Mod {
         rope::clear_server();
         wheel::clear_server();
         redstone::clear_server();
+        simulated::clear_server();
         filters::clear_server();
+        addons::loconautics::transmission::clear();
+        // The last save of the levels comes after this.
+        addons::loconautics::train::save();
+        addons::loconautics::train::clear();
         chainconv::clear_server();
+        spring::clear_server();
+        docking::clear_server();
+        merging_glue::clear_server();
+        weights::clear_server();
+        addons::falling_trees::clear_server();
+        auger::clear_server();
+        borehead::clear_server();
+        steering::clear();
         frogport::clear_server();
         chainpkg::clear_server();
         pkgentity::clear_server();

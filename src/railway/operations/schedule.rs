@@ -587,6 +587,24 @@ pub(crate) fn rehome(from:&str,to:&str,id:u128)->bool{
     true
 }
 
+/// The train no longer exists.
+pub(crate) fn forget(id:u128){
+    let mut moved=MOVED.lock().unwrap_or_else(|e|e.into_inner());
+    for (dim,rows) in runtimes().iter_mut(){
+        if rows.remove(&id).is_some(){moved.insert(dim.clone());}
+    }
+    ARRIVALS.lock().unwrap_or_else(|e|e.into_inner()).retain(|(_,t),_|*t!=id);
+}
+/// `ScheduleRuntime.currentEntry` and its state as `/create trains` words it.
+pub(crate) fn entry(id:u128)->Option<(usize,&'static str)>{
+    runtimes().values().find_map(|m|m.get(&id)).map(|r|(r.index,match r.phase{
+        _ if r.paused=>"Paused",
+        Phase::Done=>"Paused",
+        Phase::Ready=>"PRE TRANSIT",
+        Phase::Transit(_)=>"IN TRANSIT",
+        Phase::Waiting{..}=>"POST TRANSIT",
+    }))
+}
 /// Original seated and burner conductors both resume before removing an
 /// existing schedule. Their only difference here is a seated interaction's
 /// ScheduleItem handler, which rejects a second physical schedule first.

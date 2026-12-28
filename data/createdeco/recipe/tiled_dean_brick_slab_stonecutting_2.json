@@ -1,0 +1,20 @@
+{
+  "neoforge:conditions": [
+    {
+      "type": "physblock:addon",
+      "mod": "createdeco"
+    }
+  ],
+  "type": "minecraft:stonecutting",
+  "ingredient": [
+    "createdeco:tiled_dean_bricks",
+    "createdeco:dean_bricks",
+    "createdeco:short_dean_bricks",
+    "createdeco:long_dean_bricks",
+    "createdeco:corner_dean_bricks"
+  ],
+  "result": {
+    "count": 2,
+    "id": "createdeco:tiled_dean_brick_slab"
+  }
+}

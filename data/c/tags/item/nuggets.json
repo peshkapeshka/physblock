@@ -3,6 +3,9 @@
     "create:copper_nugget",
     "create:zinc_nugget",
     "create:brass_nugget",
-    "create:experience_nugget"
+    "create:experience_nugget",
+    "#c:nuggets/electrum",
+    "#c:nuggets/industrial_iron",
+    "#c:nuggets/netherite"
   ]
 }

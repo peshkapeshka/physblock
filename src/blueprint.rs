@@ -27,11 +27,11 @@ static DATA: AttachmentType<Compound> = AttachmentType {
 };
 type Cell = [Option<ItemStack>; 11];
 #[derive(Clone, Copy, Debug)]
-struct Frame {
-    anchor: IVec3,
-    normal: IVec3,
-    up: IVec3,
-    n: i32,
+pub(crate) struct Frame {
+    pub anchor: IVec3,
+    pub normal: IVec3,
+    pub up: IVec3,
+    pub n: i32,
 }
 fn get<'a>(c: &'a Compound, k: &str) -> Option<&'a Tag> {
     c.get(&k.into())
@@ -39,17 +39,32 @@ fn get<'a>(c: &'a Compound, k: &str) -> Option<&'a Tag> {
 fn point(c: &Compound, k: &str) -> Option<IVec3> {
     crate::schematic_io::xyz(get(c, k)?).map(IVec3::from_array)
 }
-fn valid_axis(v: IVec3) -> bool {
+pub(crate) fn valid_axis(v: IVec3) -> bool {
     v.as_dvec3().length_squared() == 1.
 }
 impl Frame {
+    /// From the entity's middle to its flat model.
+    pub(crate) fn pose(self, d: &mut dyn mod_api::BlockEntityDrawContext) {
+        let n = self.normal;
+        let yaw = if n.y == 0 {
+            (n.x as f32).atan2(n.z as f32).to_degrees()
+        } else {
+            (self.up.x as f32).atan2(self.up.z as f32).to_degrees()
+        };
+        d.rotate_about([0., 1., 0.], yaw, [0.; 3]);
+        d.rotate_about([1., 0., 0.], 90. - 90. * n.y as f32, [0.; 3]);
+        d.translate([-0.5, -1. / 32., -0.5]);
+        if self.n == 2 {
+            d.translate([0.5, 0., -0.5]);
+        }
+    }
     fn right(self) -> IVec3 {
         self.up.cross(self.normal)
     }
-    fn base(self) -> DVec3 {
+    pub(crate) fn base(self) -> DVec3 {
         self.anchor.as_dvec3() + 0.5 - self.normal.as_dvec3() * 0.46875
     }
-    fn center(self) -> DVec3 {
+    pub(crate) fn center(self) -> DVec3 {
         self.base()
             + if self.n == 2 {
                 (self.right() + self.up).as_dvec3() * 0.5
@@ -57,7 +72,7 @@ impl Frame {
                 DVec3::ZERO
             }
     }
-    fn read(c: &Compound) -> Option<Self> {
+    pub(crate) fn read(c: &Compound) -> Option<Self> {
         let anchor = point(c, "At")?;
         let normal = point(c, "Facing")?;
         let up = point(c, "Up")?;
@@ -76,7 +91,7 @@ impl Frame {
             n,
         })
     }
-    fn write(self) -> Compound {
+    pub(crate) fn write(self) -> Compound {
         Compound::from_iter([
             (
                 "At".into(),
@@ -93,7 +108,7 @@ impl Frame {
             ("Size".into(), Tag::Int(self.n)),
         ])
     }
-    fn cells(self) -> impl Iterator<Item = IVec3> {
+    pub(crate) fn cells(self) -> impl Iterator<Item = IVec3> {
         (0..self.n).flat_map(move |v| {
             (0..self.n).map(move |u| {
                 self.anchor
@@ -102,17 +117,17 @@ impl Frame {
             })
         })
     }
-    fn extent(self) -> DVec3 {
+    pub(crate) fn extent(self) -> DVec3 {
         let size = f64::from(self.n) * 0.5;
         DVec3::splat(size) - self.normal.as_dvec3().abs() * (size - 1. / 32.)
     }
-    fn overlaps(self, other: Self) -> bool {
+    pub(crate) fn overlaps(self, other: Self) -> bool {
         (self.center() - other.center())
             .abs()
             .cmplt(self.extent() + other.extent() - DVec3::splat(1e-6))
             .all()
     }
-    fn hit(self, src: DVec3, dir: DVec3, max: f64) -> Option<(f64, usize)> {
+    pub(crate) fn hit(self, src: DVec3, dir: DVec3, max: f64) -> Option<(f64, usize)> {
         let normal = self.normal.as_dvec3();
         let dot = dir.dot(normal);
         if dot >= -0.000001 {
@@ -153,7 +168,7 @@ fn set_cell(c: &mut Compound, h: &dyn Host, n: usize, items: &Cell) {
     }));
     c.insert(format!("C{n}").as_str().into(), Tag::Compound(a));
 }
-fn face(v: IVec3) -> BlockFace {
+pub(crate) fn face(v: IVec3) -> BlockFace {
     match v {
         IVec3::X => BlockFace::East,
         IVec3::NEG_X => BlockFace::West,
@@ -326,7 +341,7 @@ impl mod_api::ItemPart for Item {
 }
 static PENDING_BREAK: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 pub fn damage(e: &mod_api::LivingIncomingDamageEvent<'_>) -> Flow {
-    if e.kind != ID {
+    if e.kind != ID && e.kind != crate::simulated::diagram::ID {
         return Flow::Continue;
     }
     if matches!(
@@ -349,17 +364,18 @@ pub fn damage(e: &mod_api::LivingIncomingDamageEvent<'_>) -> Flow {
     }
     Flow::Cancel
 }
+/// Something broke this one.
+pub(crate) fn hurt(id: u32) -> bool {
+    let mut q = PENDING_BREAK.lock().unwrap_or_else(|e| e.into_inner());
+    q.iter().position(|i| *i == id).is_some_and(|i| {
+        q.swap_remove(i);
+        true
+    })
+}
 pub fn entity_tick(h: &mut dyn ServerHost, e: EntityRef) {
     let Some(l) = e.level(h) else { return };
     let id = e.id();
-    let broken = {
-        let mut q = PENDING_BREAK.lock().unwrap_or_else(|e| e.into_inner());
-        q.iter().position(|i| *i == id).is_some_and(|i| {
-            q.swap_remove(i);
-            true
-        })
-    };
-    if broken {
+    if hurt(id) {
         drop_item(h, l, e, false);
         return;
     }
@@ -815,7 +831,7 @@ pub fn jei_view(h: &dyn ClientHost, size: [f32; 2], m: [f32; 2]) -> Option<crate
     Some(crate::jei::View {
         kind: "blueprint",
         rect: [x, y, 179., 221.],
-        extra: vec![[x + 179., y + 221. - 36., 56., 44.]],
+        extra: vec![[x + 179., y + 109. - 36., 56., 44.]],
         ghosts: (0..11).map(|i| (i as i32, [x + xy(i).0, y + xy(i).1, 16., 16.])).collect(),
         hover: hover.map(|s| crate::filters::id_of(h, &s)),
         ..Default::default()
@@ -1151,20 +1167,8 @@ impl mod_api::EntityRenderer for Renderer {
         let Some(m) = crate::create::model_ref(MODELS[(f.n - 1) as usize]) else {
             return Ok(());
         };
-        let n = f.normal;
-        let yaw = if n.y == 0 {
-            (n.x as f32).atan2(n.z as f32).to_degrees()
-        } else {
-            (f.up.x as f32).atan2(f.up.z as f32).to_degrees()
-        };
-        let pitch = 90. - 90. * n.y as f32;
         d.push();
-        d.rotate_about([0., 1., 0.], yaw, [0.; 3]);
-        d.rotate_about([1., 0., 0.], pitch, [0.; 3]);
-        d.translate([-0.5, -1. / 32., -0.5]);
-        if f.n == 2 {
-            d.translate([0.5, 0., -0.5]);
-        }
+        f.pose(d);
         let _ = crate::create::terrain(d, m, mod_api::TerrainModelOptions::default());
         for j in 0..f.n {
             for i in 0..f.n {

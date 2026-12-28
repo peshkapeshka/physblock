@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:light_gray_wool",
+  "properties": {
+    "hardness": 0.8,
+    "explosion_resistance": 0.8,
+    "requires_tool": false,
+    "sounds": "minecraft:light_gray_wool",
+    "map_color": 22
+  }
+}

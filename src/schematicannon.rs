@@ -90,6 +90,45 @@ fn neighbor(h: &mut dyn ServerHost, l: LevelRef, from: [i32; 3], id: &str) -> Op
     }
     None
 }
+fn glue_item(g: &create::GlueBox) -> &'static str {
+    if g.honey { crate::honey::ID } else { crate::super_glue::ID }
+}
+fn cost(h: &dyn Host, name: &str, st: BlockState, data: Option<&Compound>) -> Option<Vec<(String, u32)>> {
+    schematic_data::cost(name, sch::mat(h, st).map(|s| s.item().id(h)), data)
+}
+/// What the storages beside the cannon hold of one item.
+fn stock(h: &mut dyn ServerHost, l: LevelRef, at: [i32; 3], id: &str) -> u32 {
+    let mut n = 0;
+    for d in DIR {
+        let pos = (IVec3::from_array(at) + d).to_array();
+        let Some(cap) = l.capability(h, &mod_api::ITEMS, pos, transport::dir_of(-d)) else { continue };
+        for i in 0..cap.size(h).min(4096) {
+            if cap.resource(h, i).is_some_and(|r| r.item().id(h) == id) {
+                n += cap.amount(h, i);
+            }
+        }
+    }
+    n
+}
+/// `ItemUseType.DAMAGE`: the item stays in the storage and wears off.
+fn wear(h: &mut dyn ServerHost, l: LevelRef, from: [i32; 3], id: &str) -> bool {
+    for d in DIR {
+        let p = IVec3::from_array(from) + d;
+        let side = transport::dir_of(-d);
+        if !l.is_loaded(h, p.to_array()) || kinetics::block_of(&sch::state(h, l, p.to_array())) == sch::CANNON {
+            continue;
+        }
+        let Some(mut s) = transport::extract_at(h, l, p, side, 1, &|h, s| s.item().id(h) == id) else { continue };
+        let worn = s.damage() + 1;
+        if h.max_damage(s.item()).is_none_or(|m| worn < m) {
+            s.set_damage(worn);
+            let left = transport::insert_at(h, l, p, side, s);
+            refund(h, l, from, left);
+        }
+        return true;
+    }
+    false
+}
 fn mode(m: i32, air: bool, normal: bool, old_conducts: bool) -> bool {
     match m {
         3 => true,
@@ -113,7 +152,7 @@ fn valid_destination(h: &dyn Host, l: LevelRef, p: [i32; 3], replace_be: bool) -
 struct Plan {
     key: (u128, String),
     p: sch::Placement,
-    data: std::sync::Arc<Vec<([i32; 3], BlockState, bool)>>,
+    data: std::sync::Arc<sch::Projection>,
 }
 static PLANS: LazyLock<Mutex<HashMap<(String, [i32; 3]), Plan>>> = LazyLock::new(Default::default);
 fn plan(h: &dyn Host, l: LevelRef, from: [i32; 3], s: &ItemStack) -> Option<Plan> {
@@ -166,7 +205,7 @@ fn checklist(
     let mut needs = std::collections::BTreeMap::<String, (u32, bool)>::new();
     let me = IVec3::from_array(at).as_dvec3();
     let mut not_loaded = false;
-    for &(p, b, a) in plan.data.iter().skip(cursor) {
+    for &(p, b, a) in plan.data.cells.iter().skip(cursor) {
         if !in_range(at, p) {
             continue;
         }
@@ -190,9 +229,13 @@ fn checklist(
         {
             continue;
         }
-        let Some(s) = sch::mat(h, b) else { continue };
-        let entry = needs.entry(s.item().id(h)).or_default();
-        entry.0 += 1;
+        for (id, n) in cost(h, &st, b, plan.data.data.get(&p)).unwrap_or_default() {
+            needs.entry(id).or_default().0 += n;
+        }
+    }
+    // `markAllEntityRequirements`: one glue of each kind lasts for many areas.
+    for g in &plan.data.glue {
+        needs.entry(glue_item(g).to_owned()).or_default().0 = 1;
     }
     let mut gathered = HashMap::new();
     for d in DIR {
@@ -341,11 +384,80 @@ fn checklist(
 }
 fn printable(name: &str) -> bool {
     let b = kinetics::block_of(name);
-    !(b.ends_with("_door")
-        || b.ends_with("_bed")
-        || b == "create:belt"
-        || name.contains("half=upper")
-        || name.contains("half=lower"))
+    !(b == "create:belt" && name.contains("part=middle")
+        || name.contains("half=upper") || name.contains("part=head"))
+}
+/// What a belt's last shot carries: the segments with their casings.
+fn belt_load(h: &dyn Host, plan: &Plan, pos: [i32; 3], b: kinetics::Belt) -> Option<Tag> {
+    let at = |q: IVec3| {
+        let cell = plan.data.cells.iter().find(|c| c.0 == q.to_array())?;
+        kinetics::parse_belt(&h.block_state_string(cell.1)?)
+    };
+    let run = schematic_data::belt_run(IVec3::from_array(pos), b, at);
+    let rows = run.iter().map(|(p, b)| {
+        let mut c = Compound::new();
+        c.insert("Pos".into(), io::list_xyz(p.to_array()));
+        c.insert("Block".into(), Tag::String(b.state_string().as_str().into()));
+        if let Some(d) = plan.data.data.get(&p.to_array()) {
+            c.insert("Data".into(), Tag::Compound(d.clone()));
+        }
+        Tag::Compound(c)
+    });
+    (run.len() > 1).then(|| Tag::List(rows.collect()))
+}
+/// `LaunchedItem.ForBelt.place`, with `BeltConnectorItem.createBelts`.
+fn lay_belt(h: &mut dyn ServerHost, l: LevelRef, from: [i32; 3], rows: &Tag) -> bool {
+    let Tag::List(rows) = rows else { return false };
+    let mut run = vec![];
+    for r in rows.iter().take(256) {
+        let (Some(p), Some(mut b)) = (r.get("Pos").and_then(io::xyz), io::string(r.get("Block")).and_then(|s| kinetics::parse_belt(&s))) else { return false };
+        if !in_range(from, p) || !l.is_loaded(h, p) || !valid_destination(h, l, p, true) {
+            return false;
+        }
+        // A pulley needs its shaft to stand there.
+        if b.part == kinetics::Part::Pulley && !kinetics::block_of(&sch::state(h, l, p)).ends_with("shaft") {
+            b.part = kinetics::Part::Middle;
+        }
+        let data = match r.get("Data") {
+            Some(Tag::Compound(c)) => schematic_data::safe(h, "create:belt", c),
+            _ => None,
+        };
+        run.push((p, b, data));
+    }
+    let (Some(a), Some(z)) = (run.first(), run.last()) else { return false };
+    let mid = (IVec3::from_array(a.0) + IVec3::from_array(z.0)).as_dvec3() * 0.5 + 0.5;
+    crate::sounds::play(h, l, "minecraft:block.wool.place", mid.to_array(), mod_api::SoundSource::Blocks, 0.5, 1.);
+    for (p, b, data) in run {
+        let old = sch::state(h, l, p);
+        if !crate::createui::replaceable(kinetics::block_of(&old)) {
+            let _ = l.destroy_block(h, p, false, None, false);
+        }
+        if let Some(st) = h.block_state_id(&b.state_string()) {
+            sch::put(h, l, p, st, data.as_ref());
+        }
+    }
+    true
+}
+/// `placeSchematicBlock` calls `setPlacedBy`: doors and beds bring their other half.
+fn other_half(h: &mut dyn ServerHost, l: LevelRef, p: [i32; 3], st: &str) {
+    let (d, s) = if st.contains("half=lower") {
+        (IVec3::Y, st.replace("half=lower", "half=upper"))
+    } else if st.contains("part=foot") {
+        let Some(d) = kinetics::prop(st, "facing").and_then(crate::plotsrv::direction_named) else { return };
+        (d, st.replace("part=foot", "part=head"))
+    } else {
+        return;
+    };
+    let at = (IVec3::from_array(p) + d).to_array();
+    if sch::air(&sch::state(h, l, at)) {
+        if let Some(b) = h.block_state_id(&s) {
+            sch::put(h, l, at, b, None);
+        }
+    }
+}
+fn flight(from: [i32; 3], to: [i32; 3]) -> i32 {
+    let dist = IVec3::from_array(to).as_dvec3().distance(IVec3::from_array(from).as_dvec3());
+    (dist.sqrt() * 4.).max(10.) as i32
 }
 fn normal(name: &str) -> bool {
     !name.contains("shape=") && !kinetics::block_of(name).ends_with("_slab")
@@ -414,7 +526,7 @@ fn finish(h: &mut dyn ServerHost, l: LevelRef, from: [i32; 3], d: &mut Compound,
     set(d, "Status", 11);
     reset(d);
     let at = IVec3::from_array(from).as_dvec3().to_array();
-    let _ = l.play_sound(h, "create:schematicannon_finish", at, mod_api::SoundSource::Blocks, 1., 1.);
+    crate::sounds::play(h, l, "create:schematicannon_finish", at, mod_api::SoundSource::Blocks, 1., 1.);
 }
 /// `refillFuelIfPossible`: порох уходит сразу, как кончился прежний заряд; из соседнего
 /// хранилища — только пока пушка не остановлена.
@@ -458,7 +570,8 @@ fn step(
             let Some(p) = f.get("Pos").and_then(io::xyz) else {
                 continue;
             };
-            let Some(st) = io::string(f.get("Block")) else {
+            let glue = io::string(f.get("Glue")).and_then(|t| create::GlueBox::from_tag(&t));
+            let Some(st) = io::string(f.get("Block")).or_else(|| glue.map(|_| String::new())) else {
                 continue;
             };
             let n = io::int(f.get("Left")).unwrap_or(0);
@@ -468,6 +581,12 @@ fn step(
             if n > 1 {
                 set(&mut f, "Left", n - 1);
                 remaining.push(Tag::Compound(f));
+                continue;
+            }
+            if let Some(g) = glue {
+                if let Some(dim) = l.dimension().id(h).filter(|_| in_range(from, p) && l.is_loaded(h, p)) {
+                    create::add_glue(h, &dim, g);
+                }
                 continue;
             }
             let target = sch::state(h, l, p);
@@ -480,20 +599,29 @@ fn step(
                 && in_range(from, p)
                 && valid_destination(h, l, p, replace_be)
                 && before.as_deref() == Some(target.as_str())
-                && h.block_state_id(&st).is_some_and(|b| {
-                    l.set_block(
-                        h,
-                        p,
-                        b,
-                        BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS,
-                    ) == Ok(true)
-                });
+                && if let Some(rows) = get(&f, "Belt") {
+                    lay_belt(h, l, from, rows)
+                } else { h.block_state_id(&st).is_some_and(|b| {
+                    let data = match get(&f, "Data") {
+                        Some(Tag::Compound(c)) => schematic_data::safe(h, kinetics::block_of(&st), c),
+                        _ => None,
+                    };
+                    sch::put(h, l, p, b, data.as_ref())
+                }) };
             let paid = usize::try_from(num(&f, "Reserve"))
                 .ok()
                 .filter(|i| (STOCK..it.len()).contains(i))
                 .and_then(|i| it[i].take());
-            if !placed {
+            if placed {
+                other_half(h, l, p, &st);
+            } else {
                 refund(h, l, from, paid);
+                if let Some(Tag::List(more)) = get(&f, "Paid") {
+                    for t in more.iter() {
+                        let s = stack(h, Some(t));
+                        refund(h, l, from, s);
+                    }
+                }
             }
         }
     }
@@ -555,7 +683,7 @@ fn step(
         }
         d.insert("Identity".into(), ident);
         set(d, "Index", 0);
-        set(d, "Total", plan.data.len() as i32);
+        set(d, "Total", plan.data.cells.len() as i32);
         set(d, "State", PAUSE);
         set(d, "Status", READY);
         return;
@@ -581,7 +709,8 @@ fn step(
         set(d, "Status", 7);
         return;
     }
-    if cursor >= plan.data.len() {
+    let blocks = plan.data.cells.len();
+    if cursor >= blocks + plan.data.glue.len() {
         return finish(h, l, from, d, it);
     }
     let Some(reserve) = (STOCK..it.len()).find(|&i| it[i].is_none()) else {
@@ -592,9 +721,59 @@ fn step(
     }
     let mut fuel = num(d, "Fuel").clamp(0, cfg::SCHEMATICANNON_SHOTS_PER_GUNPOWDER.get());
     for _ in 0..1000 {
-        let Some(&(pos, st, air)) = plan.data.get(cursor) else {
-            set(d, "Fuel", fuel);
-            return finish(h, l, from, d, it);
+        let Some(&(pos, st, air)) = plan.data.cells.get(cursor) else {
+            // `PrintStage.ENTITIES`: the glue comes once the blocks stand.
+            let Some(g) = plan.data.glue.get(cursor - blocks) else {
+                set(d, "Fuel", fuel);
+                return finish(h, l, from, d, it);
+            };
+            if !remaining.is_empty() {
+                break;
+            }
+            let pos = ((g.lo + g.hi) / 2).to_array();
+            let id = glue_item(g);
+            if !in_range(from, pos) || !l.is_loaded(h, pos) {
+                cursor += 1;
+                continue;
+            }
+            let tool = sawing::stack_of(h, id, 1).and_then(|s| tags(h, &s));
+            if !creative && !wear(h, l, from, id) {
+                if skip {
+                    set(d, "Status", SKIPPING);
+                    if d.remove(&"Missing".into()).is_some() {
+                        set(d, "State", RUN);
+                    }
+                    cursor += 1;
+                    continue;
+                }
+                if let Some(t) = tool {
+                    d.insert("Missing".into(), t);
+                }
+                set(d, "Status", 9);
+                set(d, "State", PAUSE);
+                break;
+            }
+            d.remove(&"Missing".into());
+            let mut f = Compound::new();
+            f.insert("Pos".into(), io::list_xyz(pos));
+            f.insert("Glue".into(), Tag::String(g.tag().as_str().into()));
+            if let Some(t) = tool {
+                f.insert("Render".into(), t);
+            }
+            let total = flight(from, pos);
+            set(&mut f, "Left", total);
+            set(&mut f, "Total", total);
+            remaining.push(Tag::Compound(f));
+            d.insert("Target".into(), io::list_xyz(pos));
+            if !creative {
+                fuel -= 1;
+            }
+            set(d, "State", RUN);
+            set(d, "Status", 10);
+            set(d, "Cooldown", cfg::SCHEMATICANNON_DELAY.get());
+            crate::sounds::play(h, l, "create:schematicannon_launch_block", IVec3::from_array(from).as_dvec3().to_array(), mod_api::SoundSource::Blocks, 1., 1.);
+            cursor += 1;
+            break;
         };
         if !l.is_loaded(h, pos) {
             set(d, "Unloaded", 1);
@@ -608,7 +787,8 @@ fn step(
         }
         let name = h.block_state_string(st).unwrap_or_default();
         let old = sch::state(h, l, pos);
-        let required = if air { None } else { sch::mat(h, st) };
+        let settings_of = plan.data.data.get(&pos);
+        let required = if air { None } else { cost(h, &name, st, settings_of) };
         if name.is_empty()
             || !in_range(from, pos)
             || !printable(&name)
@@ -626,13 +806,9 @@ fn step(
             cursor += 1;
             continue;
         }
-        let paid = if creative || air {
-            None
-        } else {
-            let name = required.as_ref().map(|s| s.item().id(h));
-            name.as_deref().and_then(|n| neighbor(h, l, from, n))
-        };
-        if !creative && !air && paid.is_none() {
+        let required = required.unwrap_or_default();
+        let lacks = if creative { None } else { required.iter().find(|(id, n)| stock(h, l, from, id) < *n).cloned() };
+        if let Some((lacks, _)) = lacks {
             if skip {
                 set(d, "Status", SKIPPING);
                 if d.remove(&"Missing".into()).is_some() {
@@ -641,7 +817,7 @@ fn step(
                 cursor += 1;
                 continue;
             }
-            if let Some(t) = required.as_ref().and_then(|s| tags(h, s)) {
+            if let Some(t) = sawing::stack_of(h, &lacks, 1).and_then(|s| tags(h, &s)) {
                 d.insert("Missing".into(), t);
             }
             set(d, "Status", 9);
@@ -649,20 +825,43 @@ fn step(
             break;
         }
         d.remove(&"Missing".into());
-        let dist = IVec3::from_array(pos)
-            .as_dvec3()
-            .distance(IVec3::from_array(from).as_dvec3());
-        let total = (dist.sqrt() * 4.).max(10.) as i32;
+        let mut paid = vec![];
+        if !creative {
+            for (id, n) in &required {
+                for _ in 0..*n {
+                    paid.extend(neighbor(h, l, from, id));
+                }
+            }
+        }
+        let mut paid = paid.into_iter();
+        let total = flight(from, pos);
         let mut f = Compound::new();
         f.insert("Pos".into(), io::list_xyz(pos));
-        f.insert("Block".into(), Tag::String(name.as_str().into()));
+        let belt = kinetics::parse_belt(&name);
+        let load = belt.filter(schematic_data::last_of_belt).and_then(|b| belt_load(h, &plan, pos, b));
+        let sent = belt.filter(|_| load.is_none()).map_or(name, |b| schematic_data::shaft_of_belt(&b));
+        f.insert("Block".into(), Tag::String(sent.as_str().into()));
         f.insert("Before".into(), Tag::String(old.as_str().into()));
-        if let Some(item) = paid {
+        if let Some(c) = settings_of.filter(|_| belt.is_none()) {
+            f.insert("Data".into(), Tag::Compound(c.clone()));
+        }
+        if let Some(item) = paid.next() {
             if let Some(t) = tags(h, &item) {
                 f.insert("Render".into(), t);
             }
             it[reserve] = Some(item);
             set(&mut f, "Reserve", reserve as i32);
+        }
+        if let Some(rows) = load {
+            f.insert("Belt".into(), rows);
+            if let Some(t) = sawing::stack_of(h, "create:belt_connector", 1).and_then(|s| tags(h, &s)) {
+                f.insert("Render".into(), t);
+            }
+        }
+        // Blocks made of several items: the others travel along.
+        let more: Vec<Tag> = paid.filter_map(|s| tags(h, &s)).collect();
+        if !more.is_empty() {
+            f.insert("Paid".into(), Tag::List(more.into_iter().collect()));
         }
         set(&mut f, "Left", total);
         set(&mut f, "Total", total);
@@ -674,14 +873,7 @@ fn step(
         set(d, "State", RUN);
         set(d, "Status", if air { CLEARING } else { 10 });
         set(d, "Cooldown", cfg::SCHEMATICANNON_DELAY.get());
-        let _ = l.play_sound(
-            h,
-            "create:schematicannon_launch_block",
-            IVec3::from_array(from).as_dvec3().to_array(),
-            mod_api::SoundSource::Blocks,
-            1.,
-            1.,
-        );
+        crate::sounds::play(h, l, "create:schematicannon_launch_block", IVec3::from_array(from).as_dvec3().to_array(), mod_api::SoundSource::Blocks, 1., 1.);
         cursor += 1;
         break;
     }

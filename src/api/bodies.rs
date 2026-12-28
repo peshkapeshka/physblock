@@ -125,14 +125,62 @@ impl Bodies<'_> {
         self.world.scene.apply_impulse(body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point));
     }
 
+    /// The same, with an arrow of `group` on Contraption Diagrams.
+    pub(crate) fn push_named(&mut self, group: crate::physics::ForceGroup, body: u64, impulse: [f64; 3], point: [f64; 3]) {
+        self.world.scene.apply_named_impulse(group, body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point), TICK);
+    }
+
     /// Закрутить тело (момент импульса в осях мира).
     pub fn twist(&mut self, body: u64, impulse: [f64; 3]) {
         self.world.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
     }
 
+    /// Moves the body whose middle is within two blocks of `near` straight down, middle to height `y`.
+    pub(crate) fn lower_to(&mut self, near: DVec3, y: f64) -> bool {
+        let scene = &mut self.world.scene;
+        for id in scene.body_ids() {
+            if let Some(p) = scene.pose(id).filter(|p| (p.com_world() - near).abs().max_element() < 2.0) {
+                return scene.set_pose(id, p.origin + DVec3::Y * (y - p.com_world().y), p.rotation);
+            }
+        }
+        false
+    }
+
+    /// The body right under someone's feet.
+    pub(crate) fn standing(&self, feet: [f64; 3]) -> Option<u64> {
+        self.world.scene.body_at(DVec3::from_array(feet) - DVec3::Y * 0.2)
+    }
+
+    /// A point of the body's own grid in the world.
+    pub(crate) fn local_to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
+        Some(self.world.scene.pose(body)?.to_world(DVec3::from_array(point)).to_array())
+    }
+
+    /// Speed of the centre of mass and spin.
+    pub(crate) fn set_velocity(&mut self, body: u64, speed: [f64; 3], spin: [f64; 3]) {
+        self.world.scene.set_velocity(body, DVec3::from_array(speed), DVec3::from_array(spin));
+    }
+
+    pub(crate) fn weightless(&mut self, body: u64, on: bool) {
+        self.world.scene.weightless(body, on);
+    }
+
+    /// Fixed where it is, as by a fixed constraint to the world.
+    pub(crate) fn hold_still(&mut self, body: u64, on: bool) {
+        self.world.scene.hold_still(body, on);
+    }
+
     /// Поворот тела кватернионом `[x, y, z, w]`.
     pub fn rotation(&self, body: u64) -> Option<[f64; 4]> {
         self.world.scene.pose(body).map(|p| p.rotation.to_array())
+    }
+
+    /// Где точка участка `at` тела `child` и как оно повёрнуто — в сетке участка `parent`.
+    pub fn relative(&self, child: u64, parent: u64, at: [f64; 3]) -> Option<([f64; 3], [f64; 4])> {
+        let base = |id: u64| self.world.subs.get(&id).and_then(|s| s.plot).map(|b| b.as_dvec3());
+        let (c, p) = (self.world.scene.pose(child)?, self.world.scene.pose(parent)?);
+        let at = p.to_local(c.to_world(DVec3::from_array(at) - base(child)?)) + base(parent)?;
+        Some((at.to_array(), (p.rotation.inverse() * c.rotation).to_array()))
     }
 
     /// Подвести `child` к `parent`: точка участка `at` должна прийти в точку участка `to`, а поворот
@@ -168,6 +216,16 @@ impl Bodies<'_> {
         self.world.scene.hold(None, body, goal, point, turn)
     }
 
+    /// Подвести `child` к `parent` за этот тик: точка участка `at` приходит в точку участка `to`, поворот
+    /// `child` в сетке `parent` становится `turn`. Двигаются оба, по массам и моментам; друг с другом
+    /// тела в это время не сталкиваются. Звать каждый тик.
+    pub fn pull_together(&mut self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> bool {
+        let base = |id: u64| self.world.subs.get(&id).and_then(|s| s.plot).map(|b| b.as_dvec3());
+        let (Some(own), Some(home)) = (base(child), base(parent)) else { return false };
+        let turn = rapier3d_f64::glamx::DQuat::from_array(turn).normalize();
+        self.world.scene.pull(parent, child, DVec3::from_array(to) - home, DVec3::from_array(at) - own, turn, TICK)
+    }
+
     fn docked(&self, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> Option<(DVec3, rapier3d_f64::glamx::DQuat)> {
         let base = self.world.subs.get(&child)?.plot?;
         let goal = DVec3::from_array(self.to_world(parent, to)?);
@@ -176,7 +234,7 @@ impl Bodies<'_> {
     }
 
     /// Поставить `child` как в [`draw_together`](Self::draw_together) и сделать его блоки блоками `parent`.
-    /// `false` — место занято, тела остались порознь.
+    /// Блоки встают поверх чужих, как у Simulated.
     pub fn merge(&mut self, host: &mut dyn ServerHost, child: u64, parent: u64, at: [f64; 3], to: [f64; 3], turn: [f64; 4]) -> bool {
         let Some((origin, rotation)) = self.docked(child, parent, at, to, turn) else { return false };
         let Some(base) = self.world.subs.get(&parent).and_then(|s| s.plot) else { return false };
@@ -184,7 +242,7 @@ impl Bodies<'_> {
             return false;
         }
         self.world.scene.set_pose(child, origin, rotation);
-        crate::bearing::merge_into(host, self.dimension, self.world, self.level, child, parent, base, false)
+        crate::bearing::merge_into(host, self.dimension, self.world, self.level, child, parent, base, false, true)
     }
 
     /// Ускорение свободного падения (вниз), м/с².
@@ -234,8 +292,12 @@ pub fn air_pressure(y: f64, top: f64) -> f64 {
 
 /// То же для кадра между тиками (`partial`): туда игра рисует саму постройку.
 pub fn shown_frame(point: [f64; 3], partial: f32) -> [f64; 3] {
+    shown_on(DVec3::from_array(point).floor().as_ivec3(), point, partial)
+}
+
+/// То же для точки рядом с клеткой `cell`: она едет с её телом.
+pub(crate) fn shown_on(cell: IVec3, point: [f64; 3], partial: f32) -> [f64; 3] {
     let at = DVec3::from_array(point);
-    let cell = at.floor().as_ivec3();
     let (body, local) = crate::kinetics::client_key(cell);
     match crate::client::frame_pose(body, f64::from(partial)) {
         Some(pose) if body != 0 => pose.to_world(local.as_dvec3() + (at - cell.as_dvec3())).to_array(),

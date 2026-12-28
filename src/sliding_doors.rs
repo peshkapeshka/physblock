@@ -90,18 +90,11 @@ pub(crate) fn mounted_change(h:&mut dyn ServerHost,l:LevelRef,p:IVec3,open:bool)
    prop(&state_at(h,l,p),"open")==Some(if open{"true"}else{"false"})
 }
 fn noise(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, open: bool, vol: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        if open {
+    crate::sounds::play(h, l, if open {
             "minecraft:block.iron_door.open"
         } else {
             "minecraft:block.iron_door.close"
-        },
-        (p.as_dvec3() + 0.5).to_array(),
-        SoundSource::Blocks,
-        vol,
-        pitch,
-    );
+        }, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, vol, pitch);
 }
 fn event(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, b: bool, src: Option<EntityRef>) {
     l.game_event(

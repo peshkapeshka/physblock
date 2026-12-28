@@ -115,7 +115,7 @@ pub(crate) fn loot(host: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_
     if !host.block_state_string(state).is_some_and(|s| cloth(block_of(&s))) {
         return;
     }
-    let Some(data) = level_of(host, e.context.dimension).and_then(|l| host.block_entity(l, at)).and_then(|b| b.data(host)) else { return };
+    let Some(data) = crate::dropped_data(host, e.context.dimension, at) else { return };
     let Some(Tag::Compound(mut c)) = data.get(&AUTO.into()).cloned() else { return };
     if requester::Config::read(host, &c).stacks.is_empty() {
         return;
@@ -239,7 +239,7 @@ impl List {
     }
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, id: &str, volume: f32, pitch: f32) {
-    let _ = l.play_sound(h, id, arr(p.as_dvec3() + 0.5), SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(h, l, id, arr(p.as_dvec3() + 0.5), SoundSource::Blocks, volume, pitch);
 }
 fn deny(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, user: PlayerRef, key: &str) {
     stocklink::status(
@@ -644,7 +644,7 @@ impl BlockEntityPart for Cloth {
             if !block {
                 draw.rotate_about([0., 1., 0.], -angle, [0.; 3]);
             }
-            beltinv::draw_stack(draw, s, block, 1, 0, 0);
+            beltinv::draw_stack(h, draw, s, block, 1, 0, crate::client::drawn_center(p), beltinv::Surface::Shown);
             draw.pop();
         }
         draw.pop();
@@ -722,7 +722,7 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     let refs = ids.each_ref().map(String::as_str);
     let ty = r.block_entity_type("create:table_cloth").blocks(&refs).build();
     if let Err(e) = r.block_entity_part(&ty, Cloth) {
-        eprintln!("physblock: скатерти: {e:?}");
+        eprintln!("physblock: table cloths: {e:?}");
     }
     for id in refs {
         let key = r.block_key(id);

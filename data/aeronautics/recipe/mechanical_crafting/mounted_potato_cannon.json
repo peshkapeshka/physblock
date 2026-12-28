@@ -1,0 +1,21 @@
+{
+  "type": "create:mechanical_crafting",
+  "accept_mirrored": true,
+  "category": "misc",
+  "pattern": [
+    "SR  ",
+    "KCPP",
+    "SR  "
+  ],
+  "key": {
+    "C": "create:cogwheel",
+    "K": "minecraft:dried_kelp_block",
+    "P": "create:fluid_pipe",
+    "R": "#c:dusts/redstone",
+    "S": "#c:plates/copper"
+  },
+  "result": {
+    "count": 1,
+    "id": "aeronautics:mounted_potato_cannon"
+  }
+}

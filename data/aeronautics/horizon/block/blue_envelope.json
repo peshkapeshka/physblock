@@ -1,0 +1,10 @@
+{
+  "template": "minecraft:blue_wool",
+  "properties": {
+    "hardness": 0.8,
+    "explosion_resistance": 0.8,
+    "requires_tool": false,
+    "sounds": "minecraft:blue_wool",
+    "map_color": 25
+  }
+}

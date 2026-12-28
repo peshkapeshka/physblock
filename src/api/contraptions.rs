@@ -105,6 +105,11 @@ pub trait Actor: Send + Sync {
     fn tick(&self, host: &mut dyn ServerHost, actor: &mut ActorContext<'_>) {
         let _ = (host, actor);
     }
+
+    /// Блок только что выключили панелью управления (`onDisabledByControls`): `tick` дальше не зовётся.
+    fn disabled(&self, host: &mut dyn ServerHost, actor: &mut ActorContext<'_>) {
+        let _ = (host, actor);
+    }
 }
 
 /// Рабочий блок сейчас.
@@ -121,6 +126,8 @@ pub struct ActorContext<'a> {
     pub facing: [f64; 3],
     /// Перемещение рабочей точки за тик, в блоках.
     pub motion: [f64; 3],
+    /// Поезд стоит на станции или кабина лифта — на этаже: там сами открываются двери Create.
+    pub at_stop: bool,
     stall: bool,
     cells: &'a [IVec3],
     carts: &'a [u128],
@@ -175,6 +182,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &crate::LevelWorld, 
             continue;
         }
         let mut storage = None;
+        let mut stop = None;
         for v in &sub.visuals {
             let Some(state) = host.block_state_string(v.state) else { continue };
             let block = block_of(&state);
@@ -184,15 +192,15 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &crate::LevelWorld, 
             let Some(pose) = world.scene.pose(id) else { continue };
             let key = (dim.to_owned(), id, v.local);
             seen.insert(key.clone());
-            if !crate::controls::actor_enabled(dim, cell, block) {
-                LAST.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+            let enabled = crate::controls::actor_enabled(dim, cell, block);
+            if !enabled && LAST.lock().unwrap_or_else(|e| e.into_inner()).remove(&key).is_none() {
                 continue;
             }
             let view = State::new(&state);
             let facing = pose.rotation * vec_of(view.facing().unwrap_or(Direction::North)).as_dvec3();
             let point = pose.to_world(v.local.as_dvec3() + 0.5) + facing * actor.reach(&view);
             let at = point.floor().as_ivec3();
-            let before = LAST.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (at, point));
+            let before = if enabled { LAST.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (at, point)) } else { None };
             let motion = before.map_or(DVec3::ZERO, |(_, p)| point - p);
             let (cells, carts) = storage.get_or_insert_with(|| (transport::storage_cells(&*host, world, id), crate::cart::cargo_bearers(host, level, dim, world, id)));
             let mut cx = ActorContext {
@@ -203,10 +211,15 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &crate::LevelWorld, 
                 point: point.to_array(),
                 facing: facing.to_array(),
                 motion: motion.to_array(),
+                at_stop: *stop.get_or_insert_with(|| crate::railway::train::doors::at_stop(dim, world, id, sub)),
                 stall: false,
                 cells,
                 carts,
             };
+            if !enabled {
+                actor.disabled(host, &mut cx);
+                continue;
+            }
             if before.is_none_or(|(c, _)| c != at) {
                 actor.visit(host, &mut cx, at.to_array());
             }

@@ -117,7 +117,7 @@ pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> b
     let train = client::is_train(hit.body);
     let block = held.as_ref().is_some_and(|s| host.item_block(s.item()).is_some());
     let sneaking = player.entity().is_shift_key_down(host).unwrap_or(false);
-    let ours = create_click(&state, &held_id, train) && !(block && (sneaking || train));
+    let ours = (create_click(&state, &held_id, train) || crate::api::clicks::needs_player(kinetics::block_of(&state))) && !(block && (sneaking || train));
     let target = foreign(&state) || ours;
     if !target && !foreign(&held_id) && !crate::api::clicks::acts(&held_id) {
         return false;

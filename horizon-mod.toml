@@ -89,6 +89,31 @@ bindings = [
     { name = "g", ty = "&horizon_client::lan::guest::Guest", value = "g" },
 ]
 
+# То же для верстака и станций: у их окон нет блок-сущности, и расстояние проверяет другая функция.
+[[native.mixin]]
+id = "body_table_reach"
+target = "horizon_client::game::lan_crafting::Game::lan_table_valid"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_table_reach.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "g", ty = "&Guest", value = "g" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
+[[native.mixin]]
+id = "body_station_reach"
+target = "horizon_client::game::lan_stations::Game::lan_station_valid"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_station_reach.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "g", ty = "&horizon_client::lan::guest::Guest", value = "g" },
+    { name = "gs", ty = "&GuestStation", value = "gs" },
+]
+
 # Клиент: выброшенные предметы. Клиент сам ведёт их полёт между поправками сервера;
 # перед его тиком каждому предмету у тела ставится та же скорость, что и на сервере.
 [[native.mixin]]
@@ -624,6 +649,37 @@ helper = "src/mixins/body_level_sound.rs"
 bindings = [
     { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
     { name = "sound", ty = "&LevelSound<'_>", value = "&sound" },
+]
+
+# Песня проигрывателя в игре стоит на месте блока; двигать её через SDK нельзя — номер звука знает только игра.
+[[native.mixin]]
+id = "body_song_start"
+target = "horizon_client::game::jukebox::Game::play_song"
+kind = "RETURN"
+helper = "src/mixins/body_song_start.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+    { name = "song", ty = "&Song", value = "s" },
+    { name = "out", ty = "()", value = "$value" },
+]
+
+[[native.mixin]]
+id = "body_songs"
+target = "horizon_client::game::jukebox::Game::update_song_volumes"
+kind = "HEAD"
+helper = "src/mixins/body_songs.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+]
+
+[[native.mixin]]
+id = "body_music"
+target = "horizon_client::game::lan_particles::Game::flush_lan_particles"
+kind = "HEAD"
+helper = "src/mixins/body_music.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
 ]
 
 [[native.mixin]]

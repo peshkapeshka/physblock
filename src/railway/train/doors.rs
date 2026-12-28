@@ -131,6 +131,20 @@ pub(crate) fn contraptions(h: &mut dyn ServerHost, l: LevelRef, dim: &str, w: &L
     }
 }
 
+/// Стоит ли поезд на станции, а лифт — на этаже (`SlidingDoorMovementBehaviour.shouldOpen` без вида дверей).
+pub(crate) fn at_stop(dim: &str, w: &LevelWorld, body: u64, sub: &SubLevel) -> bool {
+    let Some(plot) = sub.plot else { return false };
+    if crate::actors::stalled(dim, body) || transport::stalled(dim, body) {
+        return false;
+    }
+    if let Some(train) = sub.train {
+        return super::stopped_at_station(dim, train);
+    }
+    let Some(pose) = w.scene.pose(body) else { return false };
+    let still = w.scene.point_velocity(body, pose.to_world(DVec3::ZERO)).length() * DT < 1.0 / 128.0;
+    crate::controls::elevator_floor(dim, plot, still).is_some()
+}
+
 fn drive(h: &mut dyn ServerHost, l: LevelRef, dim: &str, sub: &SubLevel, f: &Frame) {
     for v in &sub.visuals {
         if !crate::sliding_doors::is_door(&block_id(h, v.state)) {

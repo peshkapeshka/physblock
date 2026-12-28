@@ -1615,6 +1615,16 @@ impl Scene {
         id
     }
 
+    /// Нижнее тело цепочки шарниров, на которой держится `id`, с любыми шарнирами (`root_carrier` на
+    /// подшипниках аддонов останавливается).
+    pub fn chain_root(&self, mut id: u64) -> u64 {
+        for _ in 0..16 {
+            let Some(parent) = self.hinges.values().find(|h| h.child == id).and_then(|h| h.parent) else { break };
+            id = parent;
+        }
+        id
+    }
+
     /// Тело и всё, что держится на нём подшипниками, поршнями и шкивами.
     pub fn carried(&self, id: u64) -> Vec<u64> {
         let mut out = vec![id];

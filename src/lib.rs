@@ -391,6 +391,8 @@ struct LevelWorld {
     ghosts: Vec<Ghost>,
     /// Секции мира, прочитанные, пока их чанк не был загружен (считаются сплошными).
     provisional: HashSet<IVec3>,
+    /// Тела из сохранения стоят, пока не готовы их участки и шарниры: тик загрузки, скорость, вращение.
+    waking: HashMap<u64, (u64, DVec3, DVec3)>,
     /// Последний толчок рукой каждого игрока (тик).
     punches: HashMap<PlayerRef, u64>,
     /// Звуки ударов: (тело или мир, клетка) → тик последнего звука.
@@ -413,6 +415,7 @@ impl LevelWorld {
             bumps: HashMap::new(),
             punches: HashMap::new(),
             provisional: HashSet::new(),
+            waking: HashMap::new(),
             top_y: 320.0,
         }
     }
@@ -1401,6 +1404,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let floating: HashMap<u64, Vec<(levitation::Floating, Vec<IVec3>)>> =
         world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
 
+    wake_saved(world);
     // 3a. Шаг физики.
     prof("tw: паруса", tp);
     tp = std::time::Instant::now();
@@ -1527,7 +1531,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let ids = world.scene.body_ids();
     for id in &ids {
         let Some(pose) = world.scene.pose(*id) else { continue };
-        let asleep = world.scene.is_sleeping(*id);
+        let waking = world.waking.get(id).map(|(_, lin, ang)| (*lin, *ang));
+        let asleep = waking.is_none() && world.scene.is_sleeping(*id);
+        // Части одной постройки — в один тик: записанные порознь, на ходу они разошлись бы, и угол
+        // створки после загрузки был бы другим.
+        let whole = world.scene.chain_root(*id);
         let Some(sub) = world.subs.get_mut(id) else { continue };
         for v in &mut sub.visuals {
             // Доехал поршнем: ещё один тик считается едущим (клиент дорисует), потом сдвиг забыт.
@@ -1535,11 +1543,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
                 v.slide = None;
             }
         }
-        let due = sub.last_pose.is_none() || asleep || tick.wrapping_add(*id) % 20 == 0;
+        let due = sub.last_pose.is_none() || asleep || tick.wrapping_add(whole) % 20 == 0;
         if !due {
             continue;
         }
-        let motion = if asleep { None } else { motion_tag(world.scene.linvel(*id), world.scene.angvel(*id)) };
+        let motion = if asleep { None } else { waking.map_or_else(|| motion_tag(world.scene.linvel(*id), world.scene.angvel(*id)), |(lin, ang)| motion_tag(lin, ang)) };
         if motion != sub.motion_tag {
             if let Some(d) = sub.visuals.iter().find_map(|v| v.display) {
                 if let Some(old) = &sub.motion_tag {
@@ -2009,6 +2017,55 @@ fn parse_shape_tag(tag: &str) -> Option<Vec<Box6>> {
         .collect()
 }
 
+/// Отпустить загруженные тела, у которых готовы участки и шарниры. Без шарнира створка и её постройка
+/// падали бы порознь и расталкивали друг друга, и угол створки сбивался при каждом входе в мир.
+fn wake_saved(world: &mut LevelWorld) {
+    /// Столько тиков ждать самое большее.
+    const PATIENCE: u64 = 100;
+    if world.waking.is_empty() {
+        return;
+    }
+    let LevelWorld { waking, subs, scene, tick, .. } = world;
+    waking.retain(|id, _| subs.contains_key(id));
+    let late = |id: &u64, since: u64| {
+        let sub = &subs[id];
+        *tick < since + PATIENCE
+            && (!sub.plot_ready || sub.bearing.is_some_and(|(at, _)| {
+                let key = bearing::joint_key(at, sub.bearing_x.x);
+                !scene.hinge_alive(key) || scene.hinge_child(key) != Some(*id)
+            }))
+    };
+    // Вместе ждут те, кто связан подшипником или касается друг друга; остальных они не держат.
+    let boxes: HashMap<u64, (DVec3, DVec3)> = waking.keys().filter_map(|id| Some((*id, scene.body_aabb(*id)?))).collect();
+    let near = |a: &u64, b: &u64| {
+        let (Some(a), Some(b)) = (boxes.get(a), boxes.get(b)) else { return false };
+        a.0.cmple(b.1 + 1.0).all() && b.0.cmple(a.1 + 1.0).all()
+    };
+    let holds = |a: &u64, b: &u64| {
+        let (Some(base), Some((at, _))) = (subs[a].plot, subs[b].bearing) else { return false };
+        subs[a].visuals.iter().any(|v| base + v.local == at)
+    };
+    let mut held: Vec<u64> = waking.iter().filter(|(id, w)| late(id, w.0)).map(|(id, _)| *id).collect();
+    let mut free: Vec<u64> = waking.keys().filter(|id| !held.contains(id)).copied().collect();
+    while let Some(at) = held.pop() {
+        free.retain(|id| {
+            let tied = near(&at, id) || holds(&at, id) || holds(id, &at);
+            if tied {
+                held.push(*id);
+            }
+            !tied
+        });
+    }
+    for id in free {
+        let Some((_, lin, ang)) = waking.remove(&id) else { continue };
+        // Тем временем тело могла забрать вагонетка: она ведёт его сама.
+        if subs[&id].cart.is_none() {
+            scene.set_carried(id, false);
+            scene.set_velocity(id, lin, ang);
+        }
+    }
+}
+
 /// Восстановить тела из display-сущностей, сохранённых вместе с миром.
 ///
 /// Все display-сущности одного тела стоят в его центре масс с одинаковым поворотом, а
@@ -2241,6 +2298,11 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             }
         }
         let Some(world) = st.worlds.get_mut(dim) else { break };
+        if sub.plot.is_some() && sub.cart.is_none() {
+            world.scene.set_velocity(id, DVec3::ZERO, DVec3::ZERO);
+            world.scene.set_carried(id, true);
+            world.waking.insert(id, (tick, lin0, ang0));
+        }
         world.subs.insert(id, sub);
         made += 1;
     }
@@ -5181,6 +5243,83 @@ fn _types(_: EntityRef) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Постройка из сохранения: корпус со створкой на его подшипнике, рядом ящик и вдали ещё тело.
+    fn loaded_world() -> (LevelWorld, [u64; 4]) {
+        let mut world = LevelWorld::new();
+        let state: BlockState = mod_api::BlockStateRecord::new(mod_api::__private::parts_installation::block_key(703), 0).into();
+        let plot = |i: i32| IVec3::new(1_000_000 + 512 * i, 64, 0);
+        let mut add = |i: i32, at: DVec3, q: DQuat, bearing: Option<(IVec3, IVec3)>| {
+            let spec = BlockSpec { local: IVec3::ZERO, boxes: vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]], material: material_for("minecraft:stone") };
+            let id = world.scene.add_body(&[spec], at, q, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let mut sub = SubLevel::new(vec![Visual { local: IVec3::ZERO, state, uid: 0, display: None, slide: None, light: None }], DVec3::ZERO);
+            sub.plot = Some(plot(i));
+            sub.bearing = bearing;
+            world.scene.set_carried(id, true);
+            world.waking.insert(id, (0, DVec3::X, DVec3::ZERO));
+            world.subs.insert(id, sub);
+            id
+        };
+        let q = DQuat::from_rotation_y(0.5);
+        // Створка стоит на корпусе, повёрнутая на полрадиана вокруг вертикали, и чуть заходит в него.
+        let flap_at = DVec3::new(0.5, 100.98, 0.5) - q * DVec3::new(0.5, 0.0, 0.5);
+        let ids = [
+            add(0, DVec3::new(0.0, 100.0, 0.0), DQuat::IDENTITY, None),
+            add(1, flap_at, q, Some((plot(0), IVec3::ZERO))),
+            add(2, DVec3::new(1.5, 100.0, 0.0), DQuat::IDENTITY, None),
+            add(3, DVec3::new(500.0, 100.0, 0.0), DQuat::IDENTITY, None),
+        ];
+        (world, ids)
+    }
+
+    #[test]
+    fn a_loaded_structure_waits_for_its_bearing_and_keeps_the_angle() {
+        let (mut world, [hull, flap, crate_, far]) = loaded_world();
+        let start = [hull, flap, crate_].map(|id| world.scene.pose(id).unwrap());
+        for sub in world.subs.values_mut() {
+            sub.plot_ready = true;
+        }
+        for _ in 0..10 {
+            world.tick += 1;
+            wake_saved(&mut world);
+            world.scene.step(DT, SUBSTEPS);
+        }
+        // Шарнира ещё нет: корпус, створка и ящик рядом стоят, далёкое тело их не ждёт.
+        for (id, was) in [hull, flap, crate_].into_iter().zip(start) {
+            let now = world.scene.pose(id).unwrap();
+            assert!((now.origin - was.origin).length() < 1e-9 && now.rotation.angle_between(was.rotation) < 1e-6, "{now:?}");
+        }
+        assert!(world.scene.pose(far).unwrap().origin.y < 99.5 && !world.waking.contains_key(&far));
+        let key = bearing::joint_key(world.subs[&flap].bearing.unwrap().0, 0);
+        assert!(world.scene.add_hinge(key, Some(hull), flap, DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.5, 0.0, 0.5), DVec3::Y));
+        wake_saved(&mut world);
+        assert!(world.waking.is_empty());
+        assert!((world.scene.linvel(hull) - DVec3::X).length() < 1e-9, "скорость из сохранения");
+        for _ in 0..20 {
+            world.scene.step(DT, SUBSTEPS);
+        }
+        assert!((world.scene.hinge_angle(key).unwrap() - 0.5).abs() < 1e-3, "{:?}", world.scene.hinge_angle(key));
+        assert!(world.scene.pose(hull).unwrap().origin.y < 99.0);
+    }
+
+    #[test]
+    fn a_loaded_body_is_not_held_forever() {
+        let (mut world, [hull, flap, crate_, far]) = loaded_world();
+        for id in [hull, crate_] {
+            world.subs.get_mut(&id).unwrap().plot_ready = true;
+        }
+        // Участок створки не грузится, а далёкое тело успели убрать.
+        world.subs.remove(&far);
+        world.scene.remove_body(far);
+        world.tick = 99;
+        wake_saved(&mut world);
+        assert_eq!(world.waking.len(), 3);
+        world.tick = 100;
+        wake_saved(&mut world);
+        assert!(world.waking.is_empty());
+        world.scene.step(DT, SUBSTEPS);
+        assert!(world.scene.linvel(flap).y < 0.0);
+    }
 
     #[test]
     fn nbt_from_state_string() {

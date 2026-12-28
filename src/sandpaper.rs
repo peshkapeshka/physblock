@@ -287,7 +287,7 @@ impl mod_api::ItemPart for SandPaper {
                 let (new, event) = scraped(&*h, &state)?;
                 let at = (IVec3::from_array(e.pos).as_dvec3() + 0.5).to_array();
                 let pitch = 1.0 + (fx::rand() as f32 * 0.5 - 1.0) / 5.0;
-                let _ = level.play_sound(h, "create:sanding_long", at, SoundSource::Blocks, 1.0, pitch);
+                crate::sounds::play(h, level, "create:sanding_long", at, SoundSource::Blocks, 1.0, pitch);
                 let _ = level.level_event(h, event, e.pos, 0);
                 if let Some(id) = h.block_state_id(&new) {
                     let _ = level.set_block(h, e.pos, id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS);

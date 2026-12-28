@@ -283,7 +283,7 @@ pub fn step_items<S>(
         }
         it.pos += mv;
         // К середине ремня.
-        let ds = -it.side;
+        let ds = target_side(it.angle) - it.side;
         let step = ds * mv.abs() * 6.0;
         it.side += if step.abs() > ds.abs() { ds } else { step };
         match reached {
@@ -508,7 +508,13 @@ pub(crate) fn try_insert(host: &dyn ServerHost, dim: &str, level: LevelRef, spee
         if !can_insert(&inv.items, idx, side, &chain.belt, speed) {
             return false;
         }
-        inv.items.push(inserted(data.clone(), idx, side, &chain.belt, speed));
+        let mut it = inserted(data.clone(), idx, side, &chain.belt, speed);
+        it.angle = angle_for(host, data);
+        if side.y != 0 {
+            it.side = target_side(it.angle);
+            it.prev_side = it.side;
+        }
+        inv.items.push(it);
         inv.chain = Some(chain);
         inv.save = true;
         s.dirty.insert(dim.to_owned());
@@ -631,6 +637,7 @@ pub(crate) fn server_tick(
                         crate::mech::fan_processed(h, level, fan);
                         for data in stacks {
                             let mut new = it.clone();
+                            new.angle = angle_for(&*h, &data);
                             new.data = data;
                             new.uid = new_uid();
                             new.locked = false;
@@ -1214,7 +1221,7 @@ pub(crate) fn draw_items(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEnt
         for it in items {
             let Some(stack) = crate::ponder::show::stack(host, &it.data) else { continue };
             let block = item_is_3d(host, &it.data.id, stack.item());
-            draw_on_belt(draw, &chain, idx, IVec3::from_array(p), it, &stack, block, it.data.count);
+            draw_on_belt(host, draw, &chain, idx, IVec3::from_array(p), it, &stack, block, it.data.count);
         }
         return;
     }
@@ -1224,13 +1231,13 @@ pub(crate) fn draw_items(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEnt
         let Some(chain) = cb.chain else { return };
         for it in &cb.items {
             let Some(stack) = &it.data.stack else { continue };
-            draw_on_belt(draw, &chain, idx, seg, it, stack, it.data.block, it.data.count);
+            draw_on_belt(host, draw, &chain, idx, seg, it, stack, it.data.block, it.data.count);
         }
     })
 }
 /// Один предмет ремня, если он сейчас над сегментом `idx`.
 #[allow(clippy::too_many_arguments)]
-fn draw_on_belt<S>(draw: &mut dyn mod_api::BlockEntityDrawContext, chain: &Chain, idx: i32, seg: IVec3, it: &Item<S>, stack: &ItemStack, block: bool, count: u32) {
+fn draw_on_belt<S>(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, chain: &Chain, idx: i32, seg: IVec3, it: &Item<S>, stack: &ItemStack, block: bool, count: u32) {
     let partial = draw.partial();
     let f = chain.belt.facing_vec().as_vec3();
     let vert = verticality(&chain.belt) as f32;
@@ -1248,9 +1255,15 @@ fn draw_on_belt<S>(draw: &mut dyn mod_api::BlockEntityDrawContext, chain: &Chain
     let on_slope = vert != 0.0 && o >= 0.5 && o <= chain.len as f32 - 0.5;
     if on_slope {
         // Вдоль наклона: ось поперёк ремня (facing × вверх).
-        draw.rotate_about([-f.z, 0.0, f.x], 45.0 * vert, [0.0; 3]);
+        // Upright items stay so; all are lifted by an eighth along it (`slopeOffset`).
+        let upright = is_upright(host, stack);
+        if !upright {
+            draw.rotate_about([-f.z, 0.0, f.x], 45.0 * vert, [0.0; 3]);
+        }
+        draw.translate([0.0, 0.125, 0.0]);
     }
-    draw_stack(draw, stack, block, count, it.angle, it.uid);
+    let at = crate::client::drawn_center(seg) + base.as_dvec3() - 0.5;
+    draw_stack(host, draw, stack, block, count, it.angle, at, Surface::Belt);
     draw.pop();
 }
 
@@ -1321,26 +1334,155 @@ fn model_is_3d(host: &dyn Host, id: &str) -> Option<bool> {
     None
 }
 
-pub(crate) fn draw_stack(draw: &mut dyn mod_api::BlockEntityDrawContext, stack: &ItemStack, block: bool, count: u32, angle: i32, uid: u32) {
-    let copies = ((count.max(1) as f32).log2() as i32) / 2;
+/// `BeltHelper.isItemUpright`: bottles, bowls, cakes and whatever holds a fluid stand on belts.
+pub(crate) fn is_upright(host: &dyn Host, stack: &ItemStack) -> bool {
+    use crate::filters::{in_tag, item_fluids};
+    (in_tag(host, stack, "create:upright_on_belt") || item_fluids(host, stack).is_some())
+        && !in_tag(host, stack, "create:not_upright_on_belt")
+}
+
+/// The angle a `TransportedItemStack` starts with.
+pub(crate) fn angle_for(host: &dyn Host, stack: &ItemStack) -> i32 {
+    if crate::package::is_package(host, stack) {
+        (crate::fx::rand() * 4.0) as i32 * 90 + (crate::fx::rand() * 20.0) as i32 - 10
+    } else if is_upright(host, stack) {
+        180
+    } else {
+        (crate::fx::rand() * 360.0) as i32
+    }
+}
+
+/// `getTargetSideOffset`.
+fn target_side(angle: i32) -> f32 {
+    (angle - 180) as f32 / (360.0 * 3.0)
+}
+
+/// `java.util.Random`, for the small offsets of stacked blocks.
+#[derive(Clone, Copy)]
+pub(crate) struct JavaRandom(u64);
+impl JavaRandom {
+    pub(crate) fn new(seed: i64) -> Self {
+        Self((seed as u64 ^ 0x5_DEEC_E66D) & ((1 << 48) - 1))
+    }
+    pub(crate) fn next_float(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(0x5_DEEC_E66D).wrapping_add(0xB) & ((1 << 48) - 1);
+        (self.0 >> 24) as f32 / (1 << 24) as f32
+    }
+}
+
+/// The turn that shows an upright item at `at` (in the world) to the camera, in degrees.
+fn to_camera(host: &dyn ClientHost, at: DVec3) -> f32 {
+    let Some(c) = host.camera() else { return 0.0 };
+    let d = at - DVec3::from_array(c.position);
+    d.x.atan2(d.z).to_degrees() as f32 + 180.0
+}
+
+/// How a stack lies: `BeltRenderer.renderItem`, `DepotRenderer.renderItem` or `ItemDrainRenderer`.
+#[derive(Clone, Copy)]
+pub(crate) enum Surface {
+    Belt,
+    /// With its `Random`.
+    Depot(JavaRandom),
+    /// `alwaysUpright`: goods on a table cloth.
+    Shown,
+    /// Rolling over the drain: which way it goes, and how far it is.
+    Drain(IVec3, f32),
+}
+
+/// The angle of the finished item `i` around a depot, and its `Random` after that.
+pub(crate) fn depot_angle(host: &dyn Host, stack: &ItemStack, i: i32) -> (i32, JavaRandom) {
+    let mut r = JavaRandom::new(i64::from(i) + 1);
+    let angle = (360.0 * r.next_float()) as i32;
+    (if is_upright(host, stack) { angle + 90 } else { angle }, r)
+}
+
+/// A stack on a belt, depot or drain. The origin is the middle of the surface; `at` is its place in the world.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw_stack(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext, stack: &ItemStack, block: bool, count: u32, angle: i32, at: DVec3, on: Surface) {
+    const X: [f32; 3] = [1.0, 0.0, 0.0];
+    const Y: [f32; 3] = [0.0, 1.0, 0.0];
+    const Z: [f32; 3] = [0.0, 0.0, 1.0];
+    let shown = matches!(on, Surface::Shown);
+    let upright = is_upright(host, stack) || shown && !block;
+    let package = crate::package::is_package(host, stack) && !shown && !matches!(on, Surface::Drain(..));
+    let near = || host.camera().is_none_or(|c| at.distance(DVec3::from_array(c.position)) < 16.0);
+    let copies = if matches!(on, Surface::Belt) && !near() { 0 } else { count.max(1).ilog2() / 2 };
+    let mut r = match on {
+        Surface::Belt => JavaRandom::new(i64::from(angle)),
+        Surface::Depot(r) => r,
+        Surface::Drain(..) | Surface::Shown => JavaRandom::new(0),
+    };
+    let turn = |draw: &mut dyn mod_api::BlockEntityDrawContext, axis, degrees| draw.rotate_about(axis, degrees, [0.0; 3]);
     draw.push();
+    match on {
+        Surface::Belt if upright => {
+            turn(draw, Y, to_camera(host, at));
+            draw.translate([0.0, 3.0 / 32.0, 1.0 / 16.0]);
+        }
+        Surface::Belt => {}
+        Surface::Depot(_) | Surface::Shown => {
+            turn(draw, Y, angle as f32);
+            if upright {
+                turn(draw, Y, to_camera(host, at));
+                draw.translate([0.0, 3.0 / 32.0, -1.0 / 16.0]);
+            }
+        }
+        Surface::Drain(way, along) => {
+            if upright {
+                draw.translate([0.0, 3.0 / 32.0, 0.0]);
+            }
+            // `insertedFrom` is the side it comes from.
+            let positive = if way.x + way.z > 0 { -1.0 } else { 1.0 };
+            let roll = positive * along * 360.0;
+            let mut away = host.camera().map_or(DVec3::ZERO, |c| at - DVec3::from_array(c.position));
+            if way.x == 0 {
+                turn(draw, X, roll);
+                away = rapier3d_f64::glamx::DQuat::from_rotation_x(f64::from(roll).to_radians()) * away;
+            }
+            if way.z == 0 {
+                turn(draw, Z, -roll);
+                away = rapier3d_f64::glamx::DQuat::from_rotation_z(-f64::from(roll).to_radians()) * away;
+            }
+            if upright {
+                turn(draw, Y, away.z.atan2(-away.x).to_degrees() as f32 - 90.0);
+                draw.translate([0.0, 0.0, -1.0 / 16.0]);
+            }
+        }
+    }
     for i in 0..=copies {
         draw.push();
-        draw.rotate_about([0.0, 1.0, 0.0], angle as f32, [0.0; 3]);
-        if !block {
-            draw.translate([0.0, -0.09375, 0.0]);
-            draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]);
-        } else if i > 0 {
-            let r = (uid.wrapping_mul(31).wrapping_add(i as u32 * 17) % 16) as f32 / 16.0;
-            draw.translate([r * 0.0625 * i as f32, 0.0, (1.0 - r) * 0.0625 * i as f32]);
+        if matches!(on, Surface::Belt) {
+            turn(draw, Y, angle as f32);
         }
-        draw.scale([0.5; 3]);
-        draw.item(stack, ItemDisplayContext::Fixed, None, uid as i32);
+        if !block && !upright {
+            if !matches!(on, Surface::Drain(..)) {
+                draw.translate([0.0, -0.09375, 0.0]);
+            }
+            turn(draw, X, 90.0);
+        }
+        if block && !shown && !(package && matches!(on, Surface::Belt)) {
+            let x = r.next_float() * 0.0625 * i as f32;
+            draw.translate([x, 0.0, r.next_float() * 0.0625 * i as f32]);
+        }
+        if package {
+            draw.translate([0.0, 0.25, 0.0]);
+            draw.scale([1.5; 3]);
+        } else if shown && block {
+            draw.translate([0.0, 1.0 / 16.0, 0.0]);
+            draw.scale([0.755; 3]);
+        } else {
+            draw.scale([0.5; 3]);
+        }
+        draw.item(stack, ItemDisplayContext::Fixed, None, 0);
         draw.pop();
-        if !block {
-            draw.rotate_about([0.0, 1.0, 0.0], 10.0, [0.0; 3]);
+        if upright {
+            draw.translate([0.0, 0.0, -1.0 / 16.0]);
+        } else {
+            if !block {
+                turn(draw, Y, 10.0);
+            }
+            draw.translate([0.0, if block { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
         }
-        draw.translate([0.0, if block { 1.0 / 64.0 } else { 1.0 / 16.0 }, 0.0]);
     }
     draw.pop();
 }

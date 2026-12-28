@@ -89,14 +89,7 @@ pub(crate) fn takes(
         && can_ring(h, l, c.pos, s)
 }
 fn play(h: &mut dyn ServerHost, l: LevelRef, p: [i32; 3], s: &str, volume: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        s,
-        (IVec3::from_array(p).as_dvec3() + 0.5).to_array(),
-        SoundSource::Blocks,
-        volume,
-        pitch,
-    );
+    crate::sounds::play(h, l, s, (IVec3::from_array(p).as_dvec3() + 0.5).to_array(), SoundSource::Blocks, volume, pitch);
 }
 fn ring(
     h: &mut dyn ServerHost,

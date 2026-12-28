@@ -299,6 +299,14 @@ pub(super) fn read_sealed(path: &Path) -> Option<Tag> {
     File::open(path).ok()?.take(MAX_FILE + 1).read_to_end(&mut b).ok()?;
     (b.len() <= MAX_FILE as usize).then(|| decode_wire(&b))?
 }
+/// Makes a rename in `dir` durable. Windows has no such call: a folder cannot be opened as a file
+/// there, and NTFS writes renames to its own journal.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    if cfg!(windows) {
+        return fs::metadata(dir).map(|_| ());
+    }
+    File::open(dir)?.sync_all()
+}
 fn write_bytes(root: &Path, path: &Path, bytes: &[u8]) -> bool {
     let Some(dir) = path.parent() else {
         return false;
@@ -315,11 +323,11 @@ fn write_bytes(root: &Path, path: &Path, bytes: &[u8]) -> bool {
         f.write_all(bytes)?;
         f.sync_all()?;
         fs::rename(&temp, path)?;
-        File::open(dir)?.sync_all()?;
+        sync_dir(dir)?;
         if let Some(parent) = dir.parent() {
-            File::open(parent)?.sync_all()?;
+            sync_dir(parent)?;
         }
-        File::open(root)?.sync_all()
+        sync_dir(root)
     })()
     .is_ok();
     if !success {
@@ -557,7 +565,7 @@ fn finalize(h: &mut dyn ServerHost, candidates: Vec<String>) {
         let durable = removed
             && j.path
                 .parent()
-                .is_some_and(|dir| File::open(dir).and_then(|f| f.sync_all()).is_ok());
+                .is_some_and(|dir| sync_dir(dir).is_ok());
         if !durable {
             map().insert(dim, State::Ready(Some(j)));
             continue;

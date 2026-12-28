@@ -201,7 +201,7 @@ fn play_effect(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, fluid: &str
         (false, false) => "minecraft:item.bucket.empty",
     };
     let c = p.as_dvec3() + 0.5;
-    let _ = level.play_sound(host, sound, [c.x, c.y, c.z], mod_api::SoundSource::Blocks, 0.3, 1.0);
+    crate::sounds::play(host, level, sound, [c.x, c.y, c.z], mod_api::SoundSource::Blocks, 0.3, 1.0);
     crate::fx::fluid_splash(host, level, p, fluid);
 }
 

@@ -1023,7 +1023,7 @@ fn be_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, nb
     }
     let at = (pos.as_dvec3() + DVec3::splat(0.5)).to_array();
     for (snd, v, pi) in sounds {
-        let _ = level.play_sound(host, snd, at, mod_api::SoundSource::Blocks, v, pi);
+        crate::sounds::play(host, level, snd, at, mod_api::SoundSource::Blocks, v, pi);
     }
 
     let holding = items[SLOT_HELD].is_some();

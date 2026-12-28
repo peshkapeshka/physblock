@@ -429,7 +429,7 @@ fn bell_sound(host: &mut dyn ServerHost, level: LevelRef, b: Bell, at: DVec3) {
         Bell::Peculiar => ("create:peculiar_bell_use", 2.0, 0.94),
         Bell::Haunted => ("create:haunted_bell_use", 4.0, 1.0),
     };
-    let _ = level.play_sound(host, id, (at.floor() + 0.5).to_array(), SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, id, (at.floor() + 0.5).to_array(), SoundSource::Blocks, volume, pitch);
 }
 
 // ───────────────────────── общее хранилище ─────────────────────────

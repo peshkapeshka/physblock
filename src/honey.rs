@@ -52,7 +52,7 @@ pub(crate) fn spawn(host: &mut dyn ServerHost, level: LevelRef, dim: &str, p: Pl
     }
     let at = arr((m.other() + base).as_dvec3() + 0.5);
     for (id, volume, pitch) in [(ADDED, 0.5, 0.95), ("minecraft:entity.item_frame.add_item", 0.75, 1.0)] {
-        let _ = level.play_sound(host, id, at, mod_api::SoundSource::Blocks, volume, pitch);
+        crate::sounds::play(host, level, id, at, mod_api::SoundSource::Blocks, volume, pitch);
     }
     let slot = if hand == Hand::Main { mod_api::EquipmentSlot::MainHand } else { mod_api::EquipmentSlot::OffHand };
     if p.is_creative(&*host) != Some(true) {

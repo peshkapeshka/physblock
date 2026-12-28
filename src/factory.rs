@@ -757,8 +757,8 @@ fn tick_storage_monitor(host: &mut dyn ServerHost, ctx: &Ctx, slot: usize, p: &m
     }
     if !p.satisfied && should_satisfy && demand > 0 {
         let at = (ctx.pos.as_dvec3() + 0.5).to_array();
-        let _ = ctx.level.play_sound(host, "create:confirm", at, mod_api::SoundSource::Blocks, 0.075, 1.0);
-        let _ = ctx.level.play_sound(host, "create:confirm_2", at, mod_api::SoundSource::Blocks, 0.125, 0.575);
+        crate::sounds::play(host, ctx.level, "create:confirm", at, mod_api::SoundSource::Blocks, 0.075, 1.0);
+        crate::sounds::play(host, ctx.level, "create:confirm_2", at, mod_api::SoundSource::Blocks, 0.125, 0.575);
     }
     p.last_level = in_storage;
     p.satisfied = should_satisfy;
@@ -1184,7 +1184,7 @@ fn network_of(stack: &ItemStack) -> Option<u128> {
 
 /// Отказ: предмет не настроен (`tune_before_placing`).
 pub(crate) fn deny_untuned(host: &mut dyn ServerHost, player: u128, level: LevelRef, pos: IVec3) {
-    let _ = level.play_sound(host, "create:deny", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, "create:deny", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
     status(host, player, "factory_panel.tune_before_placing", Vec::new(), None);
 }
 
@@ -1282,7 +1282,7 @@ pub(crate) fn sneak_wrenched(host: &mut dyn ServerHost, player: mod_api::PlayerR
         crate::stockticker::give_back(host, player, stack);
     }
     // `IWrenchable.playRemoveSound`.
-    let _ = level.play_sound(host, "create:wrench_remove", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 0.5 + crate::fx::rand() as f32 * 0.5);
+    crate::sounds::play(host, level, "create:wrench_remove", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 0.5 + crate::fx::rand() as f32 * 0.5);
     if gauge_at(&*host, level, pos).is_some_and(|g| g.active() == 0) {
         let _ = level.destroy_block(host, pos.to_array(), false, None, false);
     }

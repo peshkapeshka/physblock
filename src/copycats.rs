@@ -314,14 +314,7 @@ fn apply(
 }
 
 fn sound(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], sound: &str, vol: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        sound,
-        (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(),
-        mod_api::SoundSource::Blocks,
-        vol,
-        pitch,
-    );
+    crate::sounds::play(h, l, sound, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, vol, pitch);
 }
 fn material_sound(h: &dyn Host, s: &str) -> Option<String> {
     Some(

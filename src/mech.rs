@@ -848,12 +848,17 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         _ => {}
     }
     // GaugeBlock (DirectionalAxisKineticBlock): по оси взгляда — меняется ось вала.
-    if matches!(block, "simulated:rope_winch" | "simulated:rope_connector" | "create:speedometer" | "create:stressometer" | crate::fluids::VALVE | "create:mechanical_piston" | "create:sticky_mechanical_piston" | "create:gantry_carriage" | "create:mechanical_saw" | "create:deployer")
+    if kinetics::prop(state, "axis_along_first").is_some()
         && let Some((axis, _)) = kinetics::prop(state, "facing").and_then(kinetics::facing_axis)
         && axis == face_axis
     {
         let along = kinetics::prop(state, "axis_along_first") == Some("true");
-        return plotsrv::with_prop(state, "axis_along_first", if along { "false" } else { "true" });
+        let next = plotsrv::with_prop(state, "axis_along_first", if along { "false" } else { "true" });
+        // `SawBlock.getRotatedBlockState`.
+        return match kinetics::prop(state, "flipped") {
+            Some(flipped) if face_axis == 1 && !along => plotsrv::with_prop(&next, "flipped", if flipped == "true" { "false" } else { "true" }),
+            _ => next,
+        };
     }
     if crate::contraption::is_chassis(block) {
         return crate::contraption::wrench_rotated(state, kinetics::unit(face_axis)).unwrap_or_else(|| state.to_owned());
@@ -896,7 +901,12 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
             return state.to_owned();
         }
         let (na, ns) = kinetics::axis_sign(clockwise(kinetics::unit(axis) * sign, face_axis));
-        return plotsrv::with_prop(state, "facing", facing_name(na, ns));
+        let turned = plotsrv::with_prop(state, "facing", facing_name(na, ns));
+        // Turned about the vertical, the shaft across goes with it.
+        return match kinetics::prop(state, "axis_along_first") {
+            Some(along) if face_axis == 1 => plotsrv::with_prop(&turned, "axis_along_first", if along == "true" { "false" } else { "true" }),
+            _ => turned,
+        };
     }
     state.to_owned()
 }
@@ -933,7 +943,7 @@ pub(crate) fn jitter() -> f32 {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 struct Wrench;
@@ -2007,7 +2017,7 @@ fn haunt_horse(host: &mut dyn ServerHost, level: LevelRef, ent: EntityRef) {
 }
 
 fn play_as(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, source: mod_api::SoundSource, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), source, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), source, volume, pitch);
 }
 
 /// Действие потока на существо (`FanProcessingType.affectEntity`).
@@ -2521,6 +2531,11 @@ mod tests {
         assert_eq!(wrench_rotated(belt, 1), belt);
         let g = "create:speedometer[axis_along_first=false,facing=up]";
         assert_eq!(wrench_rotated(g, 1), "create:speedometer[axis_along_first=true,facing=up]");
+        // From above the shaft across turns too; an upright saw also flips every other time.
+        assert_eq!(wrench_rotated("create:deployer[axis_along_first=false,facing=north]", 1), "create:deployer[axis_along_first=true,facing=east]");
+        assert_eq!(wrench_rotated("create:deployer[axis_along_first=false,facing=north]", 0), "create:deployer[axis_along_first=false,facing=down]");
+        assert_eq!(wrench_rotated("create:mechanical_saw[axis_along_first=false,facing=up,flipped=false]", 1), "create:mechanical_saw[axis_along_first=true,facing=up,flipped=true]");
+        assert_eq!(wrench_rotated("create:mechanical_saw[axis_along_first=true,facing=up,flipped=true]", 1), "create:mechanical_saw[axis_along_first=false,facing=up,flipped=true]");
         assert_eq!(wrench_rotated("create:mechanical_press[facing=north]", 0), "create:mechanical_press[facing=north]");
         assert_eq!(wrench_rotated("create:mechanical_press[facing=north]", 1), "create:mechanical_press[facing=east]");
         assert_eq!(wrench_rotated("create:hand_crank[facing=up]", 0), "create:hand_crank[facing=north]");

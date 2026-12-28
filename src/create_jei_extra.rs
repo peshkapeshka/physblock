@@ -87,6 +87,7 @@ fn assemble(h: &dyn Host, raw: &Recipe, ru: bool) -> Option<Card> {
                 format!("{spout}: {amount} {unit} {fluid}")
             }
             DisplayStep::Press => tr(ru, "Mechanical press", "Механический пресс").to_owned(),
+            DisplayStep::Cut => tr(ru, "Mechanical saw", "Механическая пила").to_owned(),
         };
         notes.push(format!("{}. {instruction}", i + 1));
     }

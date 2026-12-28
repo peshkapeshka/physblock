@@ -67,7 +67,7 @@ fn grow(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, base: &str) {
         let dim = host.dimension().to_owned();
         if create::set_state_pub(host, &dim, p.to_array(), &new) {
             for (id, volume) in [("minecraft:block.note_block.xylophone", 0.25), ("minecraft:block.copper.hit", 1.)] {
-                let _ = level.play_sound(host, id, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, volume, frequency(pitch));
+                crate::sounds::play(host, level, id, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, volume, frequency(pitch));
             }
         }
         return;
@@ -98,7 +98,7 @@ pub(crate) fn wrenched(
     };
     let dim = host.dimension().to_owned();
     if create::set_state_pub(host, &dim, p.to_array(), &new) {
-        let _ = level.play_sound(host, sound, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1., pitch as f32);
+        crate::sounds::play(host, level, sound, (p.as_dvec3() + 0.5).to_array(), SoundSource::Blocks, 1., pitch as f32);
     }
     Some(InteractionResult::SuccessServer)
 }

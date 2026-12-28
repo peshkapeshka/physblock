@@ -366,7 +366,7 @@ pub(crate) fn edge(h: &dyn Host, l: LevelRef, p: IVec3, s: &str, face: IVec3, hi
     best
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, s: &str, volume: f32, pitch: f32) {
-    let _ = l.play_sound(h, s, arr(p.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(h, l, s, arr(p.as_dvec3() + 0.5), mod_api::SoundSource::Blocks, volume, pitch);
 }
 pub(crate) fn wrenched(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, s: &str, face: IVec3, hit: DVec3) -> Option<InteractionResult> {
     let a = Layout::read(s)?;

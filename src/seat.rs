@@ -408,18 +408,56 @@ pub(super) fn body_click(h:&mut dyn ServerHost,dim:&str,w:&LevelWorld,body:u64,c
         let _=anchor.discard(h);
     }
     let who=leashed(h,p).unwrap_or(p.entity());
-    let at=pose.to_world(cell.as_dvec3()+DVec3::new(0.5,SEAT_HEIGHT+1./16.+custom_offset(&kind_of(h,who)),0.5));
+    sit_moving(h,dim,v.uid,pose.to_world(cell.as_dvec3()+DVec3::new(0.5,0.,0.5)),who);
+    true
+}
+
+/// Усадить `who` на сиденье `uid` движущейся постройки; `floor` — середина низа его клетки.
+fn sit_moving(h:&mut dyn ServerHost,dim:&str,uid:u64,floor:DVec3,who:EntityRef) {
+    let at=floor+DVec3::Y*(SEAT_HEIGHT+1./16.+custom_offset(&kind_of(h,who)));
     let mut data=Compound::new();
     for key in ["Invisible","Invulnerable","NoGravity","Marker","Silent"] {
         data.insert(key.into(),Tag::Byte(1));
     }
-    data.insert("Tags".into(),Tag::List(vec![Tag::String(format!("pbseat_{}",v.uid).as_str().into())]));
+    data.insert("Tags".into(),Tag::List(vec![Tag::String(format!("pbseat_{uid}").as_str().into())]));
     if let Some(id)=h.summon(dim,KIND,at.to_array(),data)
         && let Some(anchor)=h.entity(id) {
-        if who.start_riding(h,anchor,true) { remember_moving(dim,v.uid,id); }
+        if who.start_riding(h,anchor,true) { remember_moving(dim,uid,id); }
         else { let _=anchor.discard(h); }
     }
-    true
+}
+
+/// Постройка собрана: седок сиденья из клетки `cell` мира едет с ней
+/// (`Contraption.addPassengersToContraption`).
+pub(super) fn board(h:&mut dyn ServerHost,dim:&str,level:LevelRef,uid:u64,cell:IVec3) {
+    for old in seats_at(h,level,cell) {
+        if let Some(who)=old.passengers(h).and_then(|p|p.first().copied()) {
+            sit_moving(h,dim,uid,cell.as_dvec3()+DVec3::new(0.5,0.,0.5),who);
+        }
+        let _=old.discard(h);
+    }
+}
+
+/// Постройка встала блоками: седок сиденья `uid` пересаживается на сиденье в клетке `cell`
+/// (`Contraption.addPassengersToWorld`).
+pub(super) fn leave(h:&mut dyn ServerHost,dim:&str,uid:u64,cell:IVec3) {
+    let Some(id)=MOVING.lock().unwrap_or_else(|e|e.into_inner()).remove(&(dim.to_owned(),uid)) else {return};
+    let Some(anchor)=h.entity(id).filter(|&a|marker_uid(h,a)==Some(uid)) else {return};
+    if let Some(level)=level_of(h,dim)
+        && is_seat(kinetics::block_of(&state_at(h,level,cell))) && !is_seat_occupied(h,level,cell)
+        && let Some(who)=anchor.passengers(h).and_then(|p|p.first().copied()) {
+        sit_down(h,dim,cell,who);
+    }
+    let _=anchor.discard(h);
+}
+
+/// Высота верха блока, с которым сиденью не ужиться: нижняя плита — половина, сплошной — 1.5
+/// (`VecHelper.getCenterOf(pos).add(0, slab ? .5 : 1, 0)`).
+fn blocked(h:&dyn Host,level:LevelRef,p:IVec3)->Option<f64> {
+    let b=level.block_state(h,p.to_array())?;
+    let s=h.block_state_string(b)?;
+    if kinetics::block_of(&s).ends_with("_slab") && kinetics::prop(&s,"type")==Some("bottom") {return Some(1.0);}
+    h.block_states().is_solid_render(b).unwrap_or(false).then_some(1.5)
 }
 
 pub(super) fn follow_bodies(h:&mut dyn ServerHost,dim:&str,level:LevelRef,w:&LevelWorld)->HashMap<u32,client::SeatMsg> {
@@ -435,6 +473,16 @@ pub(super) fn follow_bodies(h:&mut dyn ServerHost,dim:&str,level:LevelRef,w:&Lev
                     s.visuals.iter().find(|v|v.uid==uid&&is_seat(&block_id(h,v.state))).map(|v|(b,v)))
                 && let Some(pose)=w.scene.pose(body) {
                 let cell=v.local;
+                // `SeatMovementBehaviour.visitNewPosition`: сиденье въехало в сплошной блок —
+                // седок оказывается на нём.
+                let here=pose.to_world(cell.as_dvec3()+0.5).floor().as_ivec3();
+                if let Some(up)=blocked(h,level,here) {
+                    let _=a.eject_passengers(h);
+                    let _=a.discard(h);
+                    let _=who.teleport_to(h,(here.as_dvec3()+DVec3::new(0.5,up,0.5)).to_array(),None);
+                    MOVING.lock().unwrap_or_else(|e|e.into_inner()).remove(&(dim.to_owned(),uid));
+                    continue;
+                }
                 let at=pose.to_world(cell.as_dvec3()+DVec3::new(0.5,SEAT_HEIGHT+1./16.+custom_offset(&kind_of(h,who)),0.5));
                 if a.position(h).is_some_and(|p| DVec3::from_array(p).distance_squared(at)>1e-14) {
                     let _=a.teleport_to(h,at.to_array(),None);

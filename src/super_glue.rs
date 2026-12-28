@@ -486,14 +486,18 @@ pub(crate) mod select {
             *s = State { level, ..Default::default() };
         }
         let Some(level) = level else { return };
-        if s.done.is_some() && s.cooldown == 0 {
+        // `Outliner.keep` only while the glue is held: put away, the outline fades at once.
+        let held = holding(h, p);
+        if held && s.cooldown > 0 {
+            s.fade = 0;
+        } else if s.done.is_some() {
             s.fade -= 1;
             if s.fade < -8 {
                 s.done = None;
             }
         }
         s.shown = None;
-        if !holding(h, p) {
+        if !held {
             if s.first.is_some() {
                 discard(&mut s, h);
             }
@@ -623,7 +627,7 @@ pub(crate) mod select {
             }
         }
         if let Some(c) = &s.done {
-            let alpha = if s.cooldown > 0 { 1.0 } else { opacity(s.fade, partial) };
+            let alpha = opacity(s.fade, partial);
             if alpha > 0.0 {
                 let argb = ((alpha * 255.0) as u32) << 24 | 0xB5_F2C6;
                 tiles(draw, camera, GLUE, argb, c.cells.iter().copied(), &|q| c.cells.contains(&q), false);

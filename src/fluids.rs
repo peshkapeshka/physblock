@@ -1931,8 +1931,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             began
         }).unwrap_or(false);
         if began {
-            let _ = level.play_sound(host, "create:spout", (pos.as_dvec3() + 0.5).to_array(),
-                mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
+            crate::sounds::play(host, level, "create:spout", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
         }
         return;
     }
@@ -1964,8 +1963,7 @@ fn spout_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             s.since = now;
             s.touched();
         });
-        let _ = level.play_sound(host, "create:spout", (pos.as_dvec3() + 0.5).to_array(),
-            mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
+        crate::sounds::play(host, level, "create:spout", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, 0.9 + 0.2 * fx::rand() as f32);
         return;
     }
     let next = timer - 1;
@@ -2133,7 +2131,7 @@ fn drain_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3,
             }
             let at = (pos.as_dvec3() + 0.5).to_array();
             let sound = if fluid.id() == "minecraft:lava" { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" };
-            let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 0.5, 1.0);
+            crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 0.5, 1.0);
         }
         return;
     }
@@ -2273,7 +2271,7 @@ fn bucket_exchange(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, h
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, click.hand, empty);
         }
         let sound = if fluid == "minecraft:lava" { "minecraft:item.bucket.empty_lava" } else { "minecraft:item.bucket.empty" };
-        let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+        crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
         return Some(InteractionResult::Success);
     }
     if held != "minecraft:bucket" {
@@ -2302,7 +2300,7 @@ fn bucket_exchange(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, h
         }
     }
     let sound = if f.id() == "minecraft:lava" { "minecraft:item.bucket.fill_lava" } else { "minecraft:item.bucket.fill" };
-    let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, sound, at, mod_api::SoundSource::Blocks, 1.0, 1.0);
     Some(InteractionResult::Success)
 }
 
@@ -2634,7 +2632,9 @@ fn render(host: &dyn ClientHost, draw: &mut dyn mod_api::BlockEntityDrawContext,
                 let off = dir.as_vec3() * (pos_along - 0.5);
                 draw.push();
                 draw.translate([0.5 + off.x, 13.0 * px, 0.5 + off.z]);
-                crate::beltinv::draw_stack(draw, &stack, block, int("Count").max(1) as u32, int("Ins").wrapping_mul(47).rem_euclid(360), 3);
+                let at = crate::client::seen_center(pos) + off.as_dvec3();
+                let along = if dir == IVec3::ZERO { 0.0 } else { pos_along };
+                crate::beltinv::draw_stack(host, draw, &stack, block, int("Count").max(1) as u32, 0, at, crate::beltinv::Surface::Drain(dir, along));
                 draw.pop();
             }
         }

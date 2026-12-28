@@ -815,7 +815,7 @@ pub fn jei_view(h: &dyn ClientHost, size: [f32; 2], m: [f32; 2]) -> Option<crate
     Some(crate::jei::View {
         kind: "blueprint",
         rect: [x, y, 179., 221.],
-        extra: vec![[x + 179., y + 221. - 36., 56., 44.]],
+        extra: vec![[x + 179., y + 109. - 36., 56., 44.]],
         ghosts: (0..11).map(|i| (i as i32, [x + xy(i).0, y + xy(i).1, 16., 16.])).collect(),
         hover: hover.map(|s| crate::filters::id_of(h, &s)),
         ..Default::default()

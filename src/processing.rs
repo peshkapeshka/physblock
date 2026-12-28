@@ -1850,6 +1850,10 @@ pub(crate) fn mixer_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, 
                 let recipe_speed = m.recipe.as_ref().map_or(1.0, |r| if r.time != 0 { r.time as f64 / 100.0 } else { 1.0 });
                 let log = ((512.0 / speed.abs()) as i32).max(1).ilog2() as i32;
                 m.processing = (log * (recipe_speed * 15.0).ceil() as i32 + 1).max(1);
+                if with_basin(dim, basin, |b| b.tanks.iter().any(|t| t.is_some())).unwrap_or(false) {
+                    let pitch = if speed.abs() < 65.0 { 0.75 } else { 1.5 };
+                    let _ = level.play_sound(host, "minecraft:block.bubble_column.whirlpool_ambient", (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.75, pitch);
+                }
             } else {
                 m.processing -= 1;
                 if m.processing == 0 {
@@ -1874,16 +1878,16 @@ pub(crate) fn mixer_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, 
                     }
                 }
             }
-            // Звук и крошки, пока мешает (`tickAudio`, `renderParticles`).
-            if m.ticks == 20 && (speed.abs() >= 65.0 || level.game_time(&*host).unwrap_or(0) % 2 == 0) {
-                let at = basin.as_dvec3() + DVec3::new(0.5, 0.4, 0.5);
-                if fx::rand() < 0.3 {
-                    let _ = level.play_sound(host, "minecraft:block.gilded_blackstone.break", at.to_array(), mod_api::SoundSource::Blocks, 0.125, 0.5);
-                    let _ = level.play_sound(host, "minecraft:block.netherrack.break", at.to_array(), mod_api::SoundSource::Blocks, 0.125, 0.5);
+            // `tickAudio` and `renderParticles`, while it mixes.
+            if m.ticks == 20 {
+                if speed.abs() >= 65.0 || level.game_time(&*host).unwrap_or(0) % 2 != 0 {
+                    let at = (p.as_dvec3() + 0.5).to_array();
+                    let _ = level.play_sound(host, "minecraft:block.gilded_blackstone.break", at, mod_api::SoundSource::Blocks, 0.09375, 0.5);
+                    let _ = level.play_sound(host, "minecraft:block.netherrack.break", at, mod_api::SoundSource::Blocks, 0.09375, 0.5);
                 }
-                let first = with_basin(dim, basin, |b| b.input.iter().chain(b.output.iter()).flatten().next().cloned()).flatten();
-                if let Some(s) = first {
-                    fx::item_particles(host, level, at, &s, [0.2, 0.05, 0.2], 0.05, 1);
+                let all: Vec<ItemStack> = with_basin(dim, basin, |b| b.input.iter().chain(b.output.iter()).flatten().cloned().collect()).unwrap_or_default();
+                for s in all {
+                    fx::swirl(host, level, basin.as_dvec3() + DVec3::new(0.5, 0.75, 0.5), &s, 0.25, speed, 0.25);
                 }
             }
         }
@@ -2046,10 +2050,8 @@ pub(crate) fn mill_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p
         if m.timer > 0 {
             m.timer -= step;
             timer_changed = true;
-            if let Some(s) = m.input.clone()
-                && level.game_time(&*host).unwrap_or(0) % 4 == 0
-            {
-                fx::item_particles(host, level, p.as_dvec3() + DVec3::new(0.5, 1.0, 0.5), &s, [0.3, 0.02, 0.3], 0.03, 1);
+            if let Some(s) = m.input.clone() {
+                fx::swirl(host, level, p.as_dvec3() + 0.5, &s, 0.5, speed, 0.0);
             }
             if m.timer <= 0 {
                 // `process`: одна штука — в результаты.
@@ -2065,7 +2067,6 @@ pub(crate) fn mill_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p
                 for o in roll(&rec) {
                     let _ = insert_stacked(&*host, &mut m.output, o);
                 }
-                let _ = level.play_sound(host, "minecraft:block.grindstone.use", (p.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.3, 1.2);
                 if !crate::plot::in_area(p.x, p.z) {
                     crate::advancements::owned_event(&*host, level, nbt, crate::advancements::Builtin::Millstone);
                 }

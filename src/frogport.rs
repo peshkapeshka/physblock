@@ -670,7 +670,7 @@ pub(crate) fn opened(host: &mut dyn ServerHost, dim: &str, pos: IVec3, open: boo
         if (kinetics::prop(&s, "open") == Some("true")) != want {
             let next = s.replace(if want { "open=false" } else { "open=true" }, if want { "open=true" } else { "open=false" });
             crate::create::set_state_pub(host, dim, pos.to_array(), &next);
-            let _ = level.play_sound(host, if want { "minecraft:block.barrel.open" } else { "minecraft:block.barrel.close" }, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+            crate::sounds::play(host, level, if want { "minecraft:block.barrel.open" } else { "minecraft:block.barrel.close" }, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
         }
     }
 }
@@ -1277,8 +1277,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost) {
         if at.distance(me) > 20.0 && id != "create:frogport_open" {
             continue;
         }
-        let s = mod_api::SoundPlay::at(&id, mod_api::SoundSource::Blocks, at.to_array()).with_volume(vol).with_pitch(pitch);
-        let _ = host.play_local_sound(&s, 0);
+        crate::sounds::play_local(host, &id, at.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
     }
     if let Some(k) = PARTICLE_BLOCK.get() {
         for (_, at) in parts {
@@ -1466,8 +1465,7 @@ fn ports_tick(host: &mut dyn ClientHost, tick: u64) {
         if at.distance(me) > 20.0 {
             continue;
         }
-        let s = mod_api::SoundPlay::at(&id, mod_api::SoundSource::Blocks, at.to_array()).with_volume(vol).with_pitch(pitch);
-        let _ = host.play_local_sound(&s, 0);
+        crate::sounds::play_local(host, &id, at.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
     }
 }
 

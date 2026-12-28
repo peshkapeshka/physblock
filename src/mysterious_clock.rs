@@ -166,7 +166,7 @@ fn fields(e: &mut mod_api::BlockEntityTickEvent<'_>, now: i64, run: Run) {
     *e.reply = mod_api::BlockEntityTickReply::Changed;
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, p: DVec3, name: &str, volume: f32, pitch: f32) {
-    let _ = l.play_sound(h, name, p.to_array(), SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(h, l, name, p.to_array(), SoundSource::Blocks, volume, pitch);
 }
 pub(crate) fn tick(
     h: &mut dyn ServerHost,

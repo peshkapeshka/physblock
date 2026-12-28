@@ -110,6 +110,8 @@ struct Link {
     /// Игровое время последнего тика.
     seen: i64,
     loaded: bool,
+    /// The frequencies as the block entity had them at the last tick.
+    saved: Option<Tag>,
     /// `FactoryPanelSupportBehaviour.linkedPanels`: панели контроллеров, связанные со связью.
     panels: Vec<crate::factory::PPos>,
     /// Где связь на самом деле, если она на постройке.
@@ -408,6 +410,10 @@ impl BlockEntityPart for RedLink {
         .unwrap_or_default();
         if !l.loaded {
             load(host,&e.entity.nbt,&mut l);
+        } else if e.entity.nbt.get(&FREQ_KEY.into()) != l.saved.as_ref() {
+            // Written from outside (a schematic, a command) or another link in the same place.
+            l.freq = Default::default();
+            load(host,&e.entity.nbt,&mut l);
         }
         let was_receiver = l.receiver;
         l.receiver = receiver;
@@ -457,6 +463,11 @@ impl BlockEntityPart for RedLink {
             *e.reply = BlockEntityTickReply::Changed;
         }
         let tag = freq_tag(&l);
+        with(|m| {
+            if let Some(l) = m.get_mut(&(dim, pos)) {
+                l.saved = Some(tag.clone());
+            }
+        });
         if e.entity.nbt.get(&FREQ_KEY.into()) != Some(&tag) {
             e.entity.nbt.insert(FREQ_KEY.into(), tag);
             host.block_entity_sync(e.pos);

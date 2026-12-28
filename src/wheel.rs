@@ -112,6 +112,8 @@ struct Wheel {
     front: DVec3,
     /// Итог лучей подвески: расстояние до земли (5 — нет), трение, поднято.
     ray: f64,
+    /// The ray ended on another contraption, which only the server's rays see.
+    other: bool,
     friction: f64,
     lifted: bool,
 }
@@ -129,6 +131,7 @@ impl Wheel {
             rpm: 0.0,
             front: DVec3::ZERO,
             ray: 5.0,
+            other: false,
             friction: 1.0,
             lifted: true,
         }
@@ -201,7 +204,7 @@ pub(crate) fn be_tick(dim: &str, pos: IVec3, nbt: &mut Compound) -> bool {
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3) {
     let pitch = 0.8 + fx::rand() as f32 * 0.4;
-    let _ = level.play_sound(host, sound, at.to_array(), mod_api::SoundSource::Players, 0.75, pitch);
+    crate::sounds::play(host, level, sound, at.to_array(), mod_api::SoundSource::Players, 0.75, pitch);
 }
 
 /// Берёт ли крепление клик: передняя или нижняя грань, в руке шина или ничего
@@ -304,17 +307,34 @@ pub(crate) fn server_tick(
 ) {
     let mut active = Vec::new();
     let mut net = Vec::new();
-    for (pos, node) in nodes {
-        let kinetics::Kind::WheelMount { facing } = node.kind else { continue };
-        let f = kinetics::unit(node.axis) * node.dir;
-        let _ = facing;
+    let mut mounts: Vec<(IVec3, IVec3, bool)> = nodes
+        .iter()
+        .filter(|(_, n)| matches!(n.kind, kinetics::Kind::WheelMount { .. }))
+        .map(|(p, n)| (*p, kinetics::unit(n.axis) * n.dir, true))
+        .collect();
+    // A mount whose block entity did not come round this tick is still there as long as its block is.
+    let known: Vec<IVec3> = with(|s| s.wheels.keys().filter(|(d, p)| d == dim && !nodes.contains_key(p)).map(|(_, p)| *p).collect());
+    for p in known {
+        let state = level.block_state(&*host, p.to_array()).and_then(|b| host.block_state_string(b));
+        if let Some(state) = state.filter(|s| kinetics::block_of(s) == MOUNT) {
+            mounts.push((p, facing_of(&state), false));
+        }
+    }
+    let missed: HashMap<IVec3, (u64, IVec3)> = if mounts.iter().all(|m| m.2) {
+        HashMap::new()
+    } else {
+        let subs = world.subs.iter().filter_map(|(id, s)| Some((*id, s.plot.filter(|_| s.plot_ready)?, s)));
+        subs.flat_map(|(id, base, s)| s.visuals.iter().map(move |v| (base + v.local, (id, v.local)))).filter(|(p, _)| mounts.iter().any(|m| !m.2 && m.0 == *p)).collect()
+    };
+    for &(at, f, ticked) in &mounts {
+        let pos = &at;
         let signal = |host: &dyn Host, d: IVec3| level.signal(host, (*pos + d).to_array(), direction(d)).unwrap_or(0).clamp(0, 15) as u8;
         let (cw, ccw) = (clockwise(f), -clockwise(f));
         let left = signal(&*host, cw);
         let right = signal(&*host, ccw);
         let brake = signal(&*host, IVec3::Y) as f64 / 15.0;
-        let rpm = speeds.get(pos).copied().unwrap_or(0.0);
-        let body = on_body.get(pos).copied();
+        let rpm = if ticked { speeds.get(pos).copied().unwrap_or(0.0) } else { with(|s| s.wheels.get(&(dim.to_owned(), at)).map_or(0.0, |w| w.rpm)) };
+        let body = on_body.get(pos).or_else(|| missed.get(pos)).copied();
         let pose = body.and_then(|(id, _)| world.scene.pose(id));
         let front = match (body, pose) {
             (Some((_, cell)), Some(pose)) => pose.to_world((cell + f).as_dvec3() + 0.5),
@@ -333,16 +353,13 @@ pub(crate) fn server_tick(
             w.clone()
         });
         let radius = tire(w.tire).map(|t| t.1);
-        let mut trans = 0.0;
-        if let (Some((id, cell)), Some(pose), Some(radius)) = (body, pose, radius) {
+        if let (Some((id, cell)), Some(_), Some(radius)) = (body, pose, radius) {
             active.push(Active { pos: *pos, body: id, cell, facing: f, radius, strength: w.strength as f64, yaw: w.yaw, brake, rpm });
-            // Сдвиг вдоль качения за тик — клиенту для вращения.
-            let v = pose.rotation.inverse() * world.scene.point_velocity(id, front) / 20.0;
-            trans = v.dot(wheel_axes(f, w.yaw).1);
         } else {
             with(|s| {
                 if let Some(x) = s.wheels.get_mut(&(dim.to_owned(), *pos)) {
                     x.ray = 5.0;
+                    x.other = false;
                     x.lifted = true;
                     x.friction = 1.0;
                 }
@@ -358,7 +375,7 @@ pub(crate) fn server_tick(
             tire: w.tire,
             ray: w.ray as f32,
             friction: w.friction as f32,
-            trans: trans as f32,
+            other: w.other,
             rpm: rpm as f32,
             brake: (brake * 15.0).round() as u8,
             left,
@@ -370,7 +387,7 @@ pub(crate) fn server_tick(
         s.active.insert(dim.to_owned(), active);
         // Крепления, которых больше нет (выгружены, увезены на тело): забыть, не роняя шину —
         // она осталась в данных блок-сущности.
-        let alive: HashSet<IVec3> = nodes.iter().filter(|(_, n)| matches!(n.kind, kinetics::Kind::WheelMount { .. })).map(|(p, _)| *p).collect();
+        let alive: HashSet<IVec3> = mounts.iter().map(|m| m.0).collect();
         s.wheels.retain(|(d, p), _| d != dim || alive.contains(p));
         s.loaded.retain(|(d, p)| d != dim || alive.contains(p));
     });
@@ -386,6 +403,8 @@ pub(crate) fn server_tick(
 /// тяга, тормоз, боковое трение. `friction` — трение блока мира в клетке.
 pub(crate) fn physics_substep(scene: &mut physics::Scene, dim: &str, dt: f64, friction: &mut dyn FnMut(IVec3) -> f64) {
     let list = with(|s| s.active.get(dim).cloned()).unwrap_or_default();
+    // `applyAllBatchedForces`: every wheel starts from the same speeds.
+    let mut pushes = Vec::new();
     for a in list {
         let Some(pose) = scene.pose(a.body) else { continue };
         let center = (a.cell + a.facing).as_dvec3() + 0.5;
@@ -393,6 +412,7 @@ pub(crate) fn physics_substep(scene: &mut physics::Scene, dim: &str, dt: f64, fr
         let down = pose.rotation * DVec3::NEG_Y;
         // `computeMaxExtensionToTerrain`: три луча вниз — по центру и на блок вперёд/назад.
         let mut best = (5.0f64, pose.rotation * DVec3::Y, None::<IVec3>);
+        let mut other = false;
         for i in -1..=1 {
             let o_local = center + roll * i as f64;
             let o = pose.to_world(o_local);
@@ -409,6 +429,7 @@ pub(crate) fn physics_substep(scene: &mut physics::Scene, dim: &str, dt: f64, fr
             if dist < best.0 {
                 let cell = hit_body.is_none().then(|| (hit - n * 0.01).floor().as_ivec3());
                 best = (dist, n, cell);
+                other = hit_body.is_some();
             }
         }
         let (ray, normal, cell) = best;
@@ -417,6 +438,7 @@ pub(crate) fn physics_substep(scene: &mut physics::Scene, dim: &str, dt: f64, fr
         with(|s| {
             if let Some(w) = s.wheels.get_mut(&(dim.to_owned(), a.pos)) {
                 w.ray = ray;
+                w.other = other;
                 w.lifted = lifted;
                 w.friction = touching;
             }
@@ -446,7 +468,10 @@ pub(crate) fn physics_substep(scene: &mut physics::Scene, dim: &str, dt: f64, fr
         let kinetic = if a.facing.x != 0 { a.rpm } else { -a.rpm };
         force += roll * (v.dot(roll) * -braking * strength_mul * dt + kinetic * (1.0 - a.brake) * surface * 1.75 * dt);
         force += side * (v.dot(side) * -0.6 * touching * strength_mul * dt);
-        scene.apply_impulse(a.body, pose.rotation * force * physics::SABLE_MASS, at);
+        pushes.push((a.body, pose.rotation * force * physics::SABLE_MASS, at));
+    }
+    for (body, impulse, at) in pushes {
+        scene.apply_impulse(body, impulse, at);
     }
 }
 
@@ -465,7 +490,8 @@ pub struct NetWheel {
     pub tire: u8,
     pub ray: f32,
     pub friction: f32,
-    pub trans: f32,
+    /// `ray` ends on another contraption.
+    pub other: bool,
     pub rpm: f32,
     pub brake: u8,
     pub left: u8,
@@ -534,7 +560,9 @@ pub fn on_msg(msg: WheelMsg) {
             e.net = w;
             e.mark = mark;
         }
-        c.wheels.retain(|_, w| w.mark == mark);
+        // Between a mount leaving the world and coming back on a contraption lies a tick without it:
+        // it stays that long, or the wheels blink when a car is put together.
+        c.wheels.retain(|_, w| w.mark + 1 >= mark);
     });
 }
 
@@ -546,12 +574,40 @@ pub(crate) fn client_strength(body: u64, pos: IVec3) -> Option<i32> {
 
 const FACES: [IVec3; 4] = [IVec3::NEG_Z, IVec3::Z, IVec3::NEG_X, IVec3::X];
 
+/// One ray of `computeMaxExtensionToTerrain`, against the blocks of the world.
+fn client_ray(host: &dyn ClientHost, level: LevelRef, pose: &physics::BodyPose, center: DVec3, by: DVec3) -> Option<f64> {
+    let from = center + by;
+    let ends = [from, from - DVec3::Y * 5.0].map(|p| pose.to_world(p).to_array());
+    let hit = level.clip(host, ends[0], ends[1], mod_api::ClipBlock::Collider, mod_api::ClipFluid::None).filter(|h| !h.miss)?;
+    let at = pose.to_local(DVec3::from_array(hit.location));
+    let dist = center.y - at.y;
+    let normal = match hit.face {
+        mod_api::BlockFace::Down => DVec3::NEG_Y,
+        mod_api::BlockFace::Up => DVec3::Y,
+        mod_api::BlockFace::North => DVec3::NEG_Z,
+        mod_api::BlockFace::South => DVec3::Z,
+        mod_api::BlockFace::West => DVec3::NEG_X,
+        _ => DVec3::X,
+    };
+    (dist > 1e-5 && from.distance(at) >= 0.05 && (pose.rotation.inverse() * normal).y >= 0.5).then_some(dist)
+}
+
 /// Тик клиента (`WheelMountBlockEntity.tick` на клиенте): руль, ход подвески, вращение.
-pub fn client_tick() {
+pub fn client_tick(host: &dyn ClientHost) {
+    let level = host.local_player().and_then(|p| p.entity().level(host));
     with_client(|c| {
         for w in c.wheels.values_mut() {
             let n = &w.net;
             let f = FACES[(n.facing as usize).min(3)];
+            let (mut ray, mut trans) = (n.ray as f64, 0.0);
+            // From the pose that is drawn, as the original does: the server's is some ticks ahead.
+            let pose = |t| crate::client::frame_pose(n.body as u64, t);
+            if n.body != 0 && n.tire != 0 && let (Some(from), Some(to), Some(level)) = (pose(0.0), pose(1.0), level) {
+                let center = (IVec3::new(n.x, n.y, n.z) + f).as_dvec3() + 0.5;
+                let roll = wheel_axes(f, w.yaw).1;
+                trans = (to.rotation.inverse() * (to.to_world(center) - from.to_world(center))).dot(roll);
+                ray = (-1..=1).filter_map(|i| client_ray(host, level, &to, center, roll * f64::from(i))).fold(if n.other { ray } else { 5.0 }, f64::min);
+            }
             w.last_yaw = w.yaw;
             let target = -((n.left as f64) - (n.right as f64)) / 15.0 * std::f64::consts::FRAC_PI_4 * (30.0 / 45.0);
             w.yaw += (target - w.yaw) * 0.4;
@@ -564,7 +620,7 @@ pub fn client_tick() {
                 continue;
             };
             let radius = t.1;
-            let unclamped = n.ray as f64 - radius;
+            let unclamped = ray - radius;
             let on_body = n.body != 0;
             let lifted = !on_body || unclamped > MAX_EXT;
             let target_ext = if on_body { unclamped.clamp(-0.45, MAX_EXT) } else { MAX_EXT };
@@ -576,7 +632,7 @@ pub fn client_tick() {
                 w.angvel = attempted;
             } else {
                 // Сколько колесо прокатилось за тик; на скользком — проскальзывает.
-                let mut delta = -(n.trans as f64) / radius;
+                let mut delta = -trans / radius;
                 let fr = n.friction as f64;
                 if fr < 1.0 {
                     delta = attempted + (delta - attempted) * fr;
@@ -657,9 +713,15 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, partia
     let wheels: Vec<Seen> = with_client(|c| c.wheels.values().cloned().collect());
     let p = partial as f64;
     let lerp = |a: f64, b: f64| a + (b - a) * p;
+    let mut lots: std::collections::BTreeMap<&str, Vec<mod_api::ModelInstance>> = std::collections::BTreeMap::new();
     for w in wheels {
         let n = &w.net;
-        let Some((origin, axes)) = crate::createui::frame(n.body as u64) else { continue };
+        // The pose of this very frame, like the blocks around the wheel.
+        let (origin, axes) = match crate::client::frame_pose(n.body as u64, p) {
+            _ if n.body == 0 => (DVec3::ZERO, [DVec3::X, DVec3::Y, DVec3::Z]),
+            Some(pose) => (pose.origin, [pose.rotation * DVec3::X, pose.rotation * DVec3::Y, pose.rotation * DVec3::Z]),
+            None => continue,
+        };
         let pos = IVec3::new(n.x, n.y, n.z);
         let f = FACES[(n.facing as usize).min(3)];
         let base = Aff { m: axes, t: origin + axes[0] * pos.x as f64 + axes[1] * pos.y as f64 + axes[2] * pos.z as f64 };
@@ -740,9 +802,12 @@ pub fn draw_world(host: &dyn ClientHost, draw: &mut dyn WorldDrawContext, partia
         out.push(("offroad:block/wheel_mount/diode_right", ms, redstone(n.right as f64 / 15.0)));
 
         for (name, a, tint) in out {
-            if let Some(model) = crate::create::model_ref(name) {
-                let _ = draw.draw_model_instances(model, &[a.instance(light, tint)]);
-            }
+            lots.entry(name).or_default().push(a.instance(light, tint));
+        }
+    }
+    for (name, lot) in lots {
+        if let Some(model) = crate::create::model_ref(name) {
+            let _ = draw.draw_model_instances(model, &lot);
         }
     }
 }

@@ -474,7 +474,10 @@ impl BlockEntityPart for Station {
         if let Some(s)=super::operations::schedule::shown_item(h,&e.entity.nbt) {
 // `DepotRenderer.renderItemsOf`.
             e.draw.push(); e.draw.translate([0.5,15./16.,0.5]);
-            crate::beltinv::draw_stack(&mut *e.draw,&s,false,s.count(),0,0); e.draw.pop();
+            let block = crate::beltinv::item_is_3d(h, &s.item().id(h), s.item());
+            let at = crate::client::drawn_center(IVec3::from_array(e.pos));
+            crate::beltinv::draw_stack(h, &mut *e.draw, &s, block, s.count(), 0, at, crate::beltinv::Surface::Depot(crate::beltinv::JavaRandom::new(0)));
+            e.draw.pop();
         }
         if let Some(stop) = Stop::read(IVec3::from_array(e.pos), &e.entity.nbt) {
             ui::overlay(h, e, &stop, prop(&st, "assembling") == Some("true"));

@@ -353,6 +353,28 @@ clicks::takes("mymod:hopper", |state, item| !state.is("full") && item == "minecr
 щелчки вы забираете в `client_click_input`, а удержание левой кнопки по постройке physblock считает сам. `true` — и тогда,
 когда предмет в другой руке.
 
+## Копикет — `api::copycats`
+
+Блок, который принимает вид положенного в него материала. Материал, его возврат, прочность, свет, звук и рисование общие
+с копикетами Create; от вас — из каких брусков он собран. `Piece::new(куда, размер, откуда вырезать)`, всё в шестнадцатых:
+
+```rust
+use physblock::api::copycats::{self, Assist, Copycat, Piece};
+copycats::register(r, "mymod:copycat", vec![(
+    "mymod:copycat_half",
+    Copycat::new(|_, put| {
+        put(Piece::new([0.0, 0.0, 0.0], [16.0, 4.0, 16.0], [0.0, 0.0, 0.0]).skip(&[Direction::Up]));
+        put(Piece::new([0.0, 4.0, 0.0], [16.0, 4.0, 16.0], [0.0, 12.0, 0.0]).skip(&[Direction::Down]));
+    })
+    .covered(|_, side| side != Direction::Up)       // где сплошной сосед закрывает грани
+    .assist(|_| Assist::Around(Axis::Y)),           // клик таким же блоком ставит следующий рядом
+)]);
+```
+
+`turned` и `flipped` поворачивают брусок вместе с вырезом. `grow` добавляет второй предмет в ту же клетку, как у плит, `shed` — снимает
+ключом с Shift одну часть. Предмету, который ставит тот же блок в другом виде, нужен `copycats::item`. В описании блока поставьте
+`occludes: false`, `requires_tool: true`, `dynamic_light: true`, а модель оставьте пустой.
+
 ## Снаряды картофельной пушки — `api::potato`
 
 `potato::ammo("minecraft:potato")` отвечает, чем и как стреляет предмет (урон, перезарядка, число снарядов), или `None`.

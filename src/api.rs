@@ -22,6 +22,7 @@ pub mod clicks;
 pub mod clipboard;
 pub mod contraptions;
 pub mod display;
+pub mod copycats;
 pub mod draw;
 pub mod encasing;
 pub mod filters;

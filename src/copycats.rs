@@ -4,6 +4,8 @@
 //! This implementation accepts the
 //! supported material profile in #create:pb_copycat_supported.
 use super::*;
+use crate::api::State;
+use crate::api::copycats::{Assist, Piece, bit, of};
 use crate::kinetics::{block_of, prop};
 use mod_api::{
     BlockEntityDrawContext, BlockEntityPart, BlockPart, BlockState, Compound, Direction,
@@ -29,14 +31,16 @@ struct Copycat;
 
 pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
     let _ = WATER.set(r.fluid_key("minecraft:water"));
-    let kind = r
-        .block_entity_type("create:copycat")
-        .blocks(&[PANEL, STEP])
-        .build();
+    attach(r, "create:copycat", &[PANEL, STEP]);
+}
+
+/// Блок-сущность, хранилище материала и предметы копикетов `blocks`.
+pub(crate) fn attach(r: &mut dyn mod_api::Registrar, kind: &str, blocks: &[&str]) {
+    let kind = r.block_entity_type(kind).blocks(blocks).build();
     if let Err(err) = r.block_entity_part(&kind, Copycat) {
         eprintln!("physblock: copycat part not attached: {err:?}");
     }
-    for id in [PANEL, STEP] {
+    for &id in blocks {
         let block = r.block_key(id);
         r.block_container(
             &block,
@@ -48,13 +52,27 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
                 menu: None,
             },
         );
-        let item = r.item_key(id);
-        r.item_part(item, Copycat);
+        attach_item(r, id);
     }
 }
 
+pub(crate) fn attach_item(r: &mut dyn mod_api::Registrar, item: &str) {
+    let item = r.item_key(item);
+    r.item_part(item, Copycat);
+}
+
 pub(crate) fn is_copycat(s: &str) -> bool {
-    matches!(block_of(s), PANEL | STEP)
+    matches!(block_of(s), PANEL | STEP) || of(s).is_some()
+}
+
+/// Как такой блок помогает ставить следующий.
+fn assist(s: &str) -> Option<Assist> {
+    if let Some(copycat) = of(s) {
+        return copycat.assist.as_ref().map(|rule| rule(&State::new(s)));
+    }
+    let facing = crate::api::Axis::of(direction(plotsrv::direction_named(prop(s, "facing")?)?));
+    use crate::api::Axis::{X, Z};
+    Some(if block_of(s) == PANEL { Assist::Around(facing) } else { Assist::Along(if facing == X { Z } else { X }) })
 }
 
 pub(crate) fn material(c: &Compound) -> Option<String> {
@@ -340,30 +358,24 @@ fn assisted(
     s: &str,
     point: [f64; 3],
 ) -> Option<([i32; 3], BlockState, IVec3)> {
-    let facing = plotsrv::direction_named(prop(s, "facing")?)?;
+    let rule = assist(s)?;
     let center = IVec3::from_array(pos).as_dvec3() + 0.5;
     let point = DVec3::from_array(point);
-    let panel = block_of(s) == PANEL;
-    let side_axis = if facing.x != 0 { 2 } else { 0 };
     let mut dirs: Vec<IVec3> = Direction::ALL
         .into_iter()
         .map(|d| IVec3::from_array(d.normal()))
-        .filter(|&d| {
-            if panel {
-                d.dot(facing) == 0
-            } else {
-                axis_of(d) == side_axis
-            }
+        .filter(|&d| match rule {
+            Assist::Around(axis) => axis_of(d) != axis.index(),
+            Assist::Along(axis) => axis_of(d) == axis.index(),
         })
         .collect();
     dirs.sort_by(|a, b| {
         let dist = |d: IVec3| (center + d.as_dvec3() * 0.5).distance_squared(point);
         dist(*a).total_cmp(&dist(*b))
     });
-    let range = if panel {
-        1
-    } else {
-        crate::extendo::placement_assist_range(h, p)
+    let range = match rule {
+        Assist::Around(_) => 1,
+        Assist::Along(_) => crate::extendo::placement_assist_range(h, p),
     };
     for d in dirs {
         for n in 1..=range {
@@ -385,22 +397,21 @@ fn assisted(
                 ))?;
                 return Some((q, state, d));
             }
-            if panel {
-                break;
-            }
             let Some(other) = h.block_state_string(st) else {
                 break;
             };
-            if block_of(&other) != STEP
-                || prop(&other, "facing")
-                    .and_then(plotsrv::direction_named)
-                    .is_none_or(|f| axis_of(facing) != axis_of(f))
+            if block_of(&other) != block_of(s) || assist(&other) != Some(rule)
             {
                 break;
             }
         }
     }
     None
+}
+
+/// Клик тем же блоком забирается, даже когда ставить некуда.
+fn greedy(s: &str) -> bool {
+    matches!(assist(s), Some(Assist::Around(_)))
 }
 
 enum Click {
@@ -424,7 +435,7 @@ fn click(
         if let Some((q, b, d)) = assisted(h, l, p, e.pos, s, e.hit.point) {
             return Some(Click::Place(q, b, d));
         }
-        return (block_of(s) == PANEL).then_some(Click::Extend);
+        return greedy(s).then_some(Click::Extend);
     }
     let panel = block_of(s) == PANEL;
     let mut mat = accepted(h, l, e.pos, stack, IVec3::from_array(e.hit.face), panel)?;
@@ -461,6 +472,72 @@ pub(crate) fn takes(
 ) -> bool {
     click(h, p, l, s, e).is_some()
 }
+// BlockItem's obstruction guard: test the real collision shape, not the whole cell.
+fn obstructed(h: &dyn Host, l: LevelRef, q: [i32; 3], st: BlockState) -> Option<bool> {
+    Some(l.block_shape(h, st, q, mod_api::BlockShapeKind::Collision)?.into_iter().any(|bb| {
+        let at: [f64; 6] = std::array::from_fn(|i| bb[i] + f64::from(q[i % 3]));
+        l.entities_in(h, [at[0], at[1], at[2]], [at[3], at[4], at[5]]).is_some_and(|list| {
+            list.into_iter().any(|ent| {
+                ent.kind(h).is_some_and(|k| !matches!(k.id(h).as_str(), "minecraft:item" | "minecraft:experience_orb"))
+            })
+        })
+    }))
+}
+
+/// Поставить блок рукой игрока: звук, событие, счётчик, материал из второй руки и трата предмета.
+fn put(h: &mut dyn ServerHost, p: PlayerRef, l: LevelRef, q: [i32; 3], st: BlockState, hand: Hand, stack: &ItemStack) -> Option<()> {
+    p.place_block(h, l, q, st, true).ok()?;
+    let placed = l.block_state(&*h, q).filter(|s| s.block() == st.block())?;
+    // Catnip PlacementOffset announces the unskinned block, then calls setPlacedBy
+    // (our offhand skin). place_block itself omits the native use statistic.
+    let place_sound = material_state(&*h, l, q).and_then(|m| h.block_states().sound(m));
+    if let Some(x) = place_sound {
+        sound(h, l, q, &x.place, (x.volume + 1.) / 2., x.pitch * 0.8);
+    }
+    let _ = l.game_event(
+        h,
+        "minecraft:block_place",
+        (IVec3::from_array(q).as_dvec3() + 0.5).to_array(),
+        mod_api::GameEventContext { source_entity: Some(p.entity()), affected_state: Some(placed) },
+    );
+    let item = stack.item().id(&*h);
+    let _ = p.award_stat(h, mod_api::StatType::Used, &item, 1);
+    offhand_material(h, p, l, q);
+    if !p.is_creative(&*h).unwrap_or(false) {
+        let hand = ItemPlace::PlayerHand { player: p.uuid(), hand };
+        // After setPlacedBy, debit the current matching item, not the old stack.
+        let _ = h.transaction::<_, ()>(|h, tx| (hand.extract(h, tx, &ItemResource::of(stack), 1) == 1).then_some(()).ok_or(()));
+    }
+    Some(())
+}
+
+/// `canBeReplaced` своим же предметом: клетка, куда он добавится, и её новое состояние.
+fn grown(h: &dyn Host, l: LevelRef, e: &mod_api::UseOnEvent<'_>) -> Option<([i32; 3], BlockState)> {
+    let own = h.item_block(e.stack.item())?;
+    let face = Direction::ALL.into_iter().find(|d| d.normal() == e.face)?;
+    let state = |q| {
+        let st = l.block_state(h, q)?;
+        Some((st, h.block_state_string(st)?))
+    };
+    let add = |q: [i32; 3], s: &str| {
+        let rule = of(s)?.grow.as_ref()?;
+        rule(&State::new(s), face, std::array::from_fn(|i| e.hit.point[i] - f64::from(q[i])))
+    };
+    let (clicked, s) = state(e.pos)?;
+    if clicked.block() == own
+        && let Some(next) = add(e.pos, &s)
+    {
+        return Some((e.pos, h.block_state_id(&next)?));
+    }
+    if h.block_states().replaceable(clicked) == Some(true) {
+        return None;
+    }
+    let q = std::array::from_fn(|i| e.pos[i] + e.face[i]);
+    let (there, s) = state(q)?;
+    let next = (there.block() == own).then(|| add(q, &s))??;
+    Some((q, h.block_state_id(&next)?))
+}
+
 fn block_face(dir: IVec3) -> mod_api::BlockFace {
     use mod_api::BlockFace::*;
     match dir.to_array() {
@@ -515,9 +592,25 @@ pub(crate) fn wrench(
     pos: [i32; 3],
     s: &str,
     shift: bool,
+    face: IVec3,
+    hit: [f64; 3],
 ) -> Option<InteractionResult> {
     if !is_copycat(s) || p.may_build(&*h) != Some(true) {
         return None;
+    }
+    if shift
+        && let Some(rule) = of(s).and_then(|c| c.shed.as_ref())
+        && let Some(rest) = rule(&State::new(s), direction(face), std::array::from_fn(|i| hit[i] - f64::from(pos[i])))
+    {
+        let rest = h.block_state_id(&rest)?;
+        if !p.is_creative(&*h)?
+            && let Some(one) = h.block_item(rest.block()).and_then(|item| ItemStack::new(item, 1))
+        {
+            let _ = p.give_stack(h, one);
+        }
+        l.set_block(h, pos, rest, mod_api::BlockUpdateFlags::CLIENTS | mod_api::BlockUpdateFlags::NEIGHBORS).ok()?;
+        removed(h, l, pos);
+        return Some(InteractionResult::SuccessServer);
     }
     let mut done = false;
     if let Some(skin) = at(&*h, l, pos) {
@@ -535,21 +628,26 @@ pub(crate) fn wrench(
             let broken = p.destroy_block(h, pos, true);
             flag.set(old);
             if broken {
-                use mod_api::RandomSource;
-                let pitch = l
-                    .random(&*h)
-                    .map(|mut r| {
-                        let v = r.next_float();
-                        l.set_random(h, r);
-                        v * 0.5 + 0.5
-                    })
-                    .unwrap_or(0.75);
-                sound(h, l, pos, "create:wrench_remove", 1., pitch);
+                removed(h, l, pos);
             }
             done |= broken;
         });
     }
     done.then_some(InteractionResult::SuccessServer)
+}
+
+/// `IWrenchable.playRemoveSound`.
+fn removed(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3]) {
+    use mod_api::RandomSource;
+    let pitch = l
+        .random(&*h)
+        .map(|mut r| {
+            let v = r.next_float();
+            l.set_random(h, r);
+            v * 0.5 + 0.5
+        })
+        .unwrap_or(0.75);
+    sound(h, l, pos, "create:wrench_remove", 1., pitch);
 }
 
 thread_local! {static WRENCH_BREAK: Cell<bool>=const{Cell::new(false)};}
@@ -569,6 +667,10 @@ impl BlockPart for Copycat {
         e: &mut mod_api::StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
         let s = l.state_string(e.state)?;
+        // Свои блоки аддон ставит сам.
+        if of(&s).is_some() {
+            return None;
+        }
         let c = e.context;
         let d = if block_of(&s) == PANEL {
             -crate::packager::ordered_by_nearest(c.yaw, c.pitch)[0]
@@ -619,61 +721,12 @@ impl BlockPart for Copycat {
             Click::Extend => {}
             Click::Place(q, st, d) => {
                 if p.may_use_item_at(&*h, q, block_face(d), stack) != Some(true) {
-                    return (block_of(&s) == PANEL).then_some(InteractionResult::SuccessServer);
+                    return greedy(&s).then_some(InteractionResult::SuccessServer);
                 }
-                // BlockItem's obstruction guard: test the real collision shape, not the whole cell.
-                for bb in l.block_shape(&*h, st, q, mod_api::BlockShapeKind::Collision)? {
-                    let box_at: [f64; 6] = std::array::from_fn(|i| bb[i] + f64::from(q[i % 3]));
-                    if l.entities_in(
-                        &*h,
-                        [box_at[0], box_at[1], box_at[2]],
-                        [box_at[3], box_at[4], box_at[5]],
-                    )
-                    .is_some_and(|list| {
-                        list.into_iter().any(|ent| {
-                            ent.kind(&*h).is_some_and(|k| {
-                                !matches!(
-                                    k.id(&*h).as_str(),
-                                    "minecraft:item" | "minecraft:experience_orb"
-                                )
-                            })
-                        })
-                    }) {
-                        return (block_of(&s) == PANEL).then_some(InteractionResult::SuccessServer);
-                    }
+                if obstructed(&*h, l, q, st)? {
+                    return greedy(&s).then_some(InteractionResult::SuccessServer);
                 }
-                p.place_block(h, l, q, st, true).ok()?;
-                let placed = l.block_state(&*h, q).filter(|s| s.block() == st.block())?;
-                // Catnip PlacementOffset announces the unskinned block, then calls setPlacedBy
-                // (our offhand skin). place_block itself omits the native use statistic.
-                let place_sound = material_state(&*h, l, q).and_then(|m| h.block_states().sound(m));
-                if let Some(x) = place_sound {
-                    sound(h, l, q, &x.place, (x.volume + 1.) / 2., x.pitch * 0.8);
-                }
-                let _ = l.game_event(
-                    h,
-                    "minecraft:block_place",
-                    (IVec3::from_array(q).as_dvec3() + 0.5).to_array(),
-                    mod_api::GameEventContext {
-                        source_entity: Some(p.entity()),
-                        affected_state: Some(placed),
-                    },
-                );
-                let item = stack.item().id(&*h);
-                let _ = p.award_stat(h, mod_api::StatType::Used, &item, 1);
-                offhand_material(h, p, l, q);
-                if !p.is_creative(&*h).unwrap_or(false) {
-                    let hand = ItemPlace::PlayerHand {
-                        player: p.uuid(),
-                        hand: e.click.hand,
-                    };
-                    let _ = h.transaction::<_, ()>(|h, tx| {
-                        // After setPlacedBy, debit the current matching item, not the old stack.
-                        (hand.extract(h, tx, &ItemResource::of(stack), 1) == 1)
-                            .then_some(())
-                            .ok_or(())
-                    });
-                }
+                put(h, p, l, q, st, e.click.hand, stack)?;
             }
         }
         Some(InteractionResult::SuccessServer)
@@ -753,6 +806,25 @@ impl BlockPart for Copycat {
 }
 #[mod_api::horizon_part]
 impl ItemPart for Copycat {
+    /// Второй предмет в ту же клетку: у Horizon нет своего `canBeReplaced` для блоков модов.
+    fn use_on(&self, host: HostSide, e: &mut mod_api::UseOnEvent<'_>) -> Option<InteractionResult> {
+        let h = match host {
+            HostSide::Client(h) => {
+                let l = h.local_player()?.entity().level(&*h)?;
+                return grown(&*h, l, e).map(|_| InteractionResult::Success);
+            }
+            HostSide::Server(h) => h,
+        };
+        let p = h.player(e.player)?;
+        let l = p.entity().level(&*h)?;
+        let (q, st) = grown(&*h, l, e)?;
+        let face = block_face(IVec3::from_array(e.face));
+        if p.may_use_item_at(&*h, q, face, e.stack) != Some(true) || obstructed(&*h, l, q, st)? {
+            return Some(InteractionResult::Fail);
+        }
+        put(h, p, l, q, st, e.hand, e.stack)?;
+        Some(InteractionResult::SuccessServer)
+    }
     fn on_block_placed_by(
         &self,
         h: &mut dyn ServerHost,
@@ -873,13 +945,6 @@ fn tool_speed(h: &dyn Host, tool: &ItemStack, state: BlockState) -> f32 {
         .unwrap_or(1.)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct Piece {
-    lo: [f32; 3],
-    hi: [f32; 3],
-    offset: [f32; 3],
-    omit: [Option<Direction>; 2],
-}
 fn direction(v: IVec3) -> Direction {
     Direction::ALL
         .into_iter()
@@ -903,7 +968,7 @@ fn pieces(panel: bool, facing: Direction, upper: bool, mut visit: impl FnMut(Pie
                 lo: [0.; 3],
                 hi: [1.; 3],
                 offset: [0.; 3],
-                omit: [Some(if front { facing } else { opp }), None],
+                omit: bit(if front { facing } else { opp }),
             };
             p.lo[a] = lo;
             p.hi[a] = hi;
@@ -920,10 +985,7 @@ fn pieces(panel: bool, facing: Direction, upper: bool, mut visit: impl FnMut(Pie
                     lo: [0.; 3],
                     hi: [1.; 3],
                     offset: [0.; 3],
-                    omit: [
-                        Some(if front { facing } else { opp }),
-                        Some(if top { Direction::Down } else { Direction::Up }),
-                    ],
+                    omit: bit(if front { facing } else { opp }) | bit(if top { Direction::Down } else { Direction::Up }),
                 };
                 p.lo[a] = lo;
                 p.hi[a] = hi;
@@ -941,7 +1003,7 @@ fn pieces(panel: bool, facing: Direction, upper: bool, mut visit: impl FnMut(Pie
     }
 }
 fn cropped(piece: Piece, d: Direction, face: &FaceSprite) -> Option<([[f32; 3]; 4], [f32; 4])> {
-    if piece.omit.contains(&Some(d)) || face.translucent {
+    if piece.omit & bit(d) != 0 || face.translucent {
         return None;
     }
     let normal = IVec3::from_array(d.normal());
@@ -1049,7 +1111,7 @@ fn draw_bars(
                 lo: [0.; 3],
                 hi: [1.; 3],
                 offset: [0.; 3],
-                omit: [None, None],
+                omit: 0,
             };
             if let Some((corners, uv)) = cropped(full, d, q) {
                 let bucket = bars_cull_bucket(facing, d, &corners);
@@ -1077,12 +1139,6 @@ fn draw_material(
     wrapper: &str,
     mat: BlockState,
 ) {
-    let Some(facing) = prop(wrapper, "facing")
-        .and_then(plotsrv::direction_named)
-        .map(direction)
-    else {
-        return;
-    };
     let panel = block_of(wrapper) == PANEL;
     if panel && special(h, mat.block(), TRAPDOORS) {
         // Create returns the selected trapdoor state directly, not the cropped cube.
@@ -1098,6 +1154,8 @@ fn draw_material(
     let Some(Some(sprites)) = h.block_sprites(&[mat]).into_iter().next() else {
         return;
     };
+    // У блоков аддона `facing` может не быть, а куски они называют сами.
+    let facing = prop(wrapper, "facing").and_then(plotsrv::direction_named).map(direction).unwrap_or(Direction::Up);
     let upper = prop(wrapper, "half") == Some("top");
     draw.still();
     if panel && special(h, mat.block(), BARS) {
@@ -1112,18 +1170,20 @@ fn draw_material(
         };
         st.is_some_and(|st| h.block_states().is_solid_render(st) == Some(true))
     });
-    pieces(panel, facing, upper, |piece| {
+    let copycat = of(wrapper);
+    let state = State::new(wrapper);
+    let allows_cull = Direction::ALL.map(|d| match copycat {
+        Some(copycat) => (copycat.covered)(&state, d),
+        None if panel => d == direction(-IVec3::from_array(facing.normal())),
+        None => d == facing || (d.normal()[1] != 0 && (d == Direction::Up) == upper),
+    });
+    let mut emit = |piece: Piece| {
         for (i, d) in Direction::ALL.into_iter().enumerate() {
             let normal = IVec3::from_array(d.normal());
             let axis = axis_of(normal);
-            let allows_cull = if panel {
-                d == direction(-IVec3::from_array(facing.normal()))
-            } else {
-                d == facing || (axis == 1 && (d == Direction::Up) == upper)
-            };
             for face in &sprites.sides[i] {
                 if let Some((c, uv)) = cropped(piece, d, face) {
-                    if allows_cull
+                    if allows_cull[i]
                         && solid_neighbours[i]
                         && c[0][axis] == if normal[axis] > 0 { 1. } else { 0. }
                     {
@@ -1136,7 +1196,11 @@ fn draw_material(
                 }
             }
         }
-    });
+    };
+    match copycat {
+        Some(copycat) => (copycat.pieces)(&state, &mut emit),
+        None => pieces(panel, facing, upper, emit),
+    }
 }
 #[mod_api::horizon_part]
 impl BlockEntityPart for Copycat {

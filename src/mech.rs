@@ -958,7 +958,7 @@ impl ItemPart for Wrench {
         let sneaking = player.entity().is_shift_key_down(&*host).unwrap_or(false);
         let state = level.block_state(&*host, e.pos).and_then(|b| host.block_state_string(b)).unwrap_or_default();
         if crate::copycats::is_copycat(&state) {
-            return crate::copycats::wrench(host, player, level, e.pos, &state, sneaking);
+            return crate::copycats::wrench(host, player, level, e.pos, &state, sneaking, IVec3::from_array(e.face), e.hit.point);
         }
         if let Some(r) = crate::rose_lamp::wrench(host, level, e.pos, &state, sneaking) { return Some(r); }
         if let Some(r) = crate::girders::wrench(host, player, level, e.pos, &state, sneaking, e.hit.point) { return Some(r); }

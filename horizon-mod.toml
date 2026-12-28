@@ -3,7 +3,7 @@ name = "physblock"
 version = "0.1.4"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
-license = "MIT"
+license = "GPL-3.0-only"
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
 api = "0.2"
 side = "both"

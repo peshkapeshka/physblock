@@ -84,7 +84,7 @@ pub(crate) fn program(
     package::set_component(&mut item, "minecraft:enchantment_glint_override", Some(Tag::Byte(1)));
     let _ = living.set_hand_item(host, Hand::Main, Some(item));
     if !cfg.stacks.is_empty() {
-        let _ = l.play_sound(host, "create:confirm", arr(p.as_dvec3() + 0.5), mod_api::SoundSource::Players, 1., 1.);
+        crate::sounds::play(host, l, "create:confirm", arr(p.as_dvec3() + 0.5), mod_api::SoundSource::Players, 1., 1.);
     }
 }
 
@@ -166,14 +166,7 @@ fn trigger(host: &mut dyn ServerHost, l: LevelRef, p: IVec3, dim: &str, c: Confi
         stocklink::broadcast_package_request(host, freq, stocklink::RequestType::Redstone, &request, None, &c.address);
     }
     let at = p.as_dvec3() + 0.5;
-    let _ = l.play_sound(
-        host,
-        if success { "create:confirm" } else { "create:deny" },
-        arr(at),
-        mod_api::SoundSource::Players,
-        0.5,
-        if success { 1.5 } else { 1. },
-    );
+    crate::sounds::play(host, l, if success { "create:confirm" } else { "create:deny" }, arr(at), mod_api::SoundSource::Players, 0.5, if success { 1.5 } else { 1. });
     if success {
         stocklink::queue_effect(dim, p)
     } else if let Some(&k) = HIT.get() {

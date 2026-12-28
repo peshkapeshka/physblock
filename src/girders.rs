@@ -439,14 +439,7 @@ pub(crate) fn takes(
     held != GIRDER || block_of(s) == SHAFT || extension(h, l, p, e.pos, s, e.hit.point).is_some()
 }
 fn sound(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3], s: &str, v: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        s,
-        (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(),
-        mod_api::SoundSource::Blocks,
-        v,
-        pitch,
-    );
+    crate::sounds::play(h, l, s, (IVec3::from_array(pos).as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, v, pitch);
 }
 pub(crate) fn click(
     h: &mut dyn ServerHost,

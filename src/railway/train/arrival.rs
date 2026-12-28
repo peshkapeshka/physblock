@@ -192,14 +192,7 @@ pub(super) fn tick(
                     .is_some_and(|s| s.train == Some(t.id) && s.plot_ready)
                 && let Some(p) = w.scene.pose(b)
             {
-                let _ = l.play_sound(
-                    h,
-                    &cue.event,
-                    p.origin.to_array(),
-                    SoundSource::Neutral,
-                    5.,
-                    2_f32.powf(cue.semitones as f32 / 12.),
-                );
+                crate::sounds::play(h, l, &cue.event, p.origin.to_array(), SoundSource::Neutral, 5., 2_f32.powf(cue.semitones as f32 / 12.));
             }
             playing.next += 1;
         }

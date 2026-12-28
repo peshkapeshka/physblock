@@ -100,7 +100,7 @@ fn click(host: &mut dyn ServerHost, c: &mod_api::BlockClick<'_>) -> Option<Inter
     let mut data = Compound::new();
     let at = arr(p.as_dvec3() + 0.5);
     if block_of(&s) == BELL {
-        let _ = l.play_sound(host, "create:desk_bell", at, SoundSource::Blocks, 1., 1.);
+        crate::sounds::play(host, l, "create:desk_bell", at, SoundSource::Blocks, 1., 1.);
         data.insert(TIMER.into(), Tag::Int(BELL_TICKS));
         data.insert(START.into(), Tag::Long(l.game_time(host).unwrap_or(0)));
         data.insert(PHASE.into(), Tag::Float((mech::jitter() * std::f32::consts::TAU).to_bits()));
@@ -131,7 +131,7 @@ fn click(host: &mut dyn ServerHost, c: &mod_api::BlockClick<'_>) -> Option<Inter
         } else {
             item.same_item(&hand) && item.same_components(&hand)
         };
-        let _ = l.play_sound(host, if accept { "create:confirm" } else { "create:deny" }, at, SoundSource::Players, 1., 1.);
+        crate::sounds::play(host, l, if accept { "create:confirm" } else { "create:deny" }, at, SoundSource::Players, 1., 1.);
         if !accept {
             return Some(InteractionResult::Success);
         }

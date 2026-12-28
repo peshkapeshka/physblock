@@ -637,6 +637,12 @@ pub fn seen_center(p: IVec3) -> DVec3 {
     shown_point(c.to_array(), [0.0; 3]).map_or(c, |(at, _)| DVec3::from_array(at))
 }
 
+/// The middle of block `p` where the camera of the current drawing sees it: while the blocks of a
+/// structure are drawn, `host.camera()` is in the plot as well.
+pub fn drawn_center(p: IVec3) -> DVec3 {
+    if plot_camera().is_some() { p.as_dvec3() + 0.5 } else { seen_center(p) }
+}
+
 /// Сообщение для измерения `dim` относится к текущему уровню клиента.
 pub fn in_dim(dim: &str) -> bool {
     with(|st| st.dim.is_empty() || st.dim == dim)

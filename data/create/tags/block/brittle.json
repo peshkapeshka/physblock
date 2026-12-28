@@ -163,6 +163,7 @@
     {
       "id": "#minecraft:doors",
       "required": false
-    }
+    },
+    "simulated:rope_connector"
   ]
 }

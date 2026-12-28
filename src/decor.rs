@@ -269,7 +269,7 @@ impl Trap {
                 })
                 .unwrap_or(0.5)
                 * 0.1;
-        let _ = l.play_sound(h, sound, at, mod_api::SoundSource::Blocks, 1., pitch);
+        crate::sounds::play(h, l, sound, at, mod_api::SoundSource::Blocks, 1., pitch);
         let ev = if open {
             "minecraft:block_open"
         } else {

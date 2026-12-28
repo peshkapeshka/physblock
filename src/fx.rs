@@ -77,7 +77,6 @@ pub(crate) fn press_hit(dim: &str, press: IVec3, off: DVec3, stack: &ItemStack) 
 
 /// Разослать частицы ударов в измерении `dim`; `world` переводит (клетку, сдвиг) в мир.
 pub(crate) fn flush_hits(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: impl Fn(IVec3, DVec3) -> DVec3) {
-    let Some(keys) = KEYS.get() else { return };
     let mine: Vec<_> = {
         let mut g = HITS.lock().unwrap_or_else(|e| e.into_inner());
         let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *g).into_iter().partition(|h| h.0 == dim);
@@ -85,21 +84,8 @@ pub(crate) fn flush_hits(host: &mut dyn ServerHost, dim: &str, level: LevelRef, 
         mine
     };
     for (_, p, off, stack) in mine {
-        burst(host, level, keys.item, world(p, off), stack);
+        pressing(host, level, world(p, off), &stack, 15, 0.125, 0.125);
     }
-}
-
-/// Осколки предмета разлетаются в стороны (как крошки под прессом).
-pub(crate) fn item_burst(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack) {
-    let Some(keys) = KEYS.get() else { return };
-    let Some(one) = ItemStack::new(stack.item(), 1) else { return };
-    burst(host, level, keys.item, at, one);
-}
-
-fn burst(host: &mut dyn ServerHost, level: LevelRef, key: ParticleKey, at: DVec3, stack: ItemStack) {
-    let mut o = ParticleOptions::simple(key);
-    o.item_stack = Some(stack);
-    let _ = level.send_particles(host, &o, None, [at.x, at.y, at.z], [0.18, 0.04, 0.18], 0.06, 12);
 }
 
 // ───────────────────────── сопло ─────────────────────────
@@ -188,9 +174,50 @@ pub(crate) fn item_options(stack: &ItemStack) -> Option<ParticleOptions> {
     Some(o)
 }
 
-pub(crate) fn item_particles(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack, spread: [f64; 3], speed: f64, count: i32) {
+/// One crumb of `stack` flying with `motion`, like `Level.addParticle` on every client.
+pub(crate) fn item_crumb(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack, motion: DVec3) {
     let Some(o) = item_options(stack) else { return };
-    let _ = level.send_particles(host, &o, None, [at.x, at.y, at.z], spread, speed, count);
+    let _ = level.send_particles(host, &o, None, at.to_array(), motion.to_array(), 1.0, 0);
+}
+
+/// The same, with the pieces of the block for a block item. True for a block.
+pub(crate) fn crumb(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack, motion: DVec3) -> bool {
+    if is_block(&*host, stack)
+        && let Some(state) = host.block_state_id(&stack.item().id(&*host))
+        && let Some(keys) = KEYS.get()
+    {
+        return level.send_particles(host, &ParticleOptions::simple(keys.block), Some(state), at.to_array(), motion.to_array(), 1.0, 0);
+    }
+    item_crumb(host, level, at, stack, motion);
+    false
+}
+
+pub(crate) fn is_block(host: &dyn mod_api::Host, stack: &ItemStack) -> bool {
+    host.item_block(stack.item()).is_some()
+}
+
+/// `MillstoneBlockEntity.spawnParticles`, `MechanicalMixerBlockEntity.spillParticle`: a crumb on a
+/// circle around `at`, pushed the way the machine turns.
+pub(crate) fn swirl(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack, radius: f64, speed: f64, up: f64) {
+    let (offset, motion) = swirl_path(radius, speed, up);
+    item_crumb(host, level, at + offset, stack, motion);
+}
+
+/// Where such a crumb starts, from the middle, and its motion.
+pub(crate) fn swirl_path(radius: f64, speed: f64, up: f64) -> (DVec3, DVec3) {
+    let turn = |a: f64| DVec3::new(a.sin(), 0.0, a.cos()) * radius;
+    let angle = rand() * std::f64::consts::TAU;
+    let offset = turn(angle);
+    let target = turn(angle + if speed > 0.0 { 25f64 } else { -25.0 }.to_radians()) + DVec3::Y * up;
+    (offset, crate::potato::offset_randomly(target - offset, 1.0 / 128.0))
+}
+
+/// `PressingBehaviour.makePressingParticleEffect` (`amount` 15) and `makeCompactingParticleEffect`.
+pub(crate) fn pressing(host: &mut dyn ServerHost, level: LevelRef, at: DVec3, stack: &ItemStack, amount: u32, spread: f64, up: f64) {
+    for _ in 0..amount {
+        let m = crate::potato::offset_randomly(DVec3::ZERO, spread);
+        item_crumb(host, level, at, stack, DVec3::new(m.x, up, m.z));
+    }
 }
 
 /// Урон типом Create (`CreateDamageSources`), если он есть в живом реестре
@@ -243,7 +270,7 @@ pub(crate) fn destroyed(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, bl
         let _ = level.send_particles(host, &o, Some(state), at, [0.25; 3], 0.05, 64);
     }
     if let Some(s) = host.block_states().sound(state) {
-        let _ = level.play_sound(host, &s.break_sound, at, mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
+        crate::sounds::play(host, level, &s.break_sound, at, mod_api::SoundSource::Blocks, (s.volume + 1.0) / 2.0, s.pitch * 0.8);
     }
 }
 

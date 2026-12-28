@@ -28,11 +28,11 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "block": "create:cart_assembler",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:cart_assembler",
+            "state": {
               "rail_type": "regular"
-            },
-            "type": "minecraft:block_state_property"
+            }
           }
         ]
       }
@@ -52,11 +52,11 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "block": "create:cart_assembler",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:cart_assembler",
+            "state": {
               "rail_type": "powered_rail"
-            },
-            "type": "minecraft:block_state_property"
+            }
           }
         ]
       }
@@ -76,11 +76,11 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "block": "create:cart_assembler",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:cart_assembler",
+            "state": {
               "rail_type": "detector_rail"
-            },
-            "type": "minecraft:block_state_property"
+            }
           }
         ]
       }
@@ -100,11 +100,11 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "block": "create:cart_assembler",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:cart_assembler",
+            "state": {
               "rail_type": "activator_rail"
-            },
-            "type": "minecraft:block_state_property"
+            }
           }
         ]
       }

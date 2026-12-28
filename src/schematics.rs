@@ -138,12 +138,12 @@ pub fn transform(p: Placement, cell: [i32; 3]) -> Option<[i32; 3]> {
     ])
 }
 pub fn model_state(h: &dyn Host, s: &str, p: Placement) -> Option<BlockState> {
-    let text = h.block_state_string(h.block_state_id(s)?)?;
+    let text = h.block_state_string(schematic_data::known(h, s)?)?;
     let st = mirror_state(&text, p.mirror);
     h.block_state_id(&crate::rotate_state_string(&st, (4 - p.rot) % 4))
 }
 
-fn mirror_state(s: &str, mirror: u8) -> String {
+pub(crate) fn mirror_state(s: &str, mirror: u8) -> String {
     if mirror == 0 {
         return s.into();
     }
@@ -246,9 +246,6 @@ pub fn safe_source(s: &str) -> bool {
             | "minecraft:end_gateway"
     ) && !id.contains("command_block")
         && !id.contains("double_plant")
-}
-pub fn protected(h: &dyn Host, l: LevelRef, p: [i32; 3], s: &str) -> bool {
-    !safe_source(s) || h.block_entity(l, p).is_some()
 }
 pub fn mat(h: &dyn Host, s: BlockState) -> Option<ItemStack> {
     let k = h.block_item(s.block())?;
@@ -426,9 +423,11 @@ fn upl(h: &mut dyn ServerHost, p: PlayerRef, now: u64, m: Message) {
                 text(h, p, "wrongFormat");
                 return;
             };
-            if !t.palette.iter().all(|s| h.block_state_id(s).is_some()) {
-                text(h, p, "wrongFormat");
-                return;
+            // `NbtUtils.readBlockState`: an unknown block is air, an unknown property is left out. Neither
+            // makes the file unusable.
+            for s in t.palette.iter().filter(|s| h.block_state_id(s).is_none()) {
+                let used = schematic_data::known(h, s).and_then(|b| h.block_state_string(b));
+                eprintln!("physblock: schematic {}: {s} becomes {}", u.name, used.as_deref().unwrap_or("air"));
             }
             if table_input(h, be) != Some(u.item) {
                 return;
@@ -550,26 +549,21 @@ fn adjust(h: &mut dyn ServerHost, p: PlayerRef, l: LevelRef, m: Message) {
     let Some(t) = verified_bytes(&s, false).and_then(|b| io::decode(&b)) else {
         return;
     };
-    let Some(cells) = project(h, &t, pstate) else {
+    let Some(plan) = project(h, &t, pstate) else {
         return;
     };
-    if cells.len() > 4096 {
-        return;
+    // `SchematicPlacePacket`: a cell that cannot be replaced is left as it is, the rest is printed.
+    for &(pos, st, is_air) in &plan.cells {
+        if is_air && !cfg::CREATIVE_PRINT_INCLUDES_AIR.get() || !range_ok(l, h, pos) || !safe_source(&state(h, l, pos)) {
+            continue;
+        }
+        put(h, l, pos, st, plan.data.get(&pos));
     }
-    if cells
-        .iter()
-        .any(|&(pos, _, _)| !range_ok(l, h, pos) || protected(h, l, pos, &state(h, l, pos)))
-    {
-        return;
-    }
-    for (pos, st, is_air) in cells {
-        if !is_air || cfg::CREATIVE_PRINT_INCLUDES_AIR.get() {
-            let _ = l.set_block(
-                h,
-                pos,
-                st,
-                BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS,
-            );
+    if let Some(dim) = l.dimension().id(h) {
+        for g in &plan.glue {
+            if range_ok(l, h, g.lo.to_array()) && range_ok(l, h, g.hi.to_array()) {
+                create::add_glue(h, &dim, *g);
+            }
         }
     }
 }
@@ -577,25 +571,51 @@ pub fn project(
     h: &dyn Host,
     t: &io::Template,
     p: Placement,
-) -> Option<Vec<([i32; 3], BlockState, bool)>> {
+) -> Option<Projection> {
     let states = t
         .palette
         .iter()
         .map(|s| {
             if safe_source(s) {
-                model_state(h, s, p)
+                model_state(h, &schematic_data::settled(s), p)
             } else {
                 None
             }
         })
         .collect::<Vec<_>>();
-    let mut out = vec![];
+    let mut out = Projection::default();
     for &(q, i) in &t.blocks {
         if let Some(s) = states[i] {
-            out.push((transform(p, q)?, s, air(&t.palette[i])));
+            let at = transform(p, q)?;
+            out.cells.push((at, s, air(&t.palette[i])));
+            if let Some(c) = t.data.get(&q).and_then(|c| schematic_data::safe(h, kinetics::block_of(&t.palette[i]), c)) {
+                out.data.insert(at, schematic_data::turned(c, p));
+            }
         }
     }
+    // `SchematicPrinter`: layer by layer, what hangs on other blocks last.
+    out.cells.sort_by_cached_key(|&([x, y, z], s, _)| {
+        (h.block_state_string(s).is_some_and(|s| schematic_data::deferred(&s)), y, z, x)
+    });
+    out.glue = t.glue.iter().filter_map(|g| schematic_data::placed_glue(g, p)).collect();
     Some(out)
+}
+/// A schematic where it stands: its blocks in the order of printing, their settings and the glue.
+#[derive(Default)]
+pub struct Projection {
+    pub cells: Vec<([i32; 3], BlockState, bool)>,
+    pub data: HashMap<[i32; 3], Compound>,
+    pub(crate) glue: Vec<create::GlueBox>,
+}
+/// `BlockHelper.placeSchematicBlock`: the block and its settings.
+pub fn put(h: &mut dyn ServerHost, l: LevelRef, at: [i32; 3], st: BlockState, data: Option<&Compound>) -> bool {
+    let placed = l.set_block(h, at, st, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS) == Ok(true);
+    if let Some(c) = data.filter(|_| placed) {
+        if h.block_entity(l, at).is_some_and(|b| b.merge_data(h, c.clone()).is_ok()) {
+            h.block_entity_sync(at);
+        }
+    }
+    placed
 }
 
 pub fn signature(s: &ItemStack) -> Option<i32> {
@@ -606,7 +626,7 @@ pub fn drop_upload(id: u128) {
     UP.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
 }
 
-pub fn capture(h: &dyn Host, l: LevelRef, a: [i32; 3], b: [i32; 3]) -> Option<io::Template> {
+pub fn capture(h: &dyn Host, l: LevelRef, a: [i32; 3], b: [i32; 3], glue: &[create::GlueBox]) -> Option<io::Template> {
     let x = IVec3::from_array(a);
     let y = IVec3::from_array(b);
     let x0 = x.min(y);
@@ -618,6 +638,7 @@ pub fn capture(h: &dyn Host, l: LevelRef, a: [i32; 3], b: [i32; 3]) -> Option<io
     {
         return None;
     }
+    let mut data = std::collections::BTreeMap::new();
     let mut blocks = vec![];
     let mut map = HashMap::new();
     let mut palette = vec![];
@@ -632,6 +653,9 @@ pub fn capture(h: &dyn Host, l: LevelRef, a: [i32; 3], b: [i32; 3]) -> Option<io
                 let st = state(h, l, pos);
                 if !safe_source(&st) {
                     continue;
+                }
+                if let Some(c) = h.block_entity(l, pos).and_then(|b| b.data(h)).and_then(|c| schematic_data::safe(h, kinetics::block_of(&st), &c)) {
+                    data.insert(rel, c);
                 }
                 let slot = *map.entry(st.clone()).or_insert_with(|| {
                     let i = palette.len();
@@ -650,6 +674,8 @@ pub fn capture(h: &dyn Host, l: LevelRef, a: [i32; 3], b: [i32; 3]) -> Option<io
         palette,
         blocks,
         version: 3955,
+        data,
+        glue: schematic_data::cropped(glue, x0, y0),
     })
 }
 fn export(h: &mut dyn ServerHost, p: PlayerRef, l: LevelRef, m: Message) {
@@ -678,7 +704,9 @@ fn export(h: &mut dyn ServerHost, p: PlayerRef, l: LevelRef, m: Message) {
     {
         return;
     }
-    let Some(t) = capture(h, l, a, b) else { return };
+    let Some(dim) = l.dimension().id(h) else { return };
+    let glue = create::glue_boxes(h, &dim);
+    let Some(t) = capture(h, l, a, b, &glue) else { return };
     let Some(bytes) = io::encode(&t) else { return };
     let Some(s) = create_item(h, &m.name, p.uuid(), &t, &bytes) else {
         return;
@@ -812,6 +840,8 @@ mod tests {
                 palette: vec![],
                 blocks: vec![],
                 version: 3955,
+                data: Default::default(),
+                glue: vec![],
             },
             b"test",
         )

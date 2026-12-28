@@ -547,7 +547,7 @@ fn apply(host: &mut dyn ServerHost, p: mod_api::PlayerRef, dim: &str, level: Lev
                 return;
             }
             if !stacks.is_empty() {
-                let _ = level.play_sound(host, "create:stock_ticker_request", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+                crate::sounds::play(host, level, "create:stock_ticker_request", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
                 crate::stocklink::queue_effect(dim, pos);
                 crate::advancements::award(host, p, crate::advancements::Builtin::StockTicker);
             }

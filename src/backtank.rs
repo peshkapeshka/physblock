@@ -170,8 +170,8 @@ fn send_warning(host: &mut dyn ServerHost, player: PlayerRef, air: f32, new_air:
     if let (Some(level), Some(pos)) = (ent.level(&*host), ent.position(&*host)) {
         let at = [pos[0].floor() + 0.5, pos[1].floor() + 0.5, pos[2].floor() + 0.5];
         // `AllSoundEvents.DENY` — нотный бас с высотой ×0.5.
-        let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Players, 1.0, 1.25 * 0.5);
-        let _ = level.play_sound(host, "create:steam", at, mod_api::SoundSource::Neutral, 0.5, 0.5);
+        crate::sounds::play(host, level, "create:deny", at, mod_api::SoundSource::Players, 1.0, 1.25);
+        crate::sounds::play(host, level, "create:steam", at, mod_api::SoundSource::Neutral, 0.5, 0.5);
     }
     let who = crate::create::uuid_text(player.uuid());
     let (color, key) = if depleted { ("red", "create.backtank.depleted") } else { ("gold", "create.backtank.low") };
@@ -495,8 +495,7 @@ pub(crate) fn client_tick(host: &mut dyn ClientHost, pos: IVec3, state: &str, nb
 fn filled_effect(host: &mut dyn ClientHost, pos: IVec3) {
     let base = pos.as_dvec3() + 0.5;
     // `AllSoundEvents.CONFIRM.playAt(level, pos, 0.4f, 1, true)`.
-    let snd = mod_api::SoundPlay::at("create:confirm", mod_api::SoundSource::Blocks, base.to_array()).with_volume(0.4).with_pitch(1.0);
-    let _ = host.play_local_sound(&snd, 0);
+    crate::sounds::play_local(host, "create:confirm", base.to_array(), mod_api::SoundSource::Blocks, 0.4, 1.0);
     let Some(&k) = SPIT.get() else { return };
     for i in (0..360).step_by(10) {
         let m = crate::factory::rotate(DVec3::new(0.25, 0.1, 0.0), i as f64, 1);
@@ -594,8 +593,7 @@ pub(crate) fn loot(host: &mut dyn ServerHost, e: &mut mod_api::LootDropsEvent<'_
     if !is_tank(kinetics::block_of(&s)) {
         return;
     }
-    let Some(level) = level_of(&*host, e.context.dimension) else { return };
-    let Some(data) = host.block_entity(level, at).and_then(|b| b.data(&*host)) else { return };
+    let Some(data) = crate::dropped_data(&*host, e.context.dimension, at) else { return };
     let Some(t) = saved_tank(&data) else { return };
     for item in e.drops.iter_mut() {
         if !is_tank_item(&item.item().id(&*host)) {

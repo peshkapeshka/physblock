@@ -2075,6 +2075,8 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
                     parts.push(rope);
                     y += 1.0;
                 }
+            } else if node.kind == Kind::Pulley {
+                parts.push(part("create:block/rope_pulley/rope_half_magnet", (0, 0), 0, 0.0));
             }
             DisplaySpin { hide_base: false, whole: None, parts }
         }
@@ -2680,6 +2682,7 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/portable_storage_interface/block_middle_powered",
     "create:block/portable_storage_interface/block_top",
     "create:block/rope_pulley/rope",
+    "create:block/rope_pulley/rope_half_magnet",
     "create:block/rope_pulley/rope_coil",
     "create:block/elevator_pulley/rope_coil",
     "create:block/hose_pulley/hose_coil",
@@ -3011,7 +3014,7 @@ pub fn place_helper(held: Kind, at: IVec3, target: &Node, hit: [f64; 3], face: [
     let helped = |k: Kind| matches!(k, Kind::Shaft | Kind::Cog | Kind::LargeCog | Kind::Motor | Kind::Propeller { .. });
     let pump = matches!(target.kind, Kind::Pump { .. });
     // Блок с наружной шестернёй ведёт себя так же.
-    let outer = outer_node(target).filter(|n| is_cog(n.kind));
+    let outer = outer_node(target).filter(|n| small_cog(n.kind) || large_cog(n.kind));
     let pump = pump || outer.is_some();
     let target = outer.as_ref().unwrap_or(target);
     if !helped(held) || !(helped(target.kind) || pump) {

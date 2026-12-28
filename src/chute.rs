@@ -1113,7 +1113,7 @@ impl BlockPart for Chute {
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, id: &str, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, id, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, id, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// `ChuteItem`: жёлоб, поставленный на бок жёлоба, встаёт наклонным на клетку выше.

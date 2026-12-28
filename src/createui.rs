@@ -947,10 +947,7 @@ pub(crate) fn send(m: UiMsg) {
 }
 
 pub(crate) fn play(host: &dyn ClientHost, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let mut s = mod_api::SoundPlay::at(sound, mod_api::SoundSource::Blocks, at.to_array());
-    s.volume = volume;
-    s.pitch = pitch;
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, sound, at.to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Окошко значения на боку мотора под прицелом (как у Create: на каждой грани, кроме
@@ -1046,6 +1043,11 @@ fn filter_format(host: &dyn ClientHost, row: i32, value: i32, max: i32) -> Strin
 }
 
 /// Блок мира под прицелом.
+/// All glue the client knows of (schematics).
+pub(crate) fn glue_areas() -> Vec<crate::create::GlueBox> {
+    with(|u| u.glue.clone())
+}
+
 /// `SuperGlueSelectionHandler.tick`.
 pub(crate) fn glue_tick(host: &mut dyn ClientHost) {
     let (aim, sneaking, glued) = with(|u| {
@@ -1247,7 +1249,8 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
 /// `filterItemRenderDistance`: предмет в окошке фильтра рисуется только вблизи.
 pub(crate) fn filter_near(host: &dyn ClientHost, pos: [i32; 3]) -> bool {
     let far = cfg::FILTER_ITEM_RENDER_DISTANCE.get() as f64;
-    host.camera().is_none_or(|c| crate::client::seen_center(IVec3::from_array(pos)).distance_squared(DVec3::from_array(c.position)) <= far * far)
+    let center = crate::client::drawn_center(IVec3::from_array(pos));
+    host.camera().is_none_or(|c| center.distance_squared(DVec3::from_array(c.position)) <= far * far)
 }
 
 /// Количество в окошке фильтра (`getCountLabelForValueBox`).

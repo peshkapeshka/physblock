@@ -619,6 +619,8 @@ impl Search<'_> {
                 }
                 let glue = if honeyed { None } else { self.glued(pos, n) };
                 let mut attached = !edge && attached_towards(&ns, -d) && !mixed_sails(&state, &ns);
+                // A block that holds on to this neighbour takes it along.
+                attached |= !edge && crate::api::contraptions::pulls(&state, d);
                 // Выдвинутая липучка (`Contraption.moveBlock`, `isBlockAttachedTowards`): блок
                 // перед ней едет с ней, и она — с ним.
                 if !edge && crate::sticker::extended(&ns) && facing(&ns) == Some(-d) && !not_supportive(&state, d) {

@@ -165,13 +165,15 @@ tools/addon.sh pack . physblock.hmod
 
 ## Благодарности и лицензии
 
-Код physblock — [MIT](LICENSE). Он опирается на чужую работу:
+Код physblock — [GNU GPL v3.0](LICENSE). Версии, которые вышли раньше, были под MIT; то уведомление сохранено в
+[LICENSE-physblock.txt](LICENSE-physblock.txt). Код опирается на чужую работу, и она остаётся под своими лицензиями:
 
 * **[Create](https://github.com/Creators-of-Create/Create)** (simibubi и авторы Create) и
   **[Ponder/Catnip](https://github.com/Creators-of-Create/Ponder)** — код MIT.
 * **[Create Simulated, Aeronautics](https://github.com/Creators-of-Aeronautics/Simulated-Project)** и Offroad — код MIT.
 * Часть физики — из [Sable](https://github.com/ryanhcode/sable) (RyanHCode).
 * **[Rapier](https://rapier.rs)** — физический решатель, Apache-2.0.
+* Часть исправлений — из ветки Create Rustified (skrdew), GPL-3.0.
 
 Что именно и куда перенесено — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

@@ -90,9 +90,7 @@ pub(crate) fn mounted_change(h:&mut dyn ServerHost,l:LevelRef,p:IVec3,open:bool)
    prop(&state_at(h,l,p),"open")==Some(if open{"true"}else{"false"})
 }
 fn noise(h: &mut dyn ServerHost, l: LevelRef, p: IVec3, open: bool, vol: f32, pitch: f32) {
-    let _ = l.play_sound(
-        h,
-        if open {
+    crate::sounds::play(h, l, if open {
             "minecraft:block.iron_door.open"
         } else {
             "minecraft:block.iron_door.close"

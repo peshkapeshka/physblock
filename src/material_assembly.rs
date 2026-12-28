@@ -40,6 +40,8 @@ enum Step {
     Apply(Arc<Matcher>),
     Fill(String, u32),
     Press,
+    /// `processing_time`; по умолчанию 0.
+    Cut(f32),
 }
 struct Sequence {
     id: String,
@@ -80,6 +82,7 @@ impl Sequence {
             steps.push(match (raw.get("type")?.as_str()?, inputs.as_slice()) {
                 ("create:deploying", [_, held]) => Step::Apply(Arc::new(Matcher::parse(host, held)?)),
                 ("create:pressing", [_]) => Step::Press,
+                ("create:cutting", [_]) => Step::Cut(raw.get("processing_time").and_then(|v| v.as_f64()).unwrap_or(0.0) as f32),
                 ("create:filling", [_, fluid]) => {
                     let id = fluid.get("fluid")?.as_str()?;
                     let amount = u32::try_from(fluid.get("amount")?.as_u64()?).ok()?;
@@ -125,6 +128,7 @@ pub(crate) enum DisplayStep {
     Deploy(Ingredient),
     Fill(String, u32),
     Press,
+    Cut,
 }
 
 #[cfg(any(test, feature = "jei"))]
@@ -151,6 +155,7 @@ pub(crate) fn display_recipe(host: &dyn Host, recipe: &Recipe) -> Option<Display
             Step::Apply(matcher) => DisplayStep::Deploy(matcher.value.clone()),
             Step::Fill(id, amount) => DisplayStep::Fill(id, amount),
             Step::Press => DisplayStep::Press,
+            Step::Cut(_) => DisplayStep::Cut,
         }).collect(),
         loops,
         pool: r.pool,
@@ -261,6 +266,17 @@ pub(crate) fn press(host: &dyn Host, input: &ItemStack) -> Option<ItemStack> {
     press_stage(host, input)?.advance()
 }
 
+/// Шаг распила для `SawBlockEntity.getRecipes`: предмет для фильтра (`getResultItem`) и время.
+pub(crate) fn cutting(host: &dyn Host, input: &ItemStack) -> Option<(ItemStack, f32)> {
+    let stage = stage(host, input, false, |step| matches!(step, Step::Cut(_)))?;
+    let Step::Cut(time) = stage.step() else { return None };
+    Some((stage.0.intermediate.clone(), *time))
+}
+
+pub(crate) fn cut(host: &dyn Host, input: &ItemStack) -> Option<ItemStack> {
+    stage(host, input, false, |step| matches!(step, Step::Cut(_)))?.advance()
+}
+
 pub(crate) fn can_fill(host: &dyn Host, input: &ItemStack) -> bool {
     stage(host, input, false, |step| matches!(step, Step::Fill(_, _))).is_some()
 }
@@ -283,6 +299,7 @@ pub(super) fn tooltip(h: &dyn ClientHost, e: &mut mod_api::TooltipEvent<'_>) {
     for (j, index) in (step..r.total).take(r.steps.len()).enumerate() {
         let text = match &r.steps[index % r.steps.len()] {
             Step::Press => Text::translate("create.recipe.assembly.pressing", vec![]),
+            Step::Cut(_) => Text::translate("create.recipe.assembly.cutting", vec![]),
             Step::Fill(id, _) => {
                 let Ok(id) = Identifier::parse(id) else { continue };
                 let name = format!("block.{}.{}", id.namespace(), id.path().replace('/', "."));

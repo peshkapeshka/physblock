@@ -28,7 +28,7 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for d, dirs, files in os.walk(root):
         dirs[:] = sorted(x for x in dirs if d != root or x in keep)
         for f in sorted(files):
-            if d == root and f not in keep:
+            if d == root and f not in keep and not f.startswith("LICENSE"):
                 continue
             p = os.path.join(d, f)
             name = os.path.relpath(p, root)

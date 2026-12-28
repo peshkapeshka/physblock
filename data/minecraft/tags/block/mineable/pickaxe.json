@@ -512,6 +512,9 @@
     "create:secondary_linear_chassis",
     "create:spout",
     "create:stressometer",
-    "create:windmill_bearing"
+    "create:windmill_bearing",
+    "simulated:rope_winch",
+    "simulated:rope_connector",
+    "offroad:wheel_mount"
   ]
 }

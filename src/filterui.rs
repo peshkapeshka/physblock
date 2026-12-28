@@ -586,14 +586,7 @@ pub fn screen_render(host: &dyn ClientHost, draw: &mut dyn DrawContext, mouse: [
         draw.sprite("create:gui/player_inventory", [0.0, 0.0, INV_W, INV_H], [inv_x, inv_y, INV_W, INV_H], None);
         draw.text(&tr(host, "container.inventory"), [inv_x + 8.0, inv_y + 6.0], 0xFF_404040, false);
     }
-    if v.kind == TYPEWRITER {
-    } else if v.kind == FREQUENCIES {
-        draw.sprite("loconautics:gui/frequency/frequency_bind", l.bg, [l.left, l.top, 214.0, 95.0], None);
-        for (row, key) in crate::addons::loconautics::transmission::ROWS.iter().enumerate() {
-            let label = tr(host, &format!("gui.loconautics.bind_frequency.{key}"));
-            let x = l.left + 54.0 - (draw.text_width(&label) / 2.0).floor();
-            draw.text(&label, [x, l.top + 36.0 + 29.0 * row as f32], 0xFF_FFFFFF, true);
-        }
+    if v.kind == TYPEWRITER || v.kind == FREQUENCIES {
     } else if v.kind == 5 {
         draw.sprite("create:gui/requester", l.bg, [l.left - 5.0, l.top, 184.0, 88.0], None);
         let title = tr(host, "create.gui.factory_panel.place_item_to_monitor");

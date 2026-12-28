@@ -38,7 +38,7 @@ pub(super) const CUTTING: &str = "farmersdelight:cutting";
 
 pub(super) fn read(host: &dyn ClientHost, kind: &str, page: &'static str) -> Vec<Spec> {
     if page == COOKING {
-        return crate::addons::farmers::shown(host).into_iter().map(farmers).collect();
+        return Vec::new();
     }
     let list = host.recipes_of_type(kind);
     let mut out = Vec::new();
@@ -87,7 +87,8 @@ fn machine(host: &dyn Host, r: &Recipe, page: &'static str) -> Option<Spec> {
         s.extra = "keep".into();
     }
     if page == CHARGING {
-        s.extra = format!("{}⚡", crate::addons::crafts::short(r.json.get("energy")?.as_i64()? as i32));
+        let n = r.json.get("energy")?.as_i64()? as i32;
+        s.extra = format!("{n}⚡");
     }
     Some(s)
 }
@@ -159,24 +160,7 @@ fn burning(host: &dyn Host, r: &Recipe) -> Option<Spec> {
     Some(Spec {
         fluids: vec![f],
         heat: if r.json.get("superheated").and_then(Value::as_bool) == Some(true) { 2 } else { 1 },
-        extra: crate::addons::crafts::coil::time(time),
+        extra: format!("{}s", time / 20),
         ..Spec::new(BURNING, r.id.clone(), vec![one("createaddition:straw"), buckets], Vec::new())
     })
-}
-
-/// A recipe of the Cooking Pot or the Cutting Board.
-fn farmers(r: crate::addons::farmers::Shown) -> Spec {
-    let mut ins: Vec<Vec<String>> = r.inputs.iter().map(takes).collect();
-    let mut outs: Vec<(Vec<Out>, f32)> = r.out.into_iter().map(|(s, c)| (vec![Out::Stack(s)], c)).collect();
-    let Some(tool) = &r.tool else {
-        // The meal is shown in the pot and served.
-        outs.truncate(1);
-        outs.extend(outs.first().cloned());
-        let mut s = Spec::new(COOKING, r.id, ins, outs);
-        s.extra = format!("{},{}", r.time, r.experience);
-        s.container = r.container;
-        return s;
-    };
-    ins.insert(0, takes(tool));
-    Spec::new(CUTTING, r.id, ins, outs)
 }

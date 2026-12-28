@@ -146,12 +146,6 @@ pub(crate) fn register(r: &mut dyn Registrar) {
     if let Err(e) = r.block_entity_part(&kinetic, Kinetic) {
         eprintln!("physblock: some kinetic blocks not registered: {e:?}");
     }
-    let bolted = crate::addons::loconautics::kinetic_blocks();
-    let bolted: Vec<&str> = bolted.iter().map(String::as_str).collect();
-    let bolted = r.block_entity_type("loconautics:encased").blocks(&bolted).build();
-    if let Err(e) = r.block_entity_part(&bolted, Kinetic) {
-        eprintln!("physblock: bolted casings not registered: {e:?}");
-    }
     let lever = r.block_entity_type("simulated:physics_assembler").blocks(&[kinetics::ASSEMBLER]).build();
     // Часть блок-сущности сама цепляется и к блоку (клики по сборщику — тоже в ней).
     if let Err(e) = r.block_entity_part(&lever, crate::assembler::Assembler) {

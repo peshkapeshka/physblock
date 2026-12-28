@@ -498,7 +498,7 @@ mod tests {
                 }
             }
         }
-        assert!(seen > 100, "only {seen} blocks read");
+        assert!(seen > 50, "only {seen} blocks read");
         assert!(lost.is_empty(), "the cannon would leave out {lost:?}");
         let one = |s: &str| Some(vec![(s.to_owned(), 1)]);
         assert_eq!(cost("create:orange_sail[facing=up,waterlogged=false]", None, None), one("create:white_sail"));

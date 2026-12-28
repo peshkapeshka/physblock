@@ -1,6 +1,5 @@
 {
   "values": [
-    "create:blaze_burner",
-    "createaddition:liquid_blaze_burner"
+    "create:blaze_burner"
   ]
 }

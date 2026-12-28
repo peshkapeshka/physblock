@@ -426,14 +426,12 @@ fn limits(mach: Mach, x: IVec3) -> [f64; 2] {
 }
 
 /// One tick of a shaft turning at `turn` rad/s: the new angle to be at, and the speed that brings a
-/// structure now at `angle` there. A structure held far off by something solid starts again from where it is.
+/// structure now at `angle` there. Unlike a free swivel, a mechanical bearing's angle is determined
+/// solely by its shaft, so external pushes or wind never overwrite `aim`.
 fn follow(aim: f64, angle: f64, turn: f64) -> (f64, f64) {
     const TICK: f64 = 0.05;
     let to = wrap(aim + turn * TICK);
     let off = wrap(to - angle);
-    if off.abs() > 1.0 + (turn * TICK).abs() {
-        return (wrap(angle + turn * TICK), turn);
-    }
     (to, off / TICK)
 }
 
@@ -1069,17 +1067,22 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             let sign = f.x + f.y + f.z;
             let rpm = if windmill { rpm } else { crate::sequencer::limit_angle(dim, bp, rpm) };
             let turn = rpm * std::f64::consts::TAU / 60.0 * sign as f64;
-            let speed = if windmill {
-                turn
+            if windmill {
+                world.scene.set_hinge_speed(hk, turn);
             } else {
-                with(|b| {
+                let (from, to, speed) = with(|b| {
                     let aim = b.aim.entry(key.clone()).or_insert((child, angle));
-                    let (to, speed) = follow(if aim.0 == child { aim.1 } else { angle }, angle, turn);
+                    let prev = if aim.0 == child { aim.1 } else { angle };
+                    let (to, speed) = follow(prev, angle, turn);
                     *aim = (child, to);
-                    speed
-                })
-            };
-            world.scene.set_hinge_speed(hk, speed);
+                    (prev, to, speed)
+                });
+                if world.scene.hinge_parent(hk).is_some() {
+                    world.scene.set_hinge_fixed(hk, from, to, turn);
+                } else {
+                    world.scene.set_hinge_speed(hk, speed);
+                }
+            }
             continue;
         }
         // Остановка (`MechanicalBearingBlockEntity.disassemble`): мельница — в исходное
@@ -2455,6 +2458,7 @@ mod tests {
             }
         }
         assert!(aim.abs() < 1e-9 && angle.abs() < 0.03, "{aim} {angle}");
-        assert_eq!(follow(0.0, 2.0, 0.0), (2.0, 0.0));
+        // Even a large external push must never overwrite the bearing's shaft-driven aim.
+        assert_eq!(follow(0.0, 2.0, 0.0), (0.0, -40.0));
     }
 }

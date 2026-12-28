@@ -68,7 +68,7 @@ fn noisy(block: &str) -> bool {
 }
 
 fn mills(block: &str) -> bool {
-    matches!(block, crate::processing::MILLSTONE | crate::addons::crafts::ROLLING_MILL)
+    block == crate::processing::MILLSTONE
 }
 
 /// Какие группы звучат у крутящегося блока.

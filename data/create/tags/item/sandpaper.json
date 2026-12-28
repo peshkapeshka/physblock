@@ -1,7 +1,6 @@
 {
   "values": [
     "create:sand_paper",
-    "create:red_sand_paper",
-    "createaddition:diamond_grit_sandpaper"
+    "create:red_sand_paper"
   ]
 }

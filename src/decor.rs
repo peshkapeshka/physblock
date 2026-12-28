@@ -45,14 +45,8 @@ pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
         let id = r.block_key(&format!("create:{stone}_pillar"));
         r.block_part(id, Pillar);
     }
-    let deco = ["createdeco:zinc", "createdeco:iron", "createdeco:industrial_iron"].map(String::from);
-    // Create Deco's sheet metal is a `ConnectedPillarBlock` too.
-    for metal in ["andesite", "zinc", "copper", "brass", "iron", "industrial_iron"] {
-        let id = r.block_key(&format!("createdeco:{metal}_sheet_metal"));
-        r.block_part(id, Pillar);
-    }
-    for metal in METALS.iter().map(|m| format!("create:{m}")).chain(deco) {
-        let id = r.block_key(&format!("{metal}_ladder"));
+    for metal in METALS {
+        let id = r.block_key(&format!("create:{metal}_ladder"));
         r.block_part(id, Ladder);
     }
     for n in [TRAP, "create:train_trapdoor"] {
@@ -312,7 +306,6 @@ pub(crate) fn ladder(s: &str) -> bool {
     matches!(
         block_of(s),
         "create:andesite_ladder" | "create:brass_ladder" | "create:copper_ladder"
-            | "createdeco:zinc_ladder" | "createdeco:iron_ladder" | "createdeco:industrial_iron_ladder"
     )
 }
 pub(crate) fn block_face(v: IVec3) -> mod_api::BlockFace {

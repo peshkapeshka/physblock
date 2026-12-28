@@ -6,8 +6,6 @@
     "create:brass_block",
     "create:cardboard_block",
     "create:experience_block",
-    "createaddition:electrum_block",
-    "createaddition:biomass_pellet_block",
     "#c:storage_blocks/carrot",
     "#c:storage_blocks/potato",
     "#c:storage_blocks/beetroot",

@@ -6,10 +6,14 @@ fn physblock_after_move(game: &mut Game<'_>) {
         || game.replay.playing();
     if let (Some((before, before_on_ground)), false) = (before, skip) {
         if let Some(player) = game.player.as_mut() {
-            if !player.spectator && !player.flying {
-                let max_step = match player.attribute("minecraft:step_height") {
-                    Ok(v) => v,
-                    Err(_) => 0.6,
+            if !player.spectator {
+                let max_step = if player.flying {
+                    0.0
+                } else {
+                    match player.attribute("minecraft:step_height") {
+                        Ok(v) => v as f64,
+                        Err(_) => 0.6,
+                    }
                 };
                 let p = player.position;
                 let v = player.velocity;
@@ -19,7 +23,7 @@ fn physblock_after_move(game: &mut Game<'_>) {
                     [p.x, p.y, p.z],
                     [v.x, v.y, v.z],
                     player.ground.on_ground,
-                    max_step as f64,
+                    max_step,
                     player.shift_key_down,
                 );
                 let mut wall = false;
@@ -27,14 +31,16 @@ fn physblock_after_move(game: &mut Game<'_>) {
                     wall = (f.velocity[0] == 0.0 && v.x != 0.0) || (f.velocity[2] == 0.0 && v.z != 0.0);
                     player.position = horizon_core::geometry::Vec3::new(f.position[0], f.position[1], f.position[2]);
                     player.velocity = horizon_core::geometry::Vec3::new(f.velocity[0], f.velocity[1], f.velocity[2]);
-                    if f.on_ground {
+                    if f.on_ground && !player.flying {
                         player.ground.on_ground = true;
                         player.fall_distance = 0.0;
                     }
                 }
-                let v = player.velocity;
-                if let Some(nv) = mod_physblock::client::inherit_post([v.x, v.y, v.z], before_on_ground, player.ground.on_ground, wall || player.collision.horizontal) {
-                    player.velocity = horizon_core::geometry::Vec3::new(nv[0], nv[1], nv[2]);
+                if !player.flying {
+                    let v = player.velocity;
+                    if let Some(nv) = mod_physblock::client::inherit_post([v.x, v.y, v.z], before_on_ground, player.ground.on_ground, wall || player.collision.horizontal) {
+                        player.velocity = horizon_core::geometry::Vec3::new(nv[0], nv[1], nv[2]);
+                    }
                 }
             }
         }

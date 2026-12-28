@@ -198,7 +198,8 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
     let mut sessions = Vec::new();
     let mut afloat = HashMap::new();
     for (player, p, d) in drags {
-        let id = d.body as u64;
+        let grabbed = d.body as u64;
+        let id = b.root_carrier(grabbed);
         let (Some(rotation), Some(eye)) = (b.rotation(id), p.entity().eye_position(&*host)) else {
             server(|s| s.drags.remove(&player));
             continue;
@@ -207,21 +208,29 @@ fn bodies_tick(host: &mut dyn ServerHost, b: &mut Bodies<'_>) {
             locks.remove(i);
             b.hold_still(id, false);
         }
-        let Some(anchor) = b.local_to_world(id, [d.x, d.y, d.z]) else { continue };
+        let Some(anchor) = b.local_to_world(grabbed, [d.x, d.y, d.z]) else { continue };
         let goal = DVec3::from_array(eye) + DVec3::new(d.gx, d.gy, d.gz);
         let dt = bodies::TICK;
         let mut off = DQuat::from_xyzw(d.qx, d.qy, d.qz, d.qw).normalize() * DQuat::from_array(rotation).inverse();
         if off.w < 0.0 {
             off = -off;
         }
-        let spin = motor(DVec3::from_array(b.angular_velocity(id)), off.to_scaled_axis(), angular(), dt);
+        let mut spin = motor(DVec3::from_array(b.angular_velocity(id)), off.to_scaled_axis(), angular(), dt);
+        let spin_len = spin.length();
+        if spin_len > 8.0 {
+            spin *= 8.0 / spin_len;
+        }
         let at = DVec3::from_array(anchor);
-        let speed = motor(DVec3::from_array(b.velocity(id, anchor)), goal - at, linear(), dt);
+        let mut speed = motor(DVec3::from_array(b.velocity(id, anchor)), goal - at, linear(), dt);
+        let speed_len = speed.length();
+        if speed_len > 25.0 {
+            speed *= 25.0 / speed_len;
+        }
         let center = b.center_of_mass(id).map_or(at, DVec3::from_array);
         b.weightless(id, true);
         b.set_velocity(id, (speed + spin.cross(center - at)).to_array(), spin.to_array());
         afloat.insert(player, (name.clone(), id));
-        sessions.push(Session { owner: p.entity().id() as i32, body: d.body, x: d.x, y: d.y, z: d.z });
+        sessions.push(Session { owner: p.entity().id() as i32, body: grabbed as i64, x: d.x, y: d.y, z: d.z });
     }
     let dropped: Vec<u64> = server(|s| {
         let kept: Vec<u64> = afloat.values().map(|(_, id)| *id).collect();

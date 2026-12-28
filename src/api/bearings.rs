@@ -172,3 +172,8 @@ pub fn client_rotation(pos: [i32; 3]) -> Option<[f64; 4]> {
     let parent = if body == 0 { DQuat::IDENTITY } else { crate::client::body_pose(body)?.rotation };
     Some((parent.inverse() * crate::client::body_pose(child)?.rotation).to_array())
 }
+
+/// Client bearing plate rotation angle in degrees.
+pub fn angle(body: u64, pos: [i32; 3], axis: usize, dir: i32) -> f32 {
+    crate::kinetics::bearing_angle(body, IVec3::from_array(pos), axis, dir)
+}

@@ -761,36 +761,6 @@
     {
       "type": "minecraft:single",
       "resource": "aeronautics:particle/gust_2"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:fluid/seed_oil_still"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:fluid/seed_oil_flow"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:fluid/bioethanol_still"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:fluid/bioethanol_flow"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:entity/liquid_hat"
-    },
-    {
-      "type": "minecraft:single",
-      "resource": "createaddition:entity/soda_can"
-    },
-    {
-      "type": "physblock:loconautics_colors"
-    },
-    {
-      "type": "physblock:dndecor_sheets"
     }
   ]
 }

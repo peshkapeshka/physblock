@@ -171,7 +171,7 @@ impl Interval {
 }
 
 /// Число в окошке аддона: обычное или промежуток времени.
-pub(crate) struct Number {
+pub struct Number {
     set: Amount,
     pub(crate) time: Option<Time>,
 }
@@ -243,7 +243,7 @@ impl Number {
 pub type Sides = fn(&super::State<'_>, [i32; 3]) -> Option<&'static Number>;
 static SIDES: Table<Sides> = Table::new();
 
-pub(crate) fn on_sides(block: &str, number: Sides) {
+pub fn on_sides(block: &str, number: Sides) {
     SIDES.set(block, number);
 }
 

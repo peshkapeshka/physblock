@@ -1,7 +1,6 @@
 {
   "values": [
     "create:golden_sheet",
-    "create:crushed_raw_gold",
-    "farmersdelight:golden_knife"
+    "create:crushed_raw_gold"
   ]
 }

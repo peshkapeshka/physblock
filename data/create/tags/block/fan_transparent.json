@@ -79,12 +79,6 @@
     {
       "id": "#minecraft:leaves",
       "required": false
-    },
-    "createaddition:liquid_blaze_burner",
-    "createdeco:andesite_bars",
-    "createdeco:zinc_bars",
-    "createdeco:copper_bars",
-    "createdeco:brass_bars",
-    "createdeco:industrial_iron_bars"
+    }
   ]
 }

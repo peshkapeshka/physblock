@@ -90,19 +90,6 @@
     {
       "id": "autumnity:sap_bottle",
       "required": false
-    },
-    "createaddition:cake_base",
-    "createaddition:cake_base_baked",
-    "createaddition:chocolate_cake",
-    "createaddition:honey_cake",
-    "createaddition:seed_oil_bucket",
-    "createaddition:bioethanol_bucket",
-    "#farmersdelight:meals",
-    "#farmersdelight:drinks",
-    "#farmersdelight:feasts",
-    "farmersdelight:tomato_sauce",
-    "farmersdelight:fruit_salad",
-    "farmersdelight:nether_salad",
-    "farmersdelight:pie_crust"
+    }
   ]
 }

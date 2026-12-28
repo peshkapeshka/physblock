@@ -10,8 +10,8 @@ use rapier3d_f64::glamx;
 
 const PRESS: &str = "create:mechanical_press";
 
-fn ids() -> [&'static str; 5] {
-    [PRESS, crate::processing::MIXER, crate::fluids::SPOUT, crate::deployer::DEPLOYER, crate::addons::crafts::coil::COIL]
+fn ids() -> [&'static str; 4] {
+    [PRESS, crate::processing::MIXER, crate::fluids::SPOUT, crate::deployer::DEPLOYER]
 }
 
 /// `operatesOn`
@@ -34,8 +34,6 @@ fn state(id: &str, yaw: f32, sneaking: bool, shaft: &impl Fn(IVec3) -> bool) -> 
     match id {
         PRESS => format!("{id}[facing={}]", named(crate::portable::preferred(shaft).unwrap_or(-ahead))),
         crate::deployer::DEPLOYER => format!("{id}[facing=down,axis_along_first={}]", mech::axis_along_first(IVec3::NEG_Y, ahead, shaft)),
-        // The face that counts is the top one.
-        crate::addons::crafts::coil::COIL => format!("{id}[facing={},powered=false]", if sneaking { "up" } else { "down" }),
         _ => id.to_owned(),
     }
 }

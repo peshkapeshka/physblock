@@ -1,6 +1,10 @@
 //! Жидкости аддонов, которые стоят в мире: туман, встреча с лавой, трубы, баки и водяное колесо.
 
-use super::Table;
+use super::{Table, vec_of};
+use mod_api::Direction;
+use rapier3d_f64::glamx::IVec3;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex, RwLock};
 
 /// Жидкость `mymod:oil` из `data/mymod/horizon/fluid/oil.json` с `world`.
 pub struct Fluid {
@@ -99,6 +103,56 @@ pub fn at(host: &dyn mod_api::Host, level: mod_api::LevelRef, pos: [i32; 3]) -> 
 /// Жидкость, чьё ведро — предмет `item`.
 pub(crate) fn in_bucket(host: &dyn mod_api::Host, item: &str) -> Option<&'static str> {
     FLUIDS.ids().into_iter().find(|f| host.fluid_bucket(f).is_some_and(|k| k.id(host) == item))
+}
+
+static PUMPS: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(Default::default);
+static ENCASED_PIPES: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(Default::default);
+static TANKS: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(Default::default);
+static ACTIVE_PUMPS: Mutex<Option<HashMap<(String, IVec3), (IVec3, f64)>>> = Mutex::new(None);
+
+/// Register an addon block id as a fluid pump (connects along its `facing` axis like Create's pump).
+pub fn register_pump(id: &str) {
+    PUMPS.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
+/// Report a running addon pump at `pos` in `dim` pushing along `facing` at `speed` RPM this tick.
+pub fn report_pump(dim: &str, pos: [i32; 3], facing: Direction, speed: f64) {
+    let mut g = ACTIVE_PUMPS.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_default().insert((dim.to_owned(), IVec3::from_array(pos)), (vec_of(facing), speed));
+}
+
+/// Register an addon block id as an encased fluid pipe (uses `up`/`down`/`north`/`south`/`east`/`west` flags).
+pub fn register_encased_pipe(id: &str) {
+    ENCASED_PIPES.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
+/// Register an addon block id as a fluid tank/container that pipes attach to on all faces.
+pub fn register_tank(id: &str) {
+    TANKS.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
+pub(crate) fn is_pump(id: &str) -> bool {
+    PUMPS.read().unwrap_or_else(|e| e.into_inner()).contains(id)
+}
+
+pub(crate) fn is_encased_pipe(id: &str) -> bool {
+    ENCASED_PIPES.read().unwrap_or_else(|e| e.into_inner()).contains(id)
+}
+
+pub(crate) fn is_tank(id: &str) -> bool {
+    TANKS.read().unwrap_or_else(|e| e.into_inner()).contains(id)
+}
+
+pub(crate) fn take_pumps(dim: &str) -> Vec<(IVec3, IVec3, f64)> {
+    let mut g = ACTIVE_PUMPS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(m) = g.as_mut() else { return Vec::new() };
+    m.extract_if(|(d, _), _| d == dim).map(|((_, p), (f, s))| (p, f, s)).collect()
+}
+
+pub(crate) fn clear_pumps() {
+    if let Some(m) = ACTIVE_PUMPS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        m.clear();
+    }
 }
 
 #[cfg(test)]

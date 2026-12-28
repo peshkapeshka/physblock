@@ -1,9 +1,0 @@
-{
-  "parent": "create:block/fluid_tank/block_bottom",
-  "textures": {
-    "0": "createaddition:block/modular_accumulator/block_top",
-    "1": "createaddition:block/modular_accumulator/block",
-    "4": "createaddition:block/modular_accumulator/block",
-    "particle": "createaddition:block/modular_accumulator/block"
-  }
-}

@@ -138,7 +138,7 @@ pub(crate) fn parts(state: &str, body: u64, cell: IVec3, partial: f64, time: f64
         .as_deref()
         .map(Accessories::read)
         .unwrap_or_default();
-    mesh_parts(heat, angle, accessories, kinetics::block_of(state) == LIQUID_BURNER, time as f32, bob_seed(cell))
+    mesh_parts(heat, angle, accessories, false, time as f32, bob_seed(cell))
 }
 
 fn around_center(degrees: f32) -> Mat4 {
@@ -172,14 +172,11 @@ fn mesh_parts(
     if accessories.goggles {
         parts.push((MODELS[5], (lift(view.head_y + 0.5) * turn).to_cols_array()));
     }
-    if accessories.train_hat || liquid {
+    if accessories.train_hat {
         let matrix = lift(view.head_y + 0.75)
             * around_center(angle + 180.)
             * Mat4::from_translation(Vec3::new(0.5, 0., 0.5));
-        parts.push((if liquid { LIQUID_HAT } else { TRAIN_HAT }, matrix.to_cols_array()));
-        if liquid {
-            parts.push((LIQUID_HAT_CANS, matrix.to_cols_array()));
-        }
+        parts.push((TRAIN_HAT, matrix.to_cols_array()));
     }
     if let Some(rods) = view.rods {
         for (model, y) in rods {

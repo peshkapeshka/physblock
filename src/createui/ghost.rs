@@ -46,7 +46,6 @@ const SPRITES: &[&str] = &[
     "simulated:block/nameplate/green_nameplate",
     "simulated:block/nameplate/red_nameplate",
     "simulated:block/nameplate/black_nameplate",
-    "createaddition:block/stator/block",
 ];
 fn pipeline(i: usize) -> Identifier {
     Identifier::parse(&format!("physblock:placement_preview_{i}")).unwrap()

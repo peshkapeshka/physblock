@@ -151,6 +151,11 @@ impl Bodies<'_> {
         self.world.scene.body_at(DVec3::from_array(feet) - DVec3::Y * 0.2)
     }
 
+    /// Root parent structure carrying `body` if `body` is a part on a bearing/slider.
+    pub(crate) fn root_carrier(&self, body: u64) -> u64 {
+        self.world.scene.root_carrier(body)
+    }
+
     /// A point of the body's own grid in the world.
     pub(crate) fn local_to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
         Some(self.world.scene.pose(body)?.to_world(DVec3::from_array(point)).to_array())
@@ -314,6 +319,41 @@ pub fn shown_body(pos: [i32; 3]) -> Option<u64> {
 pub fn standing_on(pos: [i32; 3]) -> bool {
     let (body, _) = crate::kinetics::client_key(IVec3::from_array(pos));
     body != 0 && crate::client::rides(body)
+}
+
+/// Whether `(x, z)` lies inside the hidden structure plot area.
+pub fn in_plot(x: i32, z: i32) -> bool {
+    crate::plot::in_area(x, z)
+}
+
+/// World-space center of `pos` (mapped to the physics body if `pos` is in a plot).
+pub fn seen_center(pos: [i32; 3]) -> [f64; 3] {
+    crate::plot::seen_center(IVec3::from_array(pos)).to_array()
+}
+
+/// Assemble world blocks `cells` into a single physics body in `dim`, returning the new body id.
+/// Call from a regular server tick hook (not inside `bodies::on_tick`, which holds the state lock).
+pub fn assemble(host: &mut dyn ServerHost, dim: &str, cells: &[[i32; 3]]) -> Option<u64> {
+    let mut st = crate::state();
+    let ivs: Vec<IVec3> = cells.iter().map(|c| IVec3::from_array(*c)).collect();
+    let (made, _) = st.assemble_one(host, dim, &ivs);
+    if made == 0 {
+        return None;
+    }
+    st.world(dim).scene.body_ids().into_iter().max()
+}
+
+/// Mark blocks of body `id` matching `pred` (in local cell coords) as brittle (break at any touch).
+pub fn make_brittle(dim: &str, id: u64, pred: impl Fn([i32; 3]) -> bool) {
+    let mut st = crate::state();
+    st.world(dim).scene.make_brittle(id, |c| pred(c.to_array()));
+}
+
+/// Local cells and block states currently belonging to body `id`.
+pub fn body_cells(dim: &str, id: u64) -> Vec<([i32; 3], mod_api::BlockState)> {
+    let mut st = crate::state();
+    let Some(sub) = st.world(dim).subs.get(&id) else { return Vec::new() };
+    sub.visuals.iter().map(|v| (v.local.to_array(), v.state)).collect()
 }
 
 /// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.

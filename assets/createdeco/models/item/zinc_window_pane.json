@@ -1,7 +1,0 @@
-{
-  "parent": "createdeco:item/pane",
-  "textures": {
-    "pane": "createdeco:block/palettes/windows/zinc_window",
-    "edge": "createdeco:block/palettes/windows/zinc_window_end"
-  }
-}

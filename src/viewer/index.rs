@@ -1105,25 +1105,6 @@ fn crafting(b: &mut Builder<'_>, cat: usize, r: &Recipe) -> Option<Rec> {
 /// The translation key of an item's information page.
 pub fn info_key(id: &str) -> String {
     let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
-    // `vectorwing.farmersdelight.integration.InfoRecipe`
-    if crate::addons::farmers::ADDON.on()
-        && let Some(topic) = match path {
-            "wheat_dough" => Some("dough"),
-            "straw" if ns == "farmersdelight" => Some("straw"),
-            "ham" | "smoked_ham" => Some("ham"),
-            "flint_knife" | "iron_knife" | "diamond_knife" | "netherite_knife" | "golden_knife" => Some("knife"),
-            "wild_cabbages" | "cabbage" | "cabbage_leaf" => Some("wild_cabbages"),
-            "wild_beetroots" | "beetroot" => Some("wild_beetroots"),
-            "wild_carrots" | "carrot" => Some("wild_carrots"),
-            "wild_onions" | "onion" => Some("wild_onions"),
-            "wild_potatoes" | "potato" => Some("wild_potatoes"),
-            "wild_tomatoes" | "tomato" => Some("wild_tomatoes"),
-            "wild_rice" | "rice" | "rice_panicle" => Some("wild_rice"),
-            _ => None,
-        }
-    {
-        return format!("jei.farmersdelight.info.{topic}");
-    }
     format!("jei_horizon.info.{ns}.{}", path.replace('/', "."))
 }
 

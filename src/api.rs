@@ -44,6 +44,109 @@ pub fn replaceable(block: &str) -> bool {
     crate::createui::replaceable(block)
 }
 
+/// Find a loaded level by dimension id (`"minecraft:overworld"`, etc.).
+pub fn level_of(host: &dyn mod_api::Host, dim: &str) -> Option<mod_api::LevelRef> {
+    crate::level_of(host, dim)
+}
+
+/// Play a sound on the server at `at` (handles body-plot coordinates automatically).
+pub fn play_sound(
+    host: &mut dyn mod_api::ServerHost,
+    level: mod_api::LevelRef,
+    sound: &str,
+    at: [f64; 3],
+    source: mod_api::SoundSource,
+    volume: f32,
+    pitch: f32,
+) {
+    crate::sounds::play(host, level, sound, at, source, volume, pitch);
+}
+
+/// Register a Create-style rotated pillar block part for `id`.
+pub fn register_pillar(r: &mut dyn mod_api::Registrar, id: &str) {
+    crate::decor::register_pillar(r, id);
+}
+
+/// Whether `pos` in `level` currently contains water (for waterlogged placement).
+pub fn placed_in_water(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> bool {
+    crate::fluids::placed_in_water(level, IVec3::from_array(pos))
+}
+
+/// Decode a PNG image into `(width, height, rgba_bytes)`.
+pub fn decode_png(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    crate::balloon::rgba(bytes)
+}
+
+/// Map a `Direction` to its `mod_api::BlockFace`.
+pub fn block_face(d: Direction) -> mod_api::BlockFace {
+    crate::decor::block_face(vec_of(d))
+}
+
+/// Random float in `0.0..1.0`.
+pub fn rand() -> f64 {
+    crate::fx::rand()
+}
+
+/// Client render game time tick.
+pub fn game_time(draw: &dyn mod_api::BlockEntityDrawContext) -> i64 {
+    crate::create::game_time(draw)
+}
+
+/// Whether server entity `entity_id` is currently sneaking.
+pub fn sneaking(host: &dyn mod_api::ServerHost, entity_id: i32) -> bool {
+    crate::create::sneaking(host, entity_id)
+}
+
+/// Play a sound at `[x, y, z]` in dimension `dim` (handles body-plot coordinates).
+pub fn play_at(host: &mut dyn mod_api::ServerHost, dim: &str, sound: &str, c: [f64; 3], volume: f32, pitch: f32) {
+    crate::create::play_at_pub(host, dim, sound, rapier3d_f64::glamx::DVec3::from_array(c), volume, pitch);
+}
+
+/// Standard Create pump placement state calculation.
+pub fn pump_placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+    crate::mech::pump_placement(level, e)
+}
+
+/// Standard Create pillar placement state string calculation.
+pub fn pillar_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<String> {
+    crate::mech::pillar(level, e)
+}
+
+/// Spawn dropped item entities for all stacks in `items` at `pos`.
+pub fn drop_all(host: &mut dyn mod_api::ServerHost, level: mod_api::LevelRef, pos: [i32; 3], items: Vec<mod_api::ItemStack>) {
+    crate::processing::drop_all(host, level, IVec3::from_array(pos), items);
+}
+
+/// Tick a millstone or rolling-mill block entity.
+pub fn mill_tick(host: &mut dyn mod_api::ServerHost, dim: &str, level: mod_api::LevelRef, pos: [i32; 3], nbt: &mut mod_api::Compound, rolls: bool) -> bool {
+    crate::processing::mill_tick(host, dim, level, IVec3::from_array(pos), nbt, rolls)
+}
+
+/// Take output/input items from a millstone or rolling-mill on player click.
+pub fn mill_take(host: &mut dyn mod_api::ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
+    crate::processing::mill_take(host, click)
+}
+
+/// Drop contents when a millstone or rolling-mill is broken.
+pub fn mill_destroyed(host: &mut dyn mod_api::ServerHost, dim: &str, level: mod_api::LevelRef, pos: [i32; 3]) {
+    crate::processing::mill_destroyed(host, dim, level, IVec3::from_array(pos));
+}
+
+/// Settle pending transaction undo entries for `pos` in `dim`.
+pub fn tx_settle(host: &mut dyn mod_api::ServerHost, dim: &str, pos: [i32; 3]) {
+    crate::txundo::settle(host, dim, pos);
+}
+
+/// Record a transaction rollback closure for `pos` in `dim`.
+pub fn tx_record<U: FnOnce() + Send + 'static>(
+    host: &mut dyn mod_api::ServerHost,
+    dim: &str,
+    pos: [i32; 3],
+    snapshot: impl FnOnce() -> Option<U>,
+) {
+    crate::txundo::record(host, dim, pos, snapshot);
+}
+
 /// Всё нужное одной строкой: `use physblock::api::prelude::*;`.
 pub mod prelude {
     pub use super::arm::ArmPoint;

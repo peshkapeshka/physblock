@@ -30,7 +30,7 @@ Put your name in before you start, so nothing is built twice.
 
 ## How a change gets in
 
-1. Clone the repository and start from the branch `create-rustified`. `main` stays as it is until both sides have tested the merged version.
+1. Clone [peshkapeshka/physblock](https://github.com/peshkapeshka/physblock) and start from its branch `create-rustified`. Its `main` stays as it is until both sides have tested the merged version.
 2. Make a branch for one task: `git switch -c fix/station-flag`.
 3. Keep it small and bring `main` into it often. `src/lib.rs`, `src/client.rs` and `src/physics.rs` are touched by almost everything, so put new code in files of its own where you can.
 4. Open a pull request. Say what changed and what you saw in the game.

@@ -1115,8 +1115,7 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
         }
     } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Typewriter) {
         crate::simulated::typewriter::closed(host, p, dim, *pos);
-    } else if let Some((dim, pos)) = s.requester.as_ref().filter(|_| s.kind == Kind::Frequencies) {
-        crate::addons::loconautics::transmission::save(host, p, dim, *pos, &s.list.items);
+    } else if s.kind == Kind::Frequencies {
     } else if let Some((dim,pos)) = &s.requester {
         if let Some(level)=crate::requester::allowed(host,p,dim,*pos) {
             let stacks=s.list.items.iter().enumerate().filter_map(|(i,it)|Some((one_of(it.as_ref()?)?,s.amounts[i]))).collect();
@@ -1159,7 +1158,7 @@ pub(crate) fn player_tick(host: &mut dyn ServerHost, p: PlayerRef) {
     let alive = mod_api::LivingRef::new(p.entity()).health(&*host).is_some_and(|h| h > 0.0);
     let still = alive && if let Some((dim, at)) = panel { crate::factory::menu_level(host, p, &dim, at).is_some() } else { match requester {
         Some((dim, pos)) if kind == Kind::Typewriter => crate::simulated::typewriter::allowed(&*host, p, &dim, pos).is_some(),
-        Some((dim, pos)) if kind == Kind::Frequencies => crate::addons::loconautics::transmission::allowed(&*host, p, &dim, pos).is_some(),
+        Some((_, _)) if kind == Kind::Frequencies => false,
         Some((dim,pos)) => crate::requester::allowed(host,p,&dim,pos).is_some(),
         None => p.selected_slot(&*host) == Some(slot) && inv_slot(&*host, p, slot as u32).is_some_and(|c| stack_matches(&c, &holder)),
     } };

@@ -1,7 +1,0 @@
-{
-  "parent": "create:block/portable_storage_interface/block_middle_powered",
-  "textures": {
-    "0": "createaddition:block/portable_energy_interface/block",
-    "particle": "createaddition:block/portable_energy_interface/block"
-  }
-}

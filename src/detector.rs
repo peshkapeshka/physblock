@@ -583,7 +583,8 @@ impl mod_api::ItemPart for DetectorItem {
             let ns = state_at(host, l, p);
             let b = block_of(&ns);
             if obs
-                && (matches!(b, "create:belt" | fluids::PIPE | fluids::PUMP | fluids::ELECTRIC_PUMP | logistics::DEPOT | ejector::EJECTOR)
+                && (matches!(b, "create:belt" | fluids::PIPE | fluids::PUMP | logistics::DEPOT | ejector::EJECTOR)
+                    || fluids::is_pump_block(b)
                     || transport::is_funnel(b))
                 || matches!(b, fluids::TANK | fluids::DRAIN | fluids::SPOUT | processing::BASIN)
                 || l.capability(host, &ITEMS, p.to_array(), None).is_some()

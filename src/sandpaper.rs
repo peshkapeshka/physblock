@@ -464,7 +464,7 @@ pub(crate) fn render_hand(host: &dyn ClientHost, e: &mut mod_api::RenderHandEven
 pub(crate) fn register(r: &mut dyn Registrar) {
     r.register_recipe_type("create:sandpaper_polishing");
     r.register_raw_recipe_serializer("create:sandpaper_polishing", "create:sandpaper_polishing");
-    for id in [SAND_PAPER, RED_SAND_PAPER, DIAMOND_GRIT] {
+    for id in [SAND_PAPER, RED_SAND_PAPER] {
         let key = r.item_key(id);
         r.item_part(key, SandPaper);
     }

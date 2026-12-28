@@ -537,11 +537,7 @@ pub(crate) fn edit(
             let mut c=Compound::new();c.insert("PbDoorControl".into(),Tag::Byte(m.a as i8));
             if be.merge_data(h,c).is_ok(){h.block_entity_sync(p.to_array());}
         }
-        5 if crate::addons::loconautics::train::parked(h.dimension(), stop.id) => crate::addons::loconautics::train::request(h.dimension(), player, p, true),
-        4 if !cfg::LOCO_CREATE_TRAINS.get() && crate::addons::loconautics::ADDON.on() => {}
         4 | 5 => super::train::station_request(h.dimension(), player, p, m.value == 5),
-        // `AssembleSableTrainPacket`
-        9 => crate::addons::loconautics::train::request(h.dimension(), player, p, false),
         // `StationEditPacket.dropSchedule`.
         7 => {
             let dim = h.dimension().to_owned();
@@ -553,7 +549,6 @@ pub(crate) fn edit(
             let name: String = name.chars().filter(|c| !c.is_control()).take(35).collect();
             if let Ok(id) = u128::from_str_radix(id, 16) && !name.trim().is_empty() {
                 super::train::rename(stop.id, id, &name);
-                crate::addons::loconautics::train::rename(id, &name);
             }
         }
         1 | 2 => {

@@ -354,9 +354,8 @@ impl Button {
         hover
     }
 }
-/// Loconautics is there and offers its own kind of train.
 fn loose() -> bool {
-    crate::addons::loconautics::ADDON.on()
+    false
 }
 fn buttons(v: &View) -> &'static [Button] {
     if v.assembling && loose() {
@@ -1027,9 +1026,6 @@ mod assembly_controls_tests {
         assert_eq!(Button::Assemble.tips(&v)[0], "station.assemble_train");
         assert_eq!(clicked(&v, 1, 116., 163.).and_then(Button::op), Some(4));
         assert_eq!(clicked(&v, 1, 90., 163.).and_then(Button::op), Some(2));
-        // Loconautics' own button is the first in the row.
-        assert_eq!(clicked(&v, 0, 66., 163.), None);
-        assert_eq!(clicked(&v, 1, 66., 163.).and_then(Button::op), Some(9));
         assert_eq!(clicked(&v, 1, 172., 163.), Some(Button::Close));
         assert!(Button::Close.op().is_none());
     }

@@ -1,20 +1,6 @@
-//! Other mods inside this one. Each has its folder `src/addons/<mod>/`, its own namespace for blocks, items
-//! and data, and a switch in the common settings (`addons.<mod>`).
-//!
-//! Switched off, a mod keeps its blocks and items registered, so a world never loses them. What goes away:
-//! - its files with the load condition `{"type": "physblock:addon", "mod": "<mod>"}` (recipes, their
-//!   advancements, world generation), when a world opens or on `/reload`;
-//! - its items in the creative tabs;
-//! - its behaviour, where the mod's own code asks [`Addon::on`].
-//!
-//! To add one: a line in [`ALL`], and at the end of `cfg/table.rs` a value in `VALUES` and a line in `SPECS`.
-
-pub(crate) mod crafts;
-pub(crate) mod deco;
-pub(crate) mod dndecor;
-pub(crate) mod falling_trees;
-pub(crate) mod farmers;
-pub(crate) mod loconautics;
+//! Optional built-in integrations (currently JEI recipe viewer).
+//! External addons (Crafts & Additions, Deco, Design n' Decor, Falling Trees, Farmer's Delight,
+//! Loconautics) live in separate repos connecting via `physblock::api`.
 
 use crate::cfg::{Bool, addon_switch};
 use mod_api::{ConditionError, CreativeTabEdit, Identifier, LoadCondition};
@@ -27,15 +13,9 @@ pub(crate) struct Addon {
     pub namespace: &'static str,
 }
 
-pub(crate) const ALL: &[Addon] = &[crafts::ADDON, deco::ADDON, dndecor::ADDON, falling_trees::ADDON, farmers::ADDON, loconautics::ADDON, crate::viewer::ADDON];
+pub(crate) const ALL: &[Addon] = &[crate::viewer::ADDON];
 
-pub(crate) fn register(r: &mut dyn mod_api::Registrar) {
-    crafts::register(r);
-    dndecor::register(r);
-    deco::register(r);
-    farmers::register(r);
-    loconautics::register(r);
-}
+pub(crate) fn register(_r: &mut dyn mod_api::Registrar) {}
 
 impl Addon {
     fn switch(self) -> Option<Bool> {
@@ -54,12 +34,11 @@ pub(crate) fn title(id: &str) -> Option<&'static str> {
     Some(&about[..end])
 }
 
-/// Whether the settings under `group` belong to the mod `id` (`falling_trees` and `fallingTrees`).
+/// Whether the settings under `group` belong to the mod `id`.
 pub(crate) fn settings_of(id: &str, group: &str) -> bool {
     id.replace('_', "").eq_ignore_ascii_case(&group.replace('_', ""))
 }
 
-/// The mod that `namespace` belongs to.
 fn owner(all: &[Addon], namespace: &str) -> Option<Addon> {
     all.iter().copied().find(|a| !a.namespace.is_empty() && a.namespace == namespace)
 }
@@ -81,22 +60,9 @@ impl LoadCondition for Loaded {
     }
 }
 
-/// `VanillaCrateEnabledCondition` of Farmer's Delight.
-struct VanillaCrates;
-
-impl LoadCondition for VanillaCrates {
-    fn test(&self, _: &mod_api::serde_json::Value) -> Result<bool, ConditionError> {
-        Ok(crate::cfg::FARMERS_VANILLA_CRATES.get())
-    }
-}
-
 pub(crate) fn register_load_conditions(event: &mut mod_api::RegisterLoadConditionsEvent<'_>) {
     let id = Identifier::parse("physblock:addon").unwrap();
     if let Err(e) = event.conditions.register(id, Loaded) {
-        eprintln!("physblock: load condition: {}", e.message);
-    }
-    let id = Identifier::parse("physblock:vanilla_crates_enabled").unwrap();
-    if let Err(e) = event.conditions.register(id, VanillaCrates) {
         eprintln!("physblock: load condition: {}", e.message);
     }
 }
@@ -128,14 +94,13 @@ mod tests {
         }
     }
 
-    /// A table with a list of `conditions` or `functions` is dropped by the game: the block then drops nothing.
     #[test]
     fn loot_tables_use_the_spelling_of_today() {
         let mut all = Vec::new();
         for e in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("data")).unwrap().flatten() {
             files(&e.path().join("loot_table"), &mut all);
         }
-        assert!(all.len() > 500, "{}", all.len());
+        assert!(all.len() > 200, "{}", all.len());
         for f in all {
             let t = std::fs::read_to_string(&f).unwrap();
             for old in ["\"conditions\"", "\"functions\"", "\"function\"", "block_state_property"] {
@@ -151,23 +116,6 @@ mod tests {
             assert!(title(a.id).is_some_and(|t| t.len() > 3 && !t.contains(',')), "no name for {}", a.id);
             assert!(title(a.id) != Some("Create"), "{}", a.id);
             assert!(ALL[..i].iter().all(|b| b.id != a.id && (a.namespace.is_empty() || b.namespace != a.namespace)), "{a:?}");
-        }
-    }
-
-    /// A recipe without the condition would stay when its mod is switched off.
-    #[test]
-    fn recipes_and_world_generation_ask_for_the_switch() {
-        for a in ALL.iter().filter(|a| !a.namespace.is_empty()) {
-            let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("data").join(a.namespace);
-            for part in ["recipe", "advancement/recipes", "neoforge/biome_modifier", "neoforge/global_loot_modifiers"] {
-                let mut all = Vec::new();
-                files(&root.join(part), &mut all);
-                for f in all {
-                    let v: mod_api::serde_json::Value = mod_api::serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
-                    let has = v["neoforge:conditions"].as_array().is_some_and(|c| c.iter().any(|c| c["type"] == "physblock:addon" && c["mod"] == a.id));
-                    assert!(has, "{} lacks the condition", f.display());
-                }
-            }
         }
     }
 

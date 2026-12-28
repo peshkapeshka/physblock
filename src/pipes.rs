@@ -264,9 +264,9 @@ fn encased_by(held: &str) -> Option<String> {
     if held == "create:copper_casing" {
         return Some(ENCASED.to_owned());
     }
-    let casing = kinetics::casing_of_item(held)?;
-    let block = format!("{}_encased_fluid_pipe", kinetics::casing_name(casing));
-    crate::addons::loconautics::pipe(&block).then_some(block)
+    let name = held.strip_suffix("_casing")?;
+    let block = format!("{name}_encased_fluid_pipe");
+    crate::api::fluids::is_encased_pipe(&block).then_some(block)
 }
 
 pub(crate) fn encase(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>, state: &str) -> Option<InteractionResult> {
@@ -464,12 +464,6 @@ impl mod_api::ItemPart for RegularPipeItem {
 pub(crate) fn register(r: &mut dyn Registrar) {
     let i=r.item_key(PIPE);
     r.item_part(i,RegularPipeItem);
-    let bolted = crate::addons::loconautics::pipe_blocks();
-    let bolted: Vec<&str> = bolted.iter().map(String::as_str).collect();
-    let bolted = r.block_entity_type("loconautics:encased_fluid_pipe").blocks(&bolted).build();
-    if let Err(e) = r.block_entity_part(&bolted, Pipes) {
-        eprintln!("physblock: bolted pipes not registered: {e:?}");
-    }
     let ty = r.block_entity_type("create:glass_fluid_pipe").blocks(&[GLASS, ENCASED, SMART]).build();
     if let Err(e) = r.block_entity_part(&ty, Pipes) {
         eprintln!("physblock: pipes not registered: {e:?}");

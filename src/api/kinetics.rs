@@ -774,6 +774,11 @@ fn draw_parts(host: Option<&dyn mod_api::ClientHost>, draw: &mut dyn mod_api::Bl
     crate::create::rest(draw);
 }
 
+/// Whether the kinetic block state `state` exposes a shaft port towards `dir`.
+pub fn has_port(state: &str, dir: Direction) -> bool {
+    net::parse(state).is_some_and(|n| net::port(&n, vec_of(dir)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

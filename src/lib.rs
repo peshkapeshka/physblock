@@ -509,7 +509,7 @@ fn material_for(id: &str) -> Material {
         || has("fence") || has("trapdoor") || has("door") || has("ladder") || has("_bars") || path == "iron_bars"
         || (wooden && (has("slab") || has("stairs")))
         || is(&["cocoa", "lily_pad", "big_dripleaf", "turtle_egg", "snow", "bamboo", "sea_pickle", "chain", "lightning_rod", "flower_pot", "end_rod", "lantern", "soul_lantern", "repeater", "comparator", "clipboard", "redstone_link", "copycat_step", "copycat_panel"])
-        || has("sail") || has("table_cloth") || has("nameplate") || path == "swivel_bearing_link_block" || has("linked_receiver") || (path.ends_with("_handle") && !has("valve_handle"));
+        || has("sail") || has("table_cloth") || has("nameplate") || path == "swivel_bearing_link_block" || path == "rope_connector" || has("linked_receiver") || (path.ends_with("_handle") && !has("valve_handle"));
     let weightless = is(&["rope", "pulley_magnet"]);
     let normal_slab = is(&["stone_slab", "cobblestone_slab", "mossy_cobblestone_slab", "granite_slab", "diorite_slab", "andesite_slab", "cobbled_deepslate_slab", "tuff_slab", "blackstone_slab"]);
     let light = has("planks") || has("_log") || has("_wood") || has("stem") || has("hyphae") || has("slab") || has("stairs")
@@ -720,9 +720,6 @@ fn rotate_state_string(s: &str, turns: u8) -> String {
 /// знает игра, и ставится.
 fn rotate_state_q(s: &str, q: DQuat) -> Vec<String> {
     let r = |v: IVec3| (q * v.as_dvec3()).round().as_ivec3();
-    if let Some(s) = addons::crafts::servo::turned(s, r) {
-        return vec![s];
-    }
     let up = r(IVec3::Y);
     if up == IVec3::Y {
         let fwd = q * DVec3::Z;
@@ -1399,10 +1396,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // (Сама сила — в каждом подшаге физики, ниже; здесь только кэш жидкостей мира.)
     let mut fluids: HashMap<IVec3, Option<(physics::Fluid, f64)>> = HashMap::new();
 
-    // 3. Паруса Create на телах — крылья (подъёмная сила и сопротивление, как в Sable).
+    // 3. Паруса Create на телах — крылья (подъёмная сила и сопротивление), считаются в каждом подшаге.
     prof("tw: fluids", tp);
     tp = std::time::Instant::now();
     let top = world.top_y;
+    let mut aero_sails: Vec<(u64, u64, Vec<physics::Wing>)> = Vec::new();
+    let mut aero_drags: Vec<(u64, Vec<(IVec3, f64)>)> = Vec::new();
     for id in world.scene.body_ids() {
         let Some(sub) = world.subs.get(&id) else { continue };
         let sails = sail_cells(&*host, sub);
@@ -1417,12 +1416,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
                 _ => Some(id),
             };
             if let Some(carrier) = carrier {
-                world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+                aero_sails.push((id, carrier, sails));
             }
         }
         let drags = drag_cells(&*host, sub);
         if !drags.is_empty() {
-            world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+            aero_drags.push((id, drags));
         }
     }
 
@@ -1436,6 +1435,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
 
     let ts = std::time::Instant::now();
     let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_around(DT, SUBSTEPS, |scene, dt| {
+        for (id, carrier, sails) in &aero_sails {
+            scene.apply_lift_to(*id, *carrier, sails, dt, |p| air_pressure(p.y, top));
+        }
+        for (id, drags) in &aero_drags {
+            scene.apply_air_drag(*id, drags, dt, |p| air_pressure(p.y, top));
+        }
         for id in scene.body_ids() {
             scene.apply_fluids(id, dt, |p| {
                 let cell = p.floor().as_ivec3();
@@ -1460,8 +1465,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         spring::physics_substep(scene, dim, dt);
         docking::physics_substep(scene, dim, dt);
         simulated::endsea::physics_substep(scene, dim, dt);
-        addons::loconautics::train::before(scene, dim, dt);
-    }, |scene, dt| addons::loconautics::train::after(scene, dim, dt)));
+    }, |_, _| {}));
     prof("physics (rapier)", ts);
     for id in fell {
         remove_visuals(host, dim, world, id);
@@ -2506,14 +2510,15 @@ fn punch(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str
     if dir.y < 0.0 {
         dir.y *= 0.175;
     }
-    let inv = world.scene.inverse_normal_mass(id, at, dir);
+    let target = world.scene.root_carrier(id);
+    let inv = world.scene.inverse_normal_mass(target, at, dir);
     if inv <= 0.0 {
         return;
     }
     let mass = 1.0 / inv / physics::SABLE_MASS;
     let strength = punch_curve(mass) * 2.1 * physics::SABLE_MASS;
-    world.scene.apply_impulse(id, dir * strength, at);
-    world.scene.wake(id);
+    world.scene.apply_impulse(target, dir * strength, at);
+    world.scene.wake(target);
     // Крошка от удара.
     let state = sub.visuals.iter().find(|v| v.local == pose.to_local(at - look * 0.01).floor().as_ivec3()).and_then(|v| host.block_state_string(v.state));
     if let Some(text) = state {
@@ -2564,10 +2569,6 @@ fn draw_screens(host: &dyn ClientHost, draw: &mut dyn mod_api::DrawContext, scre
     }
     if wrenchmenu::active(host) {
         wrenchmenu::render(host, draw, screen);
-        return;
-    }
-    if addons::loconautics::picker::active(host) {
-        addons::loconautics::picker::render(host, draw, screen);
         return;
     }
     cfg::ui::render(host, draw, m);
@@ -3034,9 +3035,6 @@ fn sync_players(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &L
             if let Some(train)=sub.train && (world.tick%2==0 || !s.poses.contains_key(id)){
                 let states = |c: IVec3| sub.visuals.iter().find(|v| v.local == c).map(|v| v.state);
                 railway::train::visual::send(host,p,dim,*id,train,None,sub.clip,&states);
-            }
-            if sub.train.is_none() {
-                addons::loconautics::train::show(host, p, dim, *id, world.tick, !s.poses.contains_key(id));
             }
 
             let k = pose_key(&pose);
@@ -3666,26 +3664,17 @@ fn predict_use(host: &dyn ClientHost, hit: &client::AimHit) -> Option<i64> {
 impl Hooks for Mod {
     // Register the original Create sheets as runtime regions, not bundled images.
     fn register_texture_atlases(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterTextureAtlasesEvent<'_>) {
-        for id in ["physblock:create_ctm", "physblock:crafts_ctm", "physblock:deco_ctm"] {
+        for id in ["physblock:create_ctm"] {
             let id = mod_api::Identifier::parse(id).expect("literal atlas ID");
             event.atlases.push(mod_api::TextureAtlasRegistration { atlas: id.clone(), definition: id });
         }
     }
 
-    fn register_sprite_sources(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterSpriteSourcesEvent<'_>) {
-        event.sources.push(addons::loconautics::sprites::SOURCE.to_owned());
-        event.sources.push(addons::dndecor::SOURCE.to_owned());
-    }
+    fn register_sprite_sources(&self, _: &mod_api::RegistrationContext, _event: &mut mod_api::RegisterSpriteSourcesEvent<'_>) {}
 
-    fn register_face_sprite_pickers(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) {
-        addons::loconautics::joined::register(event);
-        addons::dndecor::register_pickers(event);
-    }
+    fn register_face_sprite_pickers(&self, _: &mod_api::RegistrationContext, _event: &mut mod_api::RegisterFaceSpritePickersEvent<'_>) {}
 
-    fn sprite_source_read(&self, _: &mod_api::RegistrationContext, event: &mut mod_api::SpriteSourceReadEvent<'_>) {
-        addons::loconautics::sprites::answer(event);
-        addons::dndecor::answer(event);
-    }
+    fn sprite_source_read(&self, _: &mod_api::RegistrationContext, _event: &mut mod_api::SpriteSourceReadEvent<'_>) {}
 
     fn register(&self, r: &mut dyn Registrar, cx: &RegistrationContext) {
         package::register(r);
@@ -3788,7 +3777,7 @@ impl Hooks for Mod {
     }
 
     fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
-        if event.key == mod_api::InteractionKey::Use && addons::loconautics::picker::use_button(host) { return Flow::Cancel; }
+        if event.key == mod_api::InteractionKey::Use && false { return Flow::Cancel; }
         if toolbelt::ui::pick(host,event) { return Flow::Cancel; }
         if let Some(flow) = chainconv::client_interaction(host, event) {
             return flow;
@@ -3892,7 +3881,7 @@ impl Hooks for Mod {
         toolbox::client_tick(host);
         toolbelt::ui::tick(host);
         wrenchmenu::tick(host);
-        addons::loconautics::picker::tick(host);
+        // picker tick removed (loconautics addon)
         chassisrange::tick(&*host);
         createui::glue_tick(host);
         createui::honey_tick(host);
@@ -3979,7 +3968,7 @@ impl Hooks for Mod {
         simulated::typewriter::hud(host, &mut *draw);
         railway::train::hud::render(host, &mut *draw, false);
         toolbelt::ui::hud(host, &mut *draw, false);
-        addons::loconautics::picker::hud(host, &mut *draw);
+        // picker hud removed (loconautics addon)
         schematic_ui::hud(host, &mut *draw, false);
     }
 
@@ -4080,7 +4069,7 @@ impl Hooks for Mod {
         if cfg::ui::mouse(host, e.screen.mouse, e.button, false) || ponder::mouse(host, e.screen.mouse, e.button) { return Flow::Cancel; }
         if blueprint::mouse(e.screen.mouse,e.button){return Flow::Cancel;}
         if schematic_ui::click(host,e){return Flow::Cancel;}
-        if wrenchmenu::mouse(host,e.button) || addons::loconautics::picker::mouse(host,e.screen,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
+        if wrenchmenu::mouse(host,e.button) || toolbelt::ui::mouse(host,e.screen,e.button) || toolbox::mouse(host,e) { return Flow::Cancel; }
         if frogport::mouse_pressed(host, e.screen, e.button) {
             return Flow::Cancel;
         }
@@ -4103,14 +4092,14 @@ impl Hooks for Mod {
     }
 
     fn mouse_scrolling(&self, host: &mut dyn ClientHost, e: &mut mod_api::MouseScrollingEvent) -> Flow {
-        if addons::loconautics::picker::world_scroll(host, e.scroll[1]) || simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) || viewpoint::scroll(e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
+        if simulated::staff::scroll(host, e.scroll[1]) || api::hold::scroll(host, e.scroll[1]) || railway::train::hud::scroll(host,e.scroll[1]) || honey::client::scroll(host, e.scroll[1], e.modifiers) || schematic_ui::scroll(host,e) || controls::scroll(host, e.scroll[1]) || viewpoint::scroll(e.scroll[1]) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, e: &mut mod_api::ScreenMouseScrolledPreEvent<'_>) -> Flow {
         if viewer::beside(host, e.screen).is_some() && viewer::beside_scroll(e.screen.mouse, e.scroll[1], host.modifiers().shift()) { return Flow::Cancel; }
         if jei::takes_mouse(host, e.screen.mouse) { return Flow::Continue; }
         if cfg::ui::scroll(host, e.screen.mouse, e.scroll[1]) || schematic_ui::screen_scroll(e){return Flow::Cancel;}
-        if wrenchmenu::scroll(host,e.scroll[1]) || addons::loconautics::picker::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
+        if wrenchmenu::scroll(host,e.scroll[1]) || toolbelt::ui::scroll(host,e.screen,e.scroll[1]) || factory_ui::scroll(host, e.screen.mouse, e.scroll[1]) || displaylink::scroll(host, e.screen.mouse, e.scroll[1]) {
             return Flow::Cancel;
         }
         if railway::operations::schedule::ui::scroll(e.screen.mouse,e.scroll[1],e.modifiers) || clipboard_ui::scroll(e.scroll[1]) || worldshaper_ui::scroll(host, e.screen.mouse, e.scroll[1]) || symmetry_ui::scroll(host, e.screen.mouse, e.scroll[1]) || sequencer_ui::scroll(host, e.screen.mouse, e.scroll[1]) || simulated::ui::scroll(host, e.screen.mouse, e.scroll[1]) || threshold_ui::scroll(host, e.screen.mouse, e.scroll[1]) || filterui::scroll(host, e.scroll[1], e.screen.mouse) {
@@ -4152,7 +4141,7 @@ impl Hooks for Mod {
         if wrenchmenu::release(host,e.key) || toolbelt::ui::release(host,e.key) { Flow::Cancel } else { Flow::Continue }
     }
     fn screen_transparent_background(&self, host:&dyn ClientHost,_e:&mut mod_api::ScreenTransparentBackgroundEvent<'_>)->Flow {
-        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) || addons::loconautics::picker::active(host) { Flow::Cancel } else { Flow::Continue }
+        if toolbelt::ui::override_bg(host) || wrenchmenu::active(host) { Flow::Cancel } else { Flow::Continue }
     }
 
     fn player_tick_post(&self, host: HostSide, event: &mut mod_api::PlayerTickPostEvent) {
@@ -4285,12 +4274,10 @@ impl Hooks for Mod {
         kinetic_fx::register_provider(e);
         simulated::register_particles(e);
         railway::portal::register_particles(e);
-        addons::farmers::pot::register_particles(e);
     }
 
     fn component_types(&self, _cx: &RegistrationContext, e: &mut mod_api::ComponentTypesEvent<'_>) {
         package::component_types(e.types);
-        addons::farmers::pot::component_types(e.types);
         e.types.push(clipboard::CONTENT.into());
         e.types.extend([toolbox::INV.into(), toolbox::UUID.into()]);
         e.types.extend(schematics::TYPES.map(str::to_owned));
@@ -4378,7 +4365,6 @@ impl Hooks for Mod {
         ponder_hover::dismiss();
         toolbelt::ui::closing(host);
         wrenchmenu::closing();
-        addons::loconautics::picker::closing();
         frogport::screen_closing(host);
         filterui::screen_closing(host);
         schematic_ui::closed();
@@ -4422,13 +4408,12 @@ impl Hooks for Mod {
     }
 
     fn server_tick(&self,host:&mut dyn ServerHost,e:&mut mod_api::ServerTickEvent<'_>){
-       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); addons::crafts::server_tick(host); addons::farmers::server_tick(host); stocklink::advance(); factory::advance(); }
+       if matches!(e.phase,mod_api::ServerTickPhase::ServerTickStart{..}) { cfg::server_tick(host); stocklink::advance(); factory::advance(); }
        railway::train::journal::server_tick(host,e.phase,e.context.tick.get());
     }
 
     fn level_save(&self,host:&mut dyn ServerHost,e:&mut mod_api::LevelSaveEvent<'_>){
        railway::train::journal::level_save(host,e.dimension);
-       addons::loconautics::train::save();
        railway::train::transfer::level_saved(e.dimension);
     }
 
@@ -4468,7 +4453,7 @@ impl Hooks for Mod {
         ponder_hover::dismiss();
         toolbelt::ui::clear();
         wrenchmenu::clear();
-        addons::loconautics::picker::clear();
+        // picker clear removed
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
@@ -4552,7 +4537,7 @@ impl Hooks for Mod {
         cfg::left_server();
         toolbelt::ui::clear();
         wrenchmenu::clear();
-        addons::loconautics::picker::clear();
+        // picker clear removed
         chassisrange::clear();
         super_glue::select::clear();
         honey::client::clear();
@@ -4840,7 +4825,7 @@ impl Hooks for Mod {
         schematics::tick(host,event.level,now);
         toolbelt::menu_deposits(host,event.level);
         wrenchmenu::run(host,event.level);
-        addons::loconautics::picker::run(host,event.level);
+        // picker run removed
         blueprint::tick(host,event.level);
         potato::server_tick(host, event.level);
         symmetry::tick(host, event.level);
@@ -4865,7 +4850,7 @@ impl Hooks for Mod {
     }
 
     fn menu_slot_take(&self, host: &mut dyn ServerHost, e: &mut mod_api::MenuSlotTakeEvent<'_>) {
-        addons::farmers::pot::slot_taken(host, e);
+        // farmers pot slot_taken removed
     }
 
     fn block_drops(&self, l:&dyn mod_api::LevelHost, e:&mut mod_api::BlockDropsEvent<'_>)->Flow{
@@ -4882,17 +4867,17 @@ impl Hooks for Mod {
         remember_broken(&*host, event.pos);
         extendo::block_broken(host);
         symmetry::broken(host, event);
-        addons::falling_trees::block_broken(host, event);
+        // falling_trees hooks moved to standalone repo
         Flow::Continue
     }
 
     fn living_destroy_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::LivingDestroyBlockEvent<'_>) -> Flow {
-        addons::falling_trees::mob_broke(host, event);
+        // falling_trees mob_broke moved to standalone repo
         Flow::Continue
     }
 
     fn neighbor_notify(&self, _host: &dyn mod_api::LevelHost, event: &mut mod_api::NeighborNotifyEvent) -> Flow {
-        addons::falling_trees::updated(event.dimension, event.pos);
+        // falling_trees updated moved to standalone repo
         Flow::Continue
     }
 
@@ -4966,8 +4951,7 @@ impl Hooks for Mod {
         stockticker::server_tick(host, event.level);
         // Физические сборщики: собрать или разобрать.
         assembler::run(host, &mut st);
-        addons::loconautics::train::run(host, &mut st, event.level);
-        addons::falling_trees::tick(host, &mut st, event.level);
+        // loconautics & falling_trees tick moved to standalone repos
         prof("create ui/assembly", t);
         let t = std::time::Instant::now();
         // Блоки участков, изменившиеся с прошлого тика (редстоун, поршни, печи), — на тела.
@@ -5254,7 +5238,7 @@ impl Hooks for Mod {
 
     fn explosion_detonate(&self, host: &mut dyn ServerHost, event: &mut ExplosionDetonateEvent<'_>) {
         event.blocks.retain(|p|!railway::train::journal::guarded(event.dimension,IVec3::from_array(*p)));
-        addons::falling_trees::blast(&*host, event.dimension, &event.blocks, event.center);
+        // falling_trees blast moved to standalone repo
 
         let mut st = state();
         let real_radius = {
@@ -5351,7 +5335,7 @@ impl Hooks for Mod {
         let sub = lits.get(1).map(String::as_str).unwrap_or("");
         let mut st = state();
         let reply = match sub {
-            "trains" => railway::train::inspect(&dim) + &addons::loconautics::train::inspect(&dim),
+            "trains" => railway::train::inspect(&dim),
             "rails" => {
                 let Some(CommandArgumentValue::BlockPos(at))=arg("at") else {return Flow::Cancel};
                 railway::network::inspect(&dim,*at)
@@ -5500,27 +5484,23 @@ impl Hooks for Mod {
         detector::clear_server();
         requester::clear();
         materials::assembly::invalidate(false);
-        processing::clear_server(); addons::crafts::clear_server(); addons::farmers::clear_server();
+        processing::clear_server();
         crushing::clear_server();
         ejector::clear_server();
         burner::clear_server();
         fluids::clear_server();
+        api::fluids::clear_pumps();
         material_fluids::unload(None);
         rope::clear_server();
         wheel::clear_server();
         redstone::clear_server();
         simulated::clear_server();
         filters::clear_server();
-        addons::loconautics::transmission::clear();
-        // The last save of the levels comes after this.
-        addons::loconautics::train::save();
-        addons::loconautics::train::clear();
         chainconv::clear_server();
         spring::clear_server();
         docking::clear_server();
         merging_glue::clear_server();
         weights::clear_server();
-        addons::falling_trees::clear_server();
         auger::clear_server();
         borehead::clear_server();
         steering::clear();

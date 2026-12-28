@@ -1589,11 +1589,6 @@ fn update_stations(h: &mut dyn ServerHost, l: LevelRef, dim: &str) {
             }
         }
     }
-    for (stop, b) in crate::addons::loconautics::train::berths(dim) {
-        if ids.contains(&stop) && berths.get(&stop).is_none_or(|o| !o.present) {
-            berths.insert(stop, b);
-        }
-    }
     for b in berths.values_mut().filter(|b| b.present) {
         b.schedule = super::operations::schedule::program(b.id);
     }

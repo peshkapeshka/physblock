@@ -454,20 +454,19 @@ pub fn rpm_name(v: i32) -> String {
     if v < 0 { format!("n{}", -v) } else { format!("p{v}") }
 }
 
-/// Корпуса валов и шестерён: андезитовый, латунный, дальше — цветные Loconautics.
+/// Корпуса валов и шестерён: андезитовый, латунный.
 const CREATE_CASINGS: [&str; 2] = ["create:andesite", "create:brass"];
 
 /// Чей корпус у блока `<корпус>_encased_<что>` и что в нём.
 pub(crate) fn casing(block: &str) -> Option<(u8, &str)> {
     let (name, what) = block.split_once("_encased_")?;
-    let n = CREATE_CASINGS.iter().position(|c| *c == name).or_else(|| crate::addons::loconautics::bolted(name).map(|i| i + CREATE_CASINGS.len()))?;
+    let n = CREATE_CASINGS.iter().position(|c| *c == name)?;
     Some((n as u8, what))
 }
 
 /// Начало имени корпуса и его блоков.
 pub(crate) fn casing_name(casing: u8) -> String {
-    let n = usize::from(casing);
-    CREATE_CASINGS.get(n).map_or_else(|| crate::addons::loconautics::bolted_name(n - CREATE_CASINGS.len()), |c| (*c).to_owned())
+    CREATE_CASINGS.get(usize::from(casing)).copied().unwrap_or(CREATE_CASINGS[0]).to_owned()
 }
 
 /// Каким корпусом станет предмет в руке.
@@ -1922,7 +1921,7 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
         }
         return Some(DisplaySpin { hide_base: false, whole: None, parts: vec![head] });
     }
-    if matches!(name,crate::transport::PSI|crate::pfi::PFI|crate::pfi::PEI) {
+    if matches!(name,crate::transport::PSI|crate::pfi::PFI) {
         // Интерфейс хранилища на теле: средняя часть и голова (втянуты).
         let (a, d) = facing_axis(&get("facing")?)?;
         let t = facing_turns_up(a, d);
@@ -2596,8 +2595,6 @@ pub const EXTRA_MODELS: &[&str] = &[
     "create:block/blaze_burner/goggles",
     "create:block/blaze_burner/goggles_small",
     crate::burner::TRAIN_HAT,
-    crate::addons::crafts::LIQUID_HAT,
-    crate::addons::crafts::LIQUID_HAT_CANS,
     "create:block/blaze_burner/flame",
     "create:block/blaze_burner/rods_small",
     "create:block/blaze_burner/rods_large",

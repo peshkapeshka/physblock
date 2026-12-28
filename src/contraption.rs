@@ -401,8 +401,7 @@ impl Search<'_> {
     /// разобранные клетки и первая клетка их группы.
     fn same_multiblock(&self, multi: &mut HashMap<IVec3, IVec3>, id: &str, a: IVec3, b: IVec3) -> bool {
         let tank = crate::fluids::is_tank(id);
-        let battery = id == crate::addons::crafts::accumulator::ACCUMULATOR;
-        if !tank && !battery && id != crate::vault::VAULT {
+        if !tank && id != crate::vault::VAULT {
             return false;
         }
         let mut lead = |p: IVec3| {
@@ -411,10 +410,9 @@ impl Search<'_> {
             }
             let g = if tank {
                 crate::fluids::tank_cells_at(self.host, self.level, p)
-            } else if battery {
-                crate::addons::crafts::accumulator::group_of(self.host, self.level, p)
             } else {
-                crate::vault::group_of(self.host, self.level, p) };
+                crate::vault::group_of(self.host, self.level, p)
+            };
             let l = g.first().copied().unwrap_or(p);
             for c in g {
                 multi.insert(c, l);

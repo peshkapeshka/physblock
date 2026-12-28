@@ -1,9 +1,0 @@
-{
-  "values": [
-    "minecraft:vine",
-    {
-      "id": "nomansland:cut_vine",
-      "required": false
-    }
-  ]
-}

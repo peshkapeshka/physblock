@@ -17,12 +17,6 @@
     "create:bamboo_window",
     "create:ornate_iron_window",
     "create:industrial_iron_window",
-    "create:weathered_iron_window",
-    "createdeco:andesite_window",
-    "createdeco:zinc_window",
-    "createdeco:copper_window",
-    "createdeco:brass_window",
-    "createdeco:iron_window",
-    "createdeco:industrial_iron_window"
+    "create:weathered_iron_window"
   ]
 }

@@ -1,7 +1,0 @@
-{
-  "parent": "create:block/encased_shaft/block",
-  "textures": {
-    "casing": "loconautics:block/block/boltedcasing/light_gray/casing",
-    "opening": "loconautics:block/block/boltedcasing/light_gray/opening"
-  }
-}

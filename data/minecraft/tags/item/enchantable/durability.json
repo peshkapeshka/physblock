@@ -3,7 +3,6 @@
     "create:potato_cannon",
     "create:extendo_grip",
     "simulated:plunger_launcher",
-    "simulated:honey_glue",
-    "#farmersdelight:tools/knives"
+    "simulated:honey_glue"
   ]
 }

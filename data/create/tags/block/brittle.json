@@ -168,11 +168,6 @@
     "simulated:modulating_linked_receiver",
     "#simulated:handles",
     "simulated:rope_connector",
-    "simulated:spring",
-    "createaddition:chocolate_cake",
-    "createaddition:honey_cake",
-    "farmersdelight:cutting_board",
-    "#farmersdelight:feasts",
-    "#farmersdelight:pies"
+    "simulated:spring"
   ]
 }

@@ -97,17 +97,23 @@ impl Spring {
             }
             self.angle += by;
             if self.progress == self.duration {
-                // Погрешность сложения не должна запускать новый поворот.
-                if (self.target - self.angle).abs() < 1e-6 {
-                    self.angle = self.target;
+                // If network propagation lagged by a tick while output is still turning, allow it to finish
+                // reaching the limit instead of cutting off mid-return.
+                if self.limit > 1e-6 && out != 0.0 {
+                    self.duration += 1;
+                } else {
+                    // Погрешность сложения не должна запускать новый поворот.
+                    if (self.target - self.angle).abs() < 1e-6 {
+                        self.angle = self.target;
+                    }
+                    self.rest();
                 }
-                self.rest();
             }
         }
         let goal = value as f64 * if rpm == 0.0 { 0.0 } else { rpm.signum() as f64 };
         match (self.turning, rpm == 0.0) {
             (true, true) if self.target != 0.0 || powered => self.stop(),
-            (false, true) if !powered && self.target != 0.0 => self.begin(0.0, cap),
+            (false, true) if !powered && (self.target != 0.0 || self.angle.abs() > 1e-4) => self.begin(0.0, cap),
             (true, false) if self.target != goal || self.last != self.generated => self.stop(),
             (false, false) => self.begin(goal, cap),
             _ => {}
@@ -131,8 +137,15 @@ impl Spring {
     /// `beginTurnTo`
     fn begin(&mut self, target: f64, cap: Option<f64>) {
         let mut by = target - self.angle;
-        if by == 0.0 || self.last == 0.0 {
+        if by == 0.0 {
             return;
+        }
+        if self.last == 0.0 {
+            if target == 0.0 {
+                self.last = 16.0;
+            } else {
+                return;
+            }
         }
         self.last = self.last.abs() * by.signum() as f32;
         if let Some(c) = cap {
@@ -461,5 +474,28 @@ mod tests {
         assert_eq!(follow(Some((10.0, 5.0)), 6.0, 10.0, 90.0, 4.8), 14.8);
         assert_eq!(follow(Some((89.0, 5.0)), 6.0, 10.0, 90.0, 4.8), 90.0);
         assert_eq!(follow(Some((40.0, 5.0)), 6.0, 38.0, 90.0, 0.0), 40.0);
+    }
+
+    #[test]
+    fn spring_never_freezes_after_network_lag_or_reload() {
+        // Simulate a 1-tick network lag during return: output stays 0 on tick 1 of return.
+        let mut s = Spring::default();
+        run(&mut s, 6, 16.0, None, false, 30);
+        assert!(s.angle > 10.0);
+        // Stop input; first return tick has delayed out = 0.0.
+        s.tick(s.queued, 0.0, None, false, 30);
+        s.tick(0.0, 0.0, None, false, 30);
+        run(&mut s, 40, 0.0, None, false, 30);
+        assert_eq!(s.angle, 0.0);
+
+        // Reloaded spring off-center with last == 0.0 must still return to 0.0.
+        let mut reloaded = Spring {
+            angle: 22.5,
+            target: 0.0,
+            last: 0.0,
+            ..Spring::default()
+        };
+        run(&mut reloaded, 40, 0.0, None, false, 30);
+        assert_eq!(reloaded.angle, 0.0);
     }
 }

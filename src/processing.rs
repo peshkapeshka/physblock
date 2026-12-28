@@ -91,8 +91,6 @@ impl Rec {
 struct Cache {
     milling: Vec<Rec>,
     rolling: Vec<Rec>,
-    charging: Vec<(Ingredient, crate::addons::crafts::coil::Charging)>,
-    burning: Vec<(FluidIng, i32, bool)>,
     crushing: Vec<Rec>,
     splashing: Vec<Rec>,
     haunting: Vec<Rec>,
@@ -191,7 +189,7 @@ pub(crate) fn registered_machine_recipe(host: &dyn Host, kind: &str, raw: &mod_a
     let rec=processing(host,raw)?;
     let item_machine = rec.ings.len()==1 && rec.fluids.is_empty() && rec.fluid_out.is_empty();
     match kind {
-        "create:pressing" | crate::addons::crafts::ROLLING if item_machine && rec.out.len()==1 && rec.out[0].1==1. => Some(rec),
+        "create:pressing" | "createaddition:rolling" if item_machine && rec.out.len()==1 && rec.out[0].1==1. => Some(rec),
         "create:haunting" | "create:milling" | "create:crushing" | "create:splashing" if item_machine => Some(rec),
         "create:mixing" | "create:compacting" => Some(rec),
         // SawBlockEntity's native cutting path consumes the first item
@@ -249,26 +247,12 @@ fn build(host: &dyn ServerHost) -> Cache {
         ("create:haunting",&mut c.haunting),("create:pressing",&mut c.pressing),
         ("create:milling",&mut c.milling),("create:crushing",&mut c.crushing),
         ("create:splashing",&mut c.splashing),("create:mixing",&mut c.mixing),
-        ("create:compacting",&mut c.compacting),(crate::addons::crafts::ROLLING,&mut c.rolling),
+        ("create:compacting",&mut c.compacting),("createaddition:rolling",&mut c.rolling),
     ] {
         let loaded=host.recipes_of_type(kind);
         list.extend(loaded.iter().filter_map(|r|registered_machine_recipe(host,kind,r)));
         if kind=="create:crushing" { conditional_crushing(host,&loaded,list); }
     }
-    c.charging = host.recipes_of_type(crate::addons::crafts::CHARGING).iter().filter_map(|r| {
-        let number = |k: &str| r.json.get(k).and_then(|v| v.as_i64()).and_then(|v| i32::try_from(v).ok());
-        let rec = processing(host, r)?;
-        let ([ing], [(result, _)]) = (rec.ings.as_slice(), rec.out.as_slice()) else { return None };
-        let result = result.clone();
-        Some((ing.clone(), crate::addons::crafts::coil::Charging { energy: number("energy")?, rate: number("max_charge_rate")?, result }))
-    }).collect();
-    c.burning = host.recipes_of_type(crate::addons::crafts::BURNING).iter().filter_map(|r| {
-        let ing = r.json.get("ingredients")?.as_array()?.first()?;
-        let text = |k: &str| ing.get(k).and_then(|v| v.as_str()).map(str::to_owned);
-        let m = text("fluid").map(FluidMatch::Id).or_else(|| text("tag").map(FluidMatch::Tag))?;
-        let time = r.json.get("burn_time")?.as_i64().and_then(|n| i32::try_from(n).ok())?;
-        Some((FluidIng { m, amount: 1000 }, time, r.json.get("superheated").and_then(|v| v.as_bool()) == Some(true)))
-    }).collect();
     // Рецепты верстака: «сжатие» 2×2/3×3 одинаковых — прессу (`canCompress`), остальные
     // бесформенные из двух и больше — миксеру (`allowShapelessInMixer`).
     for r in host.recipes_of_type("minecraft:crafting").iter() {
@@ -345,24 +329,13 @@ fn milling(host: &dyn ServerHost, input: &ItemStack) -> Option<Rec> {
     cache(host).milling.iter().find(|r| r.ings[0].test(host, input)).cloned()
 }
 
-/// What the tesla coil of Crafts & Additions makes of `input`.
-pub(crate) fn charging(host: &dyn ServerHost, input: &ItemStack) -> Option<crate::addons::crafts::coil::Charging> {
-    cache(host).charging.iter().find(|(i, _)| i.test(host, input)).map(|(_, c)| c.clone())
-}
-
-/// How long a bucket of `fluid` burns in the liquid blaze burner of Crafts & Additions, and whether superheated.
-pub(crate) fn burning(host: &dyn ServerHost, fluid: &str) -> Option<(i32, bool)> {
-    let kind = FluidKind::plain(fluid);
-    cache(host).burning.iter().find(|(f, ..)| f.test(host, &kind)).map(|(_, t, s)| (*t, *s))
-}
-
-/// What a millstone or the rolling mill of Crafts & Additions makes of `input`.
+/// What a millstone or an addon rolling mill makes of `input`.
 fn mill_recipe(host: &dyn ServerHost, rolls: bool, input: &ItemStack) -> Option<Rec> {
     if !rolls {
         return milling(host, input);
     }
     let mut r = cache(host).rolling.iter().find(|r| r.ings[0].test(host, input)).cloned()?;
-    r.time = crate::cfg::CRAFTS_ROLLING_MILL_DURATION.get() as _;
+    r.time = 120;
     Some(r)
 }
 
@@ -2320,13 +2293,12 @@ pub(crate) fn sweep(host: &dyn Host, dim: &str, level: LevelRef) {
     let is = |p: &IVec3, id: &str| level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b)).is_some_and(|s| kinetics::block_of(&s) == id);
     basins(|m| m.retain(|(d, p), _| d != dim || is(p, BASIN)));
     mixers(|m| m.retain(|(d, p), _| d != dim || is(p, MIXER)));
-    mills(|m| m.retain(|(d, p), _| d != dim || is(p, MILLSTONE) || is(p, crate::addons::crafts::ROLLING_MILL)));
+    mills(|m| m.retain(|(d, p), _| d != dim || is(p, MILLSTONE) || is(p, "createaddition:rolling_mill")));
 }
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     for kind in ["create:haunting", "create:pressing", "create:milling", "create:crushing",
-        "create:splashing", "create:mixing", "create:compacting", crate::addons::crafts::ROLLING, crate::addons::crafts::CHARGING,
-        crate::addons::crafts::BURNING] {
+        "create:splashing", "create:mixing", "create:compacting"] {
         r.register_recipe_type(kind);
         r.register_raw_recipe_serializer(kind, kind);
     }
@@ -2341,15 +2313,13 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         with_basin(&dim, pos, |_| ())?;
         Some(Box::new(BasinItems { dim, pos }) as Box<dyn ResourceHandler<ItemResource>>)
     });
-    for id in [MILLSTONE, crate::addons::crafts::ROLLING_MILL] {
-        let key = r.block_key(id);
-        r.block_capability(&ITEMS, &key, |host, side, _state, _be| {
-            let dim = side.level.dimension().id(&*host)?;
-            let pos = IVec3::from_array(side.pos);
-            with_mill(&dim, pos, |_| ())?;
-            Some(Box::new(MillItems { dim, pos }) as Box<dyn ResourceHandler<ItemResource>>)
-        });
-    }
+    let key = r.block_key(MILLSTONE);
+    r.block_capability(&ITEMS, &key, |host, side, _state, _be| {
+        let dim = side.level.dimension().id(&*host)?;
+        let pos = IVec3::from_array(side.pos);
+        with_mill(&dim, pos, |_| ())?;
+        Some(Box::new(MillItems { dim, pos }) as Box<dyn ResourceHandler<ItemResource>>)
+    });
 }
 
 /// Трубы: налить во входные баки чаши (`BasinBlockEntity.inputTank`).

@@ -891,12 +891,12 @@ pub fn wrench_rotated(state: &str, face_axis: usize) -> String {
         return state.to_owned();
     }
     // Насос ключом — в обратную сторону (`PumpBlock.getRotatedBlockState`).
-    if matches!(block, crate::fluids::PUMP | crate::fluids::ELECTRIC_PUMP) {
+    if crate::fluids::is_pump_block(block) {
         let f = kinetics::prop(state, "facing").and_then(kinetics::facing_axis).map(|(a, s)| facing_name(a, -s)).unwrap_or("up");
         return plotsrv::with_prop(state, "facing", f);
     }
     // Трубы, баки, разливатель и слив ключом не крутятся.
-    if matches!(block, "create:fluid_pipe" | crate::fluids::GLASS | crate::fluids::ENCASED | "create:fluid_tank" | "create:spout" | "create:item_drain") || crate::addons::loconautics::pipe(block) {
+    if matches!(block, "create:fluid_pipe" | crate::fluids::GLASS | crate::fluids::ENCASED | "create:fluid_tank" | "create:spout" | "create:item_drain") || crate::api::fluids::is_encased_pipe(block) {
         return state.to_owned();
     }
     // HorizontalAxisKineticBlock: ключом по верху/низу — ось X ↔ Z.
@@ -1821,7 +1821,7 @@ pub fn proc_of(block: &str, fluid: Option<&str>) -> Option<Proc> {
     let lit = props.contains("lit=true");
     match name {
         // Горелка всполоха: от «угасает» и жарче — плавка, «тлеет» — копчение.
-        crate::burner::BURNER | crate::addons::crafts::LIQUID_BURNER => match crate::burner::heat_of(block) {
+        crate::burner::BURNER => match crate::burner::heat_of(block) {
             crate::burner::NONE => None,
             crate::burner::SMOULDERING => Some(Proc::Smoking),
             _ => Some(Proc::Blasting),

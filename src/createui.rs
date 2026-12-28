@@ -598,17 +598,6 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
             there.is_some_and(|s| replaceable(kinetics::block_of(&s)))
         };
         let at = DVec3::from_array(a.point);
-        if held == crate::addons::crafts::rotor::STATOR {
-            let there = |q: IVec3| {
-                if a.body != 0 {
-                    return kinetics::client_block(a.body, q);
-                }
-                entity.level(&*host).and_then(|l| l.block_state(&*host, q.to_array())).and_then(|s| host.block_state_string(s))
-            };
-            let (q, state) = crate::addons::crafts::rotor::next_stator(&there, a.pos, IVec3::from_array(a.face), &free)?;
-            let (model, x, y) = crate::addons::crafts::rotor::ghost(&state)?;
-            return Some((a.body, q, model, x, y));
-        }
         if held == crate::symsail::WHITE && crate::symsail::is_ours(target) {
             let axis = crate::symsail::axis_of(&a.state)?;
             let (x, y) = [(90, 90), (0, 0), (90, 180)][axis];
@@ -1244,7 +1233,7 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
 /// Направление подшипника или поршня (их окошко сдвинуто назад).
 fn extender(state: &str) -> Option<IVec3> {
     let block = kinetics::block_of(state);
-    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID || block == crate::addons::crafts::servo::SERVO) {
+    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || block == crate::torsion::ID || crate::api::bearings::of(block).is_some()) {
         return None;
     }
     kinetics::prop(state, "facing").and_then(crate::machines::facing_vec)

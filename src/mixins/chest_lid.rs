@@ -35,9 +35,10 @@ fn physblock_special_block_model(game: &Game<'_>, state: BlockStateId, m: glam::
         banner: &|_, _| {},
         skull: &|_| None,
         glyph: &|c| game.gui.atlas.glyph_cell(c),
-        glyphs: game.gui.atlas.font.epoch(),
+        glyphs: (game.gui.atlas.font.epoch(), horizon_client::lang::generation()),
         font: Some(&game.gui.atlas.font),
         dynamic_visible: None,
+        simple_from: 0,
     };
     let render = game.res.block_entity_render();
     if lid > 0.0 {

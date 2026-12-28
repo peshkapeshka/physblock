@@ -30,7 +30,7 @@
 ## Установка
 
 Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры
-`nightly-2026-12-24-ee172b7` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
+`nightly-2026-12-27-050b304` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
 
 **Из лаунчера.** Страница «Моды» → «Добавить из GitHub» → адрес этого репозитория.
 
@@ -152,7 +152,7 @@ impl Hooks for Mod {
 ## Сборка из исходников
 
 ```bash
-cargo install --locked --git https://github.com/horizon-rust/horizon --rev ee172b7b26ebc080a62d0914363e5e3c4de68c84 cargo-horizon-mod
+cargo install --locked --git https://github.com/horizon-rust/horizon --rev 050b30414bdb49c022cc73e0bcdee6af25f6ea6a cargo-horizon-mod
 cargo horizon-mod check          # скачивает SDK в .horizon/sdk и проверяет мод
 cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod

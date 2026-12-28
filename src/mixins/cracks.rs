@@ -45,9 +45,10 @@ fn physblock_cracks(game: &Game<'_>, out: &mut Vec<Vertex>) {
                 banner: &|_, _| {},
                 skull: &|_| None,
                 glyph: &|c| game.gui.atlas.glyph_cell(c),
-                glyphs: game.gui.atlas.font.epoch(),
+                glyphs: (game.gui.atlas.font.epoch(), horizon_client::lang::generation()),
                 font: Some(&game.gui.atlas.font),
                 dynamic_visible: None,
+                simple_from: 0,
             };
             game.res.block_entity_render().render_state(&scene, state.0, glam::Mat4::IDENTITY, 0xff, out);
             horizon_client::breaking::entity_geometry(&mut out[start..], glam::Vec3::ZERO, stage);

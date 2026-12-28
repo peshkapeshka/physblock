@@ -20,7 +20,7 @@ jei = { version = "=0.6.3", optional = true }
 
 [native]
 game = "26.4.1"
-horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+horizon = "050b30414bdb49c022cc73e0bcdee6af25f6ea6a"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
@@ -70,7 +70,7 @@ bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 id = "carry_smooth"
 target = "horizon_client::game::remote::tick::Game::tick_local_player_body"
 kind = "BEFORE_CALL"
-selector = "self.seat_own_stands"
+selector = "self.seat_own_passengers"
 require = 1
 ordinal = 0
 helper = "src/mixins/carry_smooth.rs"
@@ -212,7 +212,7 @@ bindings = [
 [[native.mixin]]
 id = "chest_lid"
 target = "horizon_client::game::minecarts::Game::special_block_model"
-fingerprint = "26908cf4efef9a07bbc0fa8693f1f1887a802608e4d5da3a77d8b1dfb33d2611"
+fingerprint = "c5326ba5bd31a1b567c4d4b1a6691848f52e971679ced76b5a1d890f24408f85"
 kind = "OVERWRITE"
 helper = "src/mixins/chest_lid.rs"
 bindings = [

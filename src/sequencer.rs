@@ -86,33 +86,58 @@ pub(crate) enum Op {
     Delay,
     Await,
     End,
+    /// Крутить до следующего импульса; с этой строки — шаги, которые разрешает `api::sequencer`.
+    Sustain,
+    /// Крутить заданное время.
+    Time,
+    /// Сначала.
+    Loop,
 }
 use Op::*;
 
-pub(crate) const OPS: [Op; 5] = [Angle, Distance, Delay, Await, End];
-const TYPES: [&str; 5] = ["TURN_ANGLE", "TURN_DISTANCE", "DELAY", "AWAIT", "END"];
+pub(crate) const OPS: [Op; 8] = [Angle, Distance, Delay, Await, End, Sustain, Time, Loop];
+const TYPES: [&str; 8] = ["TURN_ANGLE", "TURN_DISTANCE", "DELAY", "AWAIT", "END", "TURN_AWAIT", "TURN_TIME", "LOOP"];
+
+static EXTRA: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub(crate) fn allow(op: Op) {
+    EXTRA.fetch_or(1 << op as u8, std::sync::atomic::Ordering::Relaxed);
+}
+/// Шаги в списке окна.
+pub(crate) fn available() -> Vec<Op> {
+    let extra = EXTRA.load(std::sync::atomic::Ordering::Relaxed);
+    OPS.into_iter().filter(|o| *o as u8 <= End as u8 || extra & (1 << *o as u8) != 0).collect()
+}
 const MODIFIERS: [&str; 4] = ["FORWARD_FAST", "FORWARD", "BACK", "BACK_FAST"];
 pub(crate) const SPEEDS: [i32; 4] = [2, 1, -1, -2];
 
 impl Op {
     pub(crate) fn maximum(self) -> i32 {
-        [360, 128, 600, -1, -1][self as usize]
+        [360, 128, 600, -1, -1, -1, 600, -1][self as usize]
     }
+    /// Крутит ли выход: у таких шагов есть скорость.
     pub(crate) fn moves(self) -> bool {
+        matches!(self, Angle | Distance | Sustain | Time)
+    }
+    /// Отмеряет ли шаг ход механизмов.
+    fn measures(self) -> bool {
         matches!(self, Angle | Distance)
+    }
+    /// Последний ли шаг программы.
+    pub(crate) fn ends(self) -> bool {
+        matches!(self, End | Loop)
     }
     pub(crate) fn instruction(self) -> Instruction {
         Instruction {
             op: self,
             speed: 1,
-            value: [90, 5, 10, -1, 1][self as usize],
+            value: [90, 5, 10, -1, 1, -1, 10, -1][self as usize],
         }
     }
     fn progress(self, rpm: f32) -> f32 {
         match self {
             Angle => rpm * 360. / 60. / 20.,
             Distance => rpm / 512.,
-            Delay => 1.,
+            Delay | Time => 1.,
             _ => 0.,
         }
     }
@@ -140,9 +165,9 @@ impl Instruction {
                 / self.op.progress((rpm * self.modifier() as f32).abs()) as f64)
                 .ceil() as i32)
                 .saturating_add(2),
-            Delay => target as i32,
-            Await => -1,
-            End => 0,
+            Delay | Time => target as i32,
+            Await | Sustain => -1,
+            End | Loop => 0,
         }
     }
     fn tag(self) -> Tag {
@@ -191,17 +216,17 @@ fn decode(s: &str) -> Option<Vec<Instruction>> {
     let mut out = vec![];
     for row in s.split('|') {
         let mut f = row.split(',');
-        let op = *OPS.get(f.next()?.parse::<usize>().ok()?)?;
+        let op = *OPS.get(f.next()?.parse::<usize>().ok()?).filter(|o| available().contains(o))?;
         let i = Instruction::checked(op, f.next()?.parse().ok()?, f.next()?.parse().ok()?)?;
         if f.next().is_some()
             || out.len() >= 5
-            || out.last().is_some_and(|i: &Instruction| i.op == End)
+            || out.last().is_some_and(|i: &Instruction| i.op.ends())
         {
             return None;
         }
         out.push(i);
     }
-    (out.len() == 5 || out.last()?.op == End).then_some(out)
+    (out.len() == 5 || out.last()?.op.ends()).then_some(out)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -299,7 +324,10 @@ impl Sequence {
     fn modifier(&self) -> i32 {
         self.current().map_or(0, Instruction::modifier)
     }
-    fn run(&mut self, index: i32, powered: bool, state: &mut i32) {
+    fn run(&mut self, mut index: i32, powered: bool, state: &mut i32) {
+        if self.program.get(index as usize).is_some_and(|i| i.op == Loop) {
+            index = if index == 0 { -1 } else { 0 };
+        }
         self.progress = 0.;
         self.timer = 0;
         self.index = index;
@@ -329,7 +357,7 @@ impl Sequence {
         }
         if let Some(p) = signal {
             let running = *state != 0;
-            if p && !self.previous && self.current().is_some_and(|i| i.op == Await) {
+            if p && !self.previous && self.current().is_some_and(|i| matches!(i.op, Await | Sustain)) {
                 self.run(self.index + 1, powered, state);
             }
             self.previous = p;
@@ -476,7 +504,7 @@ pub(crate) fn step(
         if old != *seq || indicator(&s) != state {
             // Два запасных тика не должны двигать механизмы дальше цели.
             let mut next = seq.clone();
-            if let Some(i) = seq.current().filter(|i| i.op.moves()) {
+            if let Some(i) = seq.current().filter(|i| i.op.measures()) {
                 let advance = i.op.progress((rpm * i.modifier() as f32).abs());
                 next.remaining = (seq.remaining - advance as f64).max(0.);
             }
@@ -504,7 +532,7 @@ pub(crate) fn propagate(dim: &str, nets: &[Net], all: &HashMap<IVec3, Sequence>)
             let Some(seq) = all.get(source) else {
                 continue;
             };
-            let Some(i) = seq.current().filter(|i| i.op.moves()) else {
+            let Some(i) = seq.current().filter(|i| i.op.measures()) else {
                 continue;
             };
             let rpm = net.cells[source] * i.modifier() as f64;
@@ -603,6 +631,33 @@ mod tests {
         assert_eq!((state, seq.modifier(), seq.duration), (2, -2, 42));
         seq.step(64., Some(false), false, &mut state);
         assert_eq!((state, seq.duration, seq.timer), (2, 22, 1));
+    }
+    #[test]
+    fn extra_steps_sustain_time_and_loop() {
+        let step = |op: Op, speed, value| Instruction { op, speed, value };
+        let program = vec![step(Time, 0, 3), step(Sustain, 2, -1), Loop.instruction()];
+        for op in [Sustain, Time, Loop] {
+            allow(op);
+        }
+        assert_eq!(decode(&encode(&program)), Some(program.clone()));
+        let mut s = Sequence { program, ..Sequence::default() };
+        let mut state = 0;
+        s.step(16., Some(true), true, &mut state);
+        assert_eq!((s.index, s.modifier(), s.duration), (0, 2, 3));
+        for _ in 0..3 {
+            s.step(16., Some(false), false, &mut state);
+        }
+        assert_eq!((s.index, s.modifier(), s.duration, state), (1, -1, -1, 2));
+        for _ in 0..50 {
+            s.step(16., None, false, &mut state);
+        }
+        assert_eq!(s.index, 1);
+        s.step(16., Some(true), true, &mut state);
+        assert_eq!((s.index, state), (0, 1), "после последнего шага программа идёт сначала");
+        // Программа из одного повтора ничего не делает.
+        let mut s = Sequence { program: vec![Loop.instruction()], ..Sequence::default() };
+        s.step(16., Some(true), true, &mut state);
+        assert_eq!(s.index, -1);
     }
     #[test]
     fn split_transmits_in_both_directions_and_only_limits_the_output() {

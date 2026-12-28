@@ -603,7 +603,10 @@ pub(crate) fn applies(host: &dyn ServerHost, level: LevelRef, a: &Attr, s: &Item
         "has_name" => custom_name(host, s) == a.value,
         "book_author" => book_author(host, s) == a.value,
         "book_copy" => a.value.parse::<i32>().is_ok_and(|g| book_generation(host, s) == g),
-        k => singleton(host, level, k, s),
+        k => match crate::api::filters::attributes().iter().find(|(id, _)| id == k) {
+            Some((_, at)) => (at.applies)(host, s, &a.value),
+            None => singleton(host, level, k, s),
+        },
     }
 }
 
@@ -648,6 +651,9 @@ pub(crate) fn all_attributes(host: &dyn ServerHost, level: LevelRef, s: &ItemSta
     let generation = book_generation(host, s);
     if generation >= 0 {
         out.push(at("book_copy", generation.to_string()));
+    }
+    for (id, a) in crate::api::filters::attributes() {
+        out.extend((a.values)(host, s).into_iter().map(|v| at(&id, v)));
     }
     out
 }
@@ -706,7 +712,8 @@ pub(crate) fn format_attr(host: &dyn ClientHost, a: &Attr, inverted: bool) -> St
             };
             (k.into(), String::new())
         }
-        k => (k.into(), String::new()),
+        // Свойство аддона: ключ перевода — имя без пространства.
+        k => (k.rsplit(':').next().unwrap_or(k).into(), a.value.clone()),
     };
     let full = format!("create.item_attributes.{key}{}", if inverted { ".inverted" } else { "" });
     tr(host, &full).replace("%1$s", &param).replace("%s", &param)

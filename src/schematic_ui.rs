@@ -1475,7 +1475,7 @@ fn export(h: &mut dyn ClientHost, p: PlayerRef, n: &str, a: [i32; 3], b: [i32; 3
     } else {
         n.trim().into()
     };
-    let n = format!("{}.nbt", base.replace(' ', "_"));
+    let n = io::typed(&base);
     let saved = (|| {
         if !io::name(&n) {
             return None;

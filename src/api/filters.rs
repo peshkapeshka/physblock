@@ -24,6 +24,28 @@ pub struct Slot {
     pub accepts: fn(&dyn Host, &ItemStack) -> bool,
 }
 
+/// Свойство предмета для фильтра атрибутов Create.
+#[derive(Clone, Copy)]
+pub struct Attribute {
+    /// Что предлагает образец: по значению на строку.
+    pub values: fn(&dyn Host, &ItemStack) -> Vec<String>,
+    /// Подходит ли предмет под выбранное значение.
+    pub applies: fn(&dyn Host, &ItemStack, &str) -> bool,
+}
+
+static ATTRIBUTES: std::sync::RwLock<Vec<(String, Attribute)>> = std::sync::RwLock::new(Vec::new());
+
+/// Добавить свойство `mymod:max_damage` в конец списка. Подписи — `create.item_attributes.max_damage`
+/// и `….inverted`, значение встаёт на место `%1$s`.
+pub fn attribute(id: &str, a: Attribute) {
+    let mut all = ATTRIBUTES.write().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(k, _)| k != id);
+    all.push((id.to_owned(), a));
+}
+pub(crate) fn attributes() -> Vec<(String, Attribute)> {
+    ATTRIBUTES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 static BLOCKS: Table<Slot> = Table::new();
 
 type Keys = fn(&State<'_>, [i32; 3]) -> &'static str;

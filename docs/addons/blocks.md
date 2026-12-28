@@ -333,6 +333,29 @@ links::transmitter(r, &["mymod:button"], &kind,
 `levers::analog(r, "mymod:lever", &kind)` — сила 0…15, ручка, индикатор и очки, как у рычага Create; блоку нужен шаблон
 `minecraft:lever`. `levers::settled(nbt)` — сила, которую рычаг уже отдаёт. Вместе с передатчиком — после него.
 
+## Свойства для фильтра атрибутов — `filters::attribute`
+
+```rust
+filters::attribute("mymod:max_damage", filters::Attribute {
+    values: |host, item| vec![host.max_damage(item.item()).unwrap_or(0).to_string()],   // строки для образца
+    applies: |host, item, value| host.max_damage(item.item()).unwrap_or(0).to_string() == value,
+});
+```
+
+Свойство встаёт в конец списка в окне фильтра. Подписи — `create.item_attributes.max_damage` и `….max_damage.inverted`,
+значение подставляется вместо `%1$s`.
+
+## Папки с чертежами — `schematics::folders`
+
+`schematics::folders(5)` — стол видит чертежи в папках внутри `schematics` до пятого уровня, а перо сохраняет туда по
+имени с `/`. Папка `uploaded` и ссылки не читаются.
+
+## Дополнительные шаги секвенсора — `api::sequencer`
+
+`sequencer::allow(Step::Sustain)` добавляет в окно секвенсорной передачи шаг «крутить до импульса», `Step::Time` — «крутить
+время», `Step::Loop` — «сначала». Без аддона в списке только шаги Create. Подписи —
+`create.gui.sequenced_gearshift.instruction.turn_await`, `turn_time`, `loop` и они же с `.descriptive`.
+
 ## Деталь на блоке и ключ — `wrench::detach`
 
 `wrench::detach("mymod:button", |host, u| …)`: ключ снимает с блока деталь, а с Shift потом забирает и сам блок.

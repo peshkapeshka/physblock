@@ -12,17 +12,47 @@ pub fn chunk() -> usize {
     cfg::MAX_SCHEMATIC_PACKET_SIZE.get() as usize
 }
 const RAW: usize = 8 * 1024 * 1024;
+/// Сколько вложенных папок разрешено (`api::schematics::folders`); в Create — ни одной.
+static FOLDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(crate) fn allow_folders(depth: usize) {
+    FOLDERS.fetch_max(depth, std::sync::atomic::Ordering::Relaxed);
+}
+/// Имя чертежа: файл или путь `папка/файл.nbt` не глубже разрешённого.
 pub fn name(s: &str) -> bool {
-    let Some(stem) = s.strip_suffix(".nbt") else {
-        return false;
-    };
-    !stem.is_empty()
-        && s.len() <= 180
+    nested(s, FOLDERS.load(std::sync::atomic::Ordering::Relaxed))
+}
+fn nested(s: &str, folders: usize) -> bool {
+    let mut parts: Vec<&str> = s.split('/').collect();
+    let file = parts.pop().unwrap_or("");
+    s.len() <= 180
+        && parts.len() <= folders
+        && parts.first() != Some(&"uploaded")
+        && parts.iter().all(|d| plain(d))
+        && file_name(file)
+}
+/// Одна папка пути: без выхода наверх и скрытых имён.
+fn plain(s: &str) -> bool {
+    !s.is_empty()
         && !s.starts_with('.')
         && !s.contains("..")
         && !s
             .chars()
             .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
+}
+/// Имя файла в `schematics` из того, что набрал игрок (`FilesHelper.slug` с папками): лишние черты склеиваются.
+pub fn typed(s: &str) -> String {
+    let s = s.replace(' ', "_");
+    if FOLDERS.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        return format!("{s}.nbt");
+    }
+    let parts: Vec<&str> = s.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    format!("{}.nbt", parts.join("/"))
+}
+fn file_name(s: &str) -> bool {
+    let Some(stem) = s.strip_suffix(".nbt") else {
+        return false;
+    };
+    !stem.is_empty() && s.len() <= 180 && plain(s)
 }
 pub fn digest(b: &[u8]) -> String {
     use sha2::{Digest, Sha256};
@@ -377,7 +407,7 @@ mod fs {
             for ent in it.take(4096).flatten() {
                 let s = ent.file_name();
                 let Some(s) = s.to_str() else { continue };
-                if name(s) && ent.file_type().is_ok_and(|m| m.is_file()) {
+                if file_name(s) && ent.file_type().is_ok_and(|m| m.is_file()) {
                     out.push(s.to_owned());
                 }
             }
@@ -400,11 +430,46 @@ mod fs {
         k.push((if digit { s.len() - start } else { 0 }, s[start..].into()));
         k
     }
+    /// Папка файла `n` внутри `schematics` и само его имя: каждая папка открывается от предыдущей.
+    fn folder_of(root: File, n: &str, mkdir: bool) -> Option<(File, &str)> {
+        if !name(n) {
+            return None;
+        }
+        let mut d = root;
+        let mut parts: Vec<&str> = n.split('/').collect();
+        let file = parts.pop()?;
+        for p in parts {
+            d = dir(&at(&d, p), mkdir).ok()?;
+        }
+        Some((d, file))
+    }
+    fn walk(d: &File, prefix: &str, depth: usize, out: &mut Vec<String>) {
+        out.extend(files(d).into_iter().map(|f| format!("{prefix}{f}")));
+        if depth == 0 || out.len() > 4096 {
+            return;
+        }
+        let Ok(it) = fs::read_dir(at(d, ".")) else { return };
+        for ent in it.take(4096).flatten() {
+            let n = ent.file_name();
+            let Some(n) = n.to_str().filter(|n| plain(n) && !(prefix.is_empty() && *n == "uploaded")) else { continue };
+            // Ссылки на папки не открываются (O_NOFOLLOW).
+            if let Ok(sub) = dir(&at(d, n), false) {
+                walk(&sub, &format!("{prefix}{n}/"), depth - 1, out);
+            }
+        }
+    }
+    fn list_in(root: &File, depth: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        walk(root, "", depth, &mut out);
+        out.retain(|n| nested(n, depth));
+        out.sort_by_cached_key(|a| sort_key(a));
+        out
+    }
     pub fn list() -> Vec<String> {
-        root().as_ref().map_or_else(Vec::new, files)
+        root().as_ref().map_or_else(Vec::new, |r| list_in(r, FOLDERS.load(std::sync::atomic::Ordering::Relaxed)))
     }
     fn readfile(d: &File, n: &str) -> Option<Vec<u8>> {
-        if !name(n) {
+        if !file_name(n) {
             return None;
         }
         let f = OpenOptions::new()
@@ -421,14 +486,15 @@ mod fs {
         (b.len() <= max()).then_some(b)
     }
     pub fn read(n: &str) -> Option<Vec<u8>> {
-        readfile(&root()?, n)
+        let (d, file) = folder_of(root()?, n, false)?;
+        readfile(&d, file)
     }
     pub fn uploaded(o: u128, key: &str) -> Option<Vec<u8>> {
         let b = readfile(&uploaded_dir(o)?, &address(key)?)?;
         (digest(&b) == key).then_some(b)
     }
     fn write_new(d: &File, n: &str, bytes: &[u8]) -> bool {
-        if !name(n) || bytes.len() > max() {
+        if !file_name(n) || bytes.len() > max() {
             return false;
         }
         let tmp = at(
@@ -466,7 +532,7 @@ mod fs {
         files(&d).len() < cfg::MAX_SCHEMATICS.get() as usize && write_new(&d, &name, bytes)
     }
     fn export_in(d: &File, n: &str, b: &[u8]) -> Option<String> {
-        if !name(n) {
+        if !file_name(n) {
             return None;
         }
         let stem = n.strip_suffix(".nbt")?;
@@ -484,7 +550,9 @@ mod fs {
         None
     }
     pub fn export(n: &str, b: &[u8]) -> Option<String> {
-        export_in(&root()?, n, b)
+        let (d, file) = folder_of(root()?, n, true)?;
+        let saved = export_in(&d, file, b)?;
+        Some(format!("{}{saved}", &n[..n.len() - file.len()]))
     }
     #[cfg(test)]
     #[test]
@@ -506,6 +574,19 @@ mod fs {
             readfile(&d, "fixture.nbt").as_deref(),
             Some(b"first".as_slice())
         );
+        // Папки: глубже разрешённого, `uploaded` и ссылки не видны.
+        fs::create_dir_all(at(&d, "a/b/c")).unwrap();
+        fs::create_dir(at(&d, "uploaded")).unwrap();
+        for f in ["a/1.nbt", "a/b/2.nbt", "a/b/c/3.nbt", "uploaded/4.nbt"] {
+            fs::write(at(&d, f), b"x").unwrap();
+        }
+        std::os::unix::fs::symlink("a", at(&d, "dirlink")).unwrap();
+        assert_eq!(list_in(&d, 0), ["fixture.nbt", "fixture_1.nbt"]);
+        assert_eq!(list_in(&d, 2), ["a/1.nbt", "a/b/2.nbt", "fixture.nbt", "fixture_1.nbt"]);
+        for f in ["a", "uploaded"] {
+            fs::remove_dir_all(at(&d, f)).unwrap();
+        }
+        fs::remove_file(at(&d, "dirlink")).unwrap();
         std::os::unix::fs::symlink("fixture.nbt", at(&d, "link.nbt")).unwrap();
         assert_eq!(readfile(&d, "link.nbt"), None);
         fs::hard_link(at(&d, "fixture.nbt"), at(&d, "hard.nbt")).unwrap();
@@ -555,6 +636,16 @@ mod tests {
             blocks: vec![([0, 0, 0], 0), ([1, 0, 0], 0)],
             version: 3955,
         }
+    }
+    #[test]
+    fn folders_stay_inside_schematics() {
+        assert!(nested("house.nbt", 0) && !nested("a/house.nbt", 0));
+        assert!(nested("a/b/house.nbt", 2) && !nested("a/b/c/house.nbt", 2));
+        for bad in ["../house.nbt", "a/../house.nbt", "/house.nbt", "a//house.nbt", "uploaded/house.nbt", ".a/house.nbt", "a\\b.nbt", "a/.nbt", "a/"] {
+            assert!(!nested(bad, 5), "{bad}");
+        }
+        // Предмет помнит полный путь: он не длиннее обычного имени.
+        assert!(!nested(&format!("{}/a.nbt", "b".repeat(200)), 5));
     }
     #[test]
     fn preflight_validates_named_header_depth_and_list_lengths() {

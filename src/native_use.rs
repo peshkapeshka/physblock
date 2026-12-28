@@ -101,7 +101,8 @@ fn create_click(state: &str, held: &str, train: bool) -> bool {
     let block = kinetics::block_of(state);
     let family = !foreign(state) && !block.starts_with("minecraft:") && block.contains(':');
     // Ключ, сцепка верёвки, клей и расписание кондуктору — свои пути.
-    let tool = matches!(held, "create:wrench" | "create:super_glue" | "simulated:honey_glue" | "create:schedule") || held == crate::rope::COUPLING;
+    // Копикету ключ нужен настоящий: он снимает с него материал.
+    let tool = held == "create:wrench" && !crate::copycats::is_copycat(state) || matches!(held, "create:super_glue" | "simulated:honey_glue" | "create:schedule") || held == crate::rope::COUPLING;
     family && !own_click(block) && !tool && !(train && block == crate::burner::BURNER)
 }
 
@@ -376,6 +377,12 @@ mod tests {
     fn other_mods_are_told_apart() {
         assert!(foreign("stash:oak_drawer[facing=north]") && foreign("ae2:cable"));
         assert!(!foreign("minecraft:chest") && !foreign("create:depot[waterlogged=false]") && !foreign("") && !foreign("offroad:x"));
+    }
+
+    #[test]
+    fn wrench_reaches_copycats_only() {
+        assert!(create_click("create:copycat_panel[facing=up]", "create:wrench", false));
+        assert!(!create_click("create:cogwheel[axis=x]", "create:wrench", false));
     }
 
     #[test]

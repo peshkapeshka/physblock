@@ -1,5 +1,10 @@
 # Сторонний код
 
+physblock распространяется под GNU GPL v3.0 ([LICENSE](LICENSE)). Перенесённые части остаются под лицензиями своих авторов,
+их уведомления — ниже. Код physblock, который вышел до перехода на GPL, был под MIT: [LICENSE-physblock.txt](LICENSE-physblock.txt).
+Файлы Create, Create Simulated, Aeronautics, Offroad и Ponder (модели, текстуры, звуки, схемы) этими лицензиями не покрыты и
+здесь не распространяются.
+
 ## Sable
 
 Автор — **RyanHCode**, исходный проект: **<https://github.com/ryanhcode/sable>**. Физика тел перенесена из ранней версии

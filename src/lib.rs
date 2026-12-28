@@ -77,6 +77,7 @@ pub fn toolbox_radial_has_view() -> bool {
     toolbelt::ui::has_view()
 }
 mod item_tips;
+mod schematic_data;
 mod schematic_io;
 mod ponder;
 pub mod ponder_hover;

@@ -806,7 +806,7 @@ pub fn scroll(h: &dyn ClientHost, e: &mod_api::MouseScrollingEvent) -> bool {
         }
         if h.is_down(crate::createui::MOD_ID, TOOLMENU) {
             let n = if p.is_creative(h) == Some(true) { 6 } else { 5 };
-            u.tool = (u.tool as i32 + sign).rem_euclid(n) as usize;
+            u.tool = (u.tool as i32 - sign).rem_euclid(n) as usize; // ToolSelectionScreen.cycle: down is the next one
             u.focused = true;
             return true;
         }
@@ -1480,7 +1480,7 @@ fn export(h: &mut dyn ClientHost, p: PlayerRef, n: &str, a: [i32; 3], b: [i32; 3
         if !io::name(&n) {
             return None;
         }
-        let t = s::capture(h, p.level(h)?, a, b)?;
+        let t = s::capture(h, p.level(h)?, a, b, &crate::createui::glue_areas())?;
         io::export(&n, &io::encode(&t)?)
     })();
     let Some(n) = saved else {

@@ -16,11 +16,11 @@
             "type": "minecraft:survives_explosion"
           },
           {
-            "block": "create:gearbox",
-            "properties": {
+            "type": "minecraft:match_block",
+            "blocks": "create:gearbox",
+            "state": {
               "axis": "y"
-            },
-            "type": "minecraft:block_state_property"
+            }
           }
         ]
       }
@@ -41,11 +41,11 @@
           },
           {
             "term": {
-              "block": "create:gearbox",
-              "properties": {
+              "type": "minecraft:match_block",
+              "blocks": "create:gearbox",
+              "state": {
                 "axis": "y"
-              },
-              "type": "minecraft:block_state_property"
+              }
             },
             "type": "minecraft:inverted"
           }

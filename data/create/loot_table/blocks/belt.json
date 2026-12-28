@@ -29,11 +29,11 @@
           },
           {
             "term": {
-              "block": "create:belt",
-              "properties": {
+              "type": "minecraft:match_block",
+              "blocks": "create:belt",
+              "state": {
                 "part": "middle"
-              },
-              "type": "minecraft:block_state_property"
+              }
             },
             "type": "minecraft:inverted"
           }

@@ -221,6 +221,10 @@ pub(crate) fn safe(h: &dyn Host, id: &str, c: &Compound) -> Option<Compound> {
     let mut out = Compound::new();
     for (k, v) in c.iter() {
         let name = k.to_string_lossy();
+        // `NBTProcessors.signProcessor`: табличка из чужого файла не должна выполнять команды.
+        if matches!(name.as_str(), "front_text" | "back_text") && clicks(v) {
+            continue;
+        }
         if WHOLE.contains(&name.as_str()) || FILTERS.contains(&name.as_str()) && ghost(v) {
             out.insert(k.clone(), v.clone());
         } else if name == "Material" && !is_copycat(id) {
@@ -248,6 +252,17 @@ pub(crate) fn safe(h: &dyn Host, id: &str, c: &Compound) -> Option<Compound> {
         }
     }
     (!out.is_empty()).then_some(out)
+}
+/// Есть ли в тексте таблички действие по клику.
+fn clicks(t: &Tag) -> bool {
+    let key = |s: &str| s.contains("click_event") || s.contains("clickEvent");
+    match t {
+        Tag::Compound(c) => c.iter().any(|(k, v)| key(&k.to_string_lossy()) || clicks(v)),
+        Tag::List(l) => l.iter().any(clicks),
+        // В JSON ключ могли записать через `\\u`.
+        Tag::String(s) => key(&s.to_string_lossy()) || s.to_string_lossy().contains("\\u"),
+        _ => false,
+    }
 }
 fn is_list_filter(id: &str) -> bool {
     matches!(id, "create:filter" | "create:attribute_filter" | "create:package_filter")
@@ -510,6 +525,20 @@ mod tests {
         let out = safe(&h, "create:analog_lever", &lever).unwrap();
         assert_eq!((out.len(), get(&out, "State")), (1, get(&lever, "State")));
         assert!(safe(&h, "minecraft:chest", &lever).is_none());
+    }
+    #[test]
+    fn a_sign_from_a_file_runs_no_commands() {
+        let h = mod_api::testing::FakeHost::new();
+        let side = |t: Tag| Tag::compound([("messages", Tag::List([t].into_iter().collect()))]);
+        let plain = side(text("Hello"));
+        let json = side(text(r#"{"text":"x","clickEvent":{"action":"run_command","value":"/op me"}}"#));
+        let hidden = side(text(r#"{"text":"x","click\u0045vent":{"action":"run_command","value":"/op me"}}"#));
+        let tag = side(Tag::compound([("text", text("x")), ("click_event", Tag::compound([("action", text("run_command"))]))]));
+        for bad in [json, hidden, tag] {
+            let c = Compound::from_iter([("front_text".into(), plain.clone()), ("back_text".into(), bad)]);
+            let kept = safe(&h, "minecraft:oak_sign", &c).unwrap();
+            assert_eq!((get(&kept, "front_text"), get(&kept, "back_text")), (Some(&plain), None));
+        }
     }
     #[test]
     fn original_settings_are_translated_and_back() {

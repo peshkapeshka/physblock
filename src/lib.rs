@@ -475,7 +475,7 @@ fn material_for(id: &str) -> Material {
         || has("fence") || has("trapdoor") || has("door") || has("ladder") || has("_bars") || path == "iron_bars"
         || (wooden && (has("slab") || has("stairs")))
         || is(&["cocoa", "lily_pad", "big_dripleaf", "turtle_egg", "snow", "bamboo", "sea_pickle", "chain", "lightning_rod", "flower_pot", "end_rod", "lantern", "soul_lantern", "repeater", "comparator", "clipboard", "redstone_link", "copycat_step", "copycat_panel"])
-        || has("sail") || has("table_cloth");
+        || has("sail") || has("table_cloth") || path == "rope_connector";
     let weightless = is(&["rope", "pulley_magnet"]);
     let normal_slab = is(&["stone_slab", "cobblestone_slab", "mossy_cobblestone_slab", "granite_slab", "diorite_slab", "andesite_slab", "cobbled_deepslate_slab", "tuff_slab", "blackstone_slab"]);
     let light = has("planks") || has("_log") || has("_wood") || has("stem") || has("hyphae") || has("slab") || has("stairs")
@@ -1366,6 +1366,10 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     prof("tw: жидкости", tp);
     tp = std::time::Instant::now();
     let top = world.top_y;
+    // Сама сила — в каждом подшаге, по скорости и позе этого подшага: посчитанная раз в тик, она
+    // раскачивала лёгкие постройки.
+    let mut wings: Vec<(u64, u64, Vec<physics::Wing>)> = Vec::new();
+    let mut light: Vec<(u64, Vec<(IVec3, f64)>)> = Vec::new();
     for id in world.scene.body_ids() {
         let Some(sub) = world.subs.get(&id) else { continue };
         let sails = sail_cells(&*host, sub);
@@ -1374,16 +1378,23 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
             // so its wings push that structure. An addon's bearing holds a structure of its own.
             let on = sub.bearing.map(|(p, _)| (p, bearing::block_at(&*host, level, p)));
             let carrier = match &on {
-                Some((p, b)) if api::bearings::swivel(b).is_none() && api::bearings::of(b).is_none() => {
-                    world.scene.hinge_parent(bearing::hinge_key(*p)).unwrap_or(id)
-                }
+                Some((_, b)) if api::bearings::swivel(b).is_none() && api::bearings::of(b).is_none() => world.scene.root_carrier(id),
                 _ => id,
             };
-            world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+            // Состав ведёт путь: силы копятся для него раз в тик, до шага.
+            if world.scene.on_rails(id) || world.scene.on_rails(carrier) {
+                world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+            } else {
+                wings.push((id, carrier, sails));
+            }
         }
         let drags = drag_cells(&*host, sub);
         if !drags.is_empty() {
-            world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+            if world.scene.on_rails(id) {
+                world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+            } else {
+                light.push((id, drags));
+            }
         }
     }
 
@@ -1397,6 +1408,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
 
     let ts = std::time::Instant::now();
     let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_with(DT, SUBSTEPS, |scene, dt| {
+        for (id, carrier, sails) in &wings {
+            scene.apply_lift_to(*id, *carrier, sails, dt, |p| air_pressure(p.y, top));
+        }
+        for (id, drags) in &light {
+            scene.apply_air_drag(*id, drags, dt, |p| air_pressure(p.y, top));
+        }
         for id in scene.body_ids() {
             scene.apply_fluids(id, dt, |p| {
                 let cell = p.floor().as_ivec3();
@@ -1648,7 +1665,7 @@ fn sail_cells(host: &dyn Host, sub: &SubLevel) -> Vec<physics::Wing> {
         let n = *cache.entry(v.state).or_insert_with(|| {
             let text = host.block_state_string(v.state)?;
             if let Some(s) = api::sails::of(&text) {
-                return Some(physics::Wing { cell: IVec3::ZERO, normal: api::vec_of(s.normal), lift: s.lift, drag: s.drag });
+                return Some(physics::Wing { cell: IVec3::ZERO, normal: api::vec_of(s.normal), lift: s.lift, spun_lift: s.lift, drag: s.drag });
             }
             let block = kinetics::block_of(&text);
             if !(block.starts_with("create:") && (block.ends_with("_sail") || block == "create:sail_frame")) {
@@ -2441,9 +2458,14 @@ fn punch(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str
         return;
     }
     let (Some(pose), Some(sub)) = (world.scene.pose(id), world.subs.get(&id)) else { return };
-    if let Some((_, shape)) = &sub.shape
-        && walk::rests_on(shape, &pose, feet, 0.1)
-    {
+    // Часть на подшипнике или поршне — часть постройки: удар получает вся постройка, а не лёгкая
+    // створка, которую он срывал с места.
+    let whole = world.scene.root_carrier(id);
+    let stands = |part: u64| {
+        let (Some(pose), Some((_, shape))) = (world.scene.pose(part), world.subs.get(&part).and_then(|s| s.shape.as_ref())) else { return false };
+        walk::rests_on(shape, &pose, feet, 0.1)
+    };
+    if world.subs.keys().any(|part| world.scene.root_carrier(*part) == whole && stands(*part)) {
         return;
     }
     world.punches.insert(player, tick);
@@ -2451,14 +2473,14 @@ fn punch(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str
     if dir.y < 0.0 {
         dir.y *= 0.175;
     }
-    let inv = world.scene.inverse_normal_mass(id, at, dir);
+    let inv = world.scene.inverse_normal_mass(whole, at, dir);
     if inv <= 0.0 {
         return;
     }
     let mass = 1.0 / inv / physics::SABLE_MASS;
     let strength = punch_curve(mass) * 2.1 * physics::SABLE_MASS;
-    world.scene.apply_impulse(id, dir * strength, at);
-    world.scene.wake(id);
+    world.scene.apply_impulse(whole, dir * strength, at);
+    world.scene.wake(whole);
     // Крошка от удара.
     let state = sub.visuals.iter().find(|v| v.local == pose.to_local(at - look * 0.01).floor().as_ivec3()).and_then(|v| host.block_state_string(v.state));
     if let Some(text) = state {

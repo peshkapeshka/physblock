@@ -1150,7 +1150,7 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
 /// Направление подшипника или поршня (их окошко сдвинуто назад).
 fn extender(state: &str) -> Option<IVec3> {
     let block = kinetics::block_of(state);
-    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston")) {
+    if !(block.ends_with("_bearing") || block.ends_with("mechanical_piston") || crate::api::bearings::of(block).is_some()) {
         return None;
     }
     kinetics::prop(state, "facing").and_then(crate::machines::facing_vec)

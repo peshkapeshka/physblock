@@ -101,6 +101,10 @@ fn stock(h: &mut dyn ServerHost, l: LevelRef, at: [i32; 3], id: &str) -> u32 {
     let mut n = 0;
     for d in DIR {
         let pos = (IVec3::from_array(at) + d).to_array();
+        // Те же хранилища, из которых берёт `neighbor`: иначе блок ставился бы даром.
+        if !l.is_loaded(h, pos) || kinetics::block_of(&sch::state(h, l, pos)) == sch::CANNON {
+            continue;
+        }
         let Some(cap) = l.capability(h, &mod_api::ITEMS, pos, transport::dir_of(-d)) else { continue };
         for i in 0..cap.size(h).min(4096) {
             if cap.resource(h, i).is_some_and(|r| r.item().id(h) == id) {

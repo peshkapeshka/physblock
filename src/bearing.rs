@@ -417,15 +417,15 @@ fn limits(mach: Mach, x: IVec3) -> [f64; 2] {
 }
 
 /// One tick of a shaft turning at `turn` rad/s: the new angle to be at, and the speed that brings a
-/// structure now at `angle` there. A structure held far off by something solid starts again from where it is.
+/// structure now at `angle` there. The shaft alone sets the angle: a structure held off by something solid
+/// comes back to it once free, so a flap keeps its zero. How hard it pulls back is limited.
 fn follow(aim: f64, angle: f64, turn: f64) -> (f64, f64) {
     const TICK: f64 = 0.05;
+    /// Faster than the shaft by no more than this, rad/s.
+    const CATCH_UP: f64 = 2.0 * std::f64::consts::PI;
     let to = wrap(aim + turn * TICK);
-    let off = wrap(to - angle);
-    if off.abs() > 1.0 + (turn * TICK).abs() {
-        return (wrap(angle + turn * TICK), turn);
-    }
-    (to, off / TICK)
+    let most = turn.abs() + CATCH_UP;
+    (to, (wrap(to - angle) / TICK).clamp(-most, most))
 }
 
 /// `MechanicalBearingBlockEntity.isNearInitialAngle`
@@ -957,7 +957,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             if stopping {
                 // `ClockworkBearingBlockEntity.disassemble`: обе стрелки — туда, где стояли.
                 if let Some(m) = minute {
-                    turn_by(world, hk, child, m, start, f, -ha - ma.unwrap_or(0.0));
+                    turn_by(world, hk, child, m, start, f, -ma.unwrap_or(0.0));
                 }
                 turn_by(world, hk, child, child, start, f, -ha);
                 world.scene.set_hinge_speed(mk, 0.0);
@@ -1041,19 +1041,22 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             let sign = f.x + f.y + f.z;
             let rpm = if windmill { rpm } else { crate::sequencer::limit_angle(dim, bp, rpm) };
             let turn = rpm * std::f64::consts::TAU / 60.0 * sign as f64;
-            let speed = if windmill {
-                turn
-            } else {
-                with(|b| {
-                    let aim = b.aim.entry(key.clone()).or_insert((child, angle));
-                    let (to, speed) = follow(if aim.0 == child { aim.1 } else { angle }, angle, turn);
-                    *aim = (child, to);
-                    speed
-                })
-            };
-            world.scene.set_hinge_speed(hk, speed);
+            if windmill {
+                world.scene.set_hinge_speed(hk, turn);
+                continue;
+            }
+            let (from, to, speed) = with(|b| {
+                let aim = b.aim.entry(key.clone()).or_insert((child, angle));
+                let from = if aim.0 == child { aim.1 } else { angle };
+                let (to, speed) = follow(from, angle, turn);
+                *aim = (child, to);
+                (from, to, speed)
+            });
+            world.scene.set_hinge_fixed(hk, from, to, speed);
             continue;
         }
+        // Дальше постройку ставят на место: после неудачной разборки вал ведёт её оттуда, где она есть.
+        with(|b| b.aim.remove(&key));
         // Остановка (`MechanicalBearingBlockEntity.disassemble`): мельница — в исходное
         // положение, подшипник — в ближайшие 90°, и сразу блоками. Подшипник аддона доворачивает.
         let q = std::f64::consts::FRAC_PI_2;
@@ -1082,22 +1085,30 @@ fn slide_by(world: &mut LevelWorld, key: u64, child: u64, by: f64) {
     if by.abs() < 1e-6 {
         return;
     }
-    if let (Some(axis), Some(pose)) = (world.scene.slider_axis(key), world.scene.pose(child)) {
-        world.scene.set_pose(child, pose.origin + axis * by, pose.rotation);
+    let Some(axis) = world.scene.slider_axis(key) else { return };
+    // Вместе с тем, что на постройке держится: иначе его рвануло бы за ней шарниром.
+    for id in world.scene.carried(child) {
+        if let Some(pose) = world.scene.pose(id) {
+            world.scene.set_pose(id, pose.origin + axis * by, pose.rotation);
+        }
     }
 }
 
-/// Повернуть тело `body` на `by` вокруг оси шарнира `key`, который держит `child` в клетке
-/// `start`, и держать.
+/// Повернуть тело `body` и всё, что на нём держится, на `by` вокруг оси шарнира `key`, который
+/// держит `child` в клетке `start`, и держать.
 fn turn_by(world: &mut LevelWorld, key: u64, child: u64, body: u64, start: IVec3, f: IVec3, by: f64) {
     world.scene.set_hinge_speed(key, 0.0);
     if wrap(by).abs() < 1e-6 {
         return;
     }
-    if let (Some(axis), Some(hinge), Some(pose)) = (world.scene.slider_axis(key), world.scene.pose(child), world.scene.pose(body)) {
+    if let (Some(axis), Some(hinge)) = (world.scene.slider_axis(key), world.scene.pose(child)) {
         let pivot = hinge.to_world(start.as_dvec3() + 0.5 - f.as_dvec3() * 0.5);
         let turn = DQuat::from_axis_angle(axis, by);
-        world.scene.set_pose(body, pivot + turn * (pose.origin - pivot), (turn * pose.rotation).normalize());
+        for id in world.scene.carried(body) {
+            if let Some(pose) = world.scene.pose(id) {
+                world.scene.set_pose(id, pivot + turn * (pose.origin - pivot), (turn * pose.rotation).normalize());
+            }
+        }
     }
 }
 
@@ -2404,6 +2415,8 @@ mod tests {
             }
         }
         assert!(aim.abs() < 1e-9 && angle.abs() < 0.03, "{aim} {angle}");
-        assert_eq!(follow(0.0, 2.0, 0.0), (2.0, 0.0));
+        // Сбитая с места створка своего нуля не теряет, а возвращают её не рывком.
+        let (to, speed) = follow(0.0, 2.0, 0.0);
+        assert!(to == 0.0 && speed < 0.0 && speed > -7.0, "{to} {speed}");
     }
 }

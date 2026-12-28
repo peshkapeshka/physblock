@@ -602,9 +602,14 @@ fn parts() -> (Option<Arc<ModelPart>>, Option<Arc<ModelPart>>) {
 pub(crate) fn stack(h: &dyn mod_api::Host, s: &Stack) -> Option<ItemStack> {
     let key = Identifier::parse(&s.id).ok().and_then(|i| h.item_key(&i))?;
     let mut out = ItemStack::new(key, s.count.max(1))?;
+    let mut c = match s.extra.get("components").map(adapt::tag) {
+        Some(mod_api::Tag::Compound(c)) => c,
+        _ => mod_api::Compound::new(),
+    };
     if s.glint {
-        let mut c = mod_api::Compound::new();
         c.insert("minecraft:enchantment_glint_override".into(), mod_api::Tag::Byte(1));
+    }
+    if !c.is_empty() {
         let _ = out.set_components(c);
     }
     Some(out)

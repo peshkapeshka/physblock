@@ -58,7 +58,7 @@ impl Stack {
                 let id = extra.remove("id").and_then(|v| v.as_str().map(str::to_owned)).ok_or("item without id")?;
                 let count = extra.remove("count").map_or(Some(1), |v| v.as_u64()).ok_or("bad item count")? as u32;
                 let glint = extra.remove("glint").is_some_and(|v| v == true);
-                if let Some(k) = extra.keys().find(|k| !matches!(k.as_str(), "clipboard" | "holds" | "address")) {
+                if let Some(k) = extra.keys().find(|k| !matches!(k.as_str(), "clipboard" | "holds" | "address" | "components")) {
                     return Err(format!("unknown item key {k}"));
                 }
                 Ok(Self { id, count, glint, extra })

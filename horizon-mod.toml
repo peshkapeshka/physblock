@@ -32,6 +32,15 @@ kind = "OVERWRITE"
 helper = "src/mixins/pick.rs"
 bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
 
+# Клиент: чужому моду, который спрашивает цель прицела (Jade и другие подсказки), — блок тела на участке.
+[[native.mixin]]
+id = "guest_target"
+target = "horizon_client::game::pick_entity::Game::crosshair_target"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/guest_target.rs"
+bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
+
 # Клиент: столкновения игрока с телами. Ваниль тел не видит; её ход за тик пересчитывается
 # в системе координат каждого тела, как с блоками мира.
 # Срабатывает до отправки позиции серверу (remote_send_state): иначе сервер слышал ванильный

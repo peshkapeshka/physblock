@@ -314,6 +314,29 @@ links::receiver(r, "mymod:radar", &kind, |h| {
 настроек — `links::range()`. Блоку нужны свойства `facing` и `powered`. Ключи своих данных, нужные клиенту,
 называют в `links::sync(&["Range"])`: свой `block_entity_update_tag` у приёмника не сработает.
 
+## Передатчик редстоун-связи — `api::links::transmitter`
+
+```rust
+let kind = r.block_entity_type("mymod:button").blocks(&["mymod:button"]).build();
+links::transmitter(r, &["mymod:button"], &kind,
+    |state| (!state.is("locked")).then_some([first, second]),
+    |now| Some(if now.state.is("powered") { 15 } else { 0 }));
+```
+
+`Window` — середина окошка в долях клетки и поворот предмета в нём. `None` вместо окошек — они закрыты, вместо
+силы — прежняя сила. Состояние блока связь не меняет. Свои части этого вида подключайте после: клик по окошку — её.
+
+`links::wildcard("mymod:any")` — такой предмет в окошке подходит к любой частоте.
+
+## Аналоговый рычаг — `api::levers`
+
+`levers::analog(r, "mymod:lever", &kind)` — сила 0…15, ручка, индикатор и очки, как у рычага Create; блоку нужен шаблон
+`minecraft:lever`. `levers::settled(nbt)` — сила, которую рычаг уже отдаёт. Вместе с передатчиком — после него.
+
+## Деталь на блоке и ключ — `wrench::detach`
+
+`wrench::detach("mymod:button", |host, u| …)`: ключ снимает с блока деталь, а с Shift потом забирает и сам блок.
+
 ## Клик предметом — `api::clicks`
 
 Если ваш `use_item_on` забирает клик, а в руке может быть блок, клиент успеет предсказать его установку, и блок

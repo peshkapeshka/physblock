@@ -1114,6 +1114,12 @@ pub(crate) fn wrench_use(
         // ChainConveyorBlock.onSneakWrenched: цепи — игроку, не на землю.
         crate::chainconv::sneak_wrenched(host, player, level, &dim, pos);
     }
+    if let Some(side) = crate::transport::dir_of(face)
+        && crate::api::wrench::detached(host, level, player, p, side, &state)
+        && !sneaking
+    {
+        return done(host);
+    }
     if sneaking {
         // onSneakWrenched: блок — в инвентарь (в творческом — просто снять).
         let removed = if body_at.is_some() {

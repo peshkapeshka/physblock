@@ -69,14 +69,14 @@ pub(crate) fn power(dim: &str, pos: IVec3, freq: &[Frequency; 2], range: f64) ->
         m.iter()
             .filter(|((d, _), _)| d == dim)
             .flat_map(|(_, l)| l.iter())
-            .any(|e| e.ttl > 0 && e.freq == *freq && (e.pos - pos).as_dvec3().length_squared() < range * range)
+            .any(|e| e.ttl > 0 && crate::redlink::heard(e.freq.each_ref(), freq.each_ref()) && (e.pos - pos).as_dvec3().length_squared() < range * range)
     }) as i32
         * 15
 }
 
 /// Где сейчас жмут эту пару частот.
 pub(crate) fn sources(dim: &str, freq: &[Frequency; 2]) -> Vec<IVec3> {
-    inputs(|m| m.iter().filter(|((d, _), _)| d == dim).flat_map(|(_, l)| l.iter()).filter(|e| e.ttl > 0 && e.freq == *freq).map(|e| e.pos).collect())
+    inputs(|m| m.iter().filter(|((d, _), _)| d == dim).flat_map(|(_, l)| l.iter()).filter(|e| e.ttl > 0 && crate::redlink::heard(e.freq.each_ref(), freq.each_ref())).map(|e| e.pos).collect())
 }
 
 /// LinkedControllerServerHandler registers a temporary network transmitter

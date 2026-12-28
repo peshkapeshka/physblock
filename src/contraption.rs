@@ -75,7 +75,7 @@ fn is_face_attached(id: &str) -> bool {
     matches!(
         id,
         "create:analog_lever" | "create:clipboard" | "create:placard" | "create:steam_engine" | "create:factory_gauge" | "create:smart_fluid_pipe" | "create:stock_link" | kinetics::ASSEMBLER
-    )
+    ) || crate::api::levers::is(id)
 }
 
 /// `AbstractDiodeBlock` (наследник ванильного `DiodeBlock`).

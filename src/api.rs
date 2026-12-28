@@ -30,6 +30,7 @@ pub mod goggles;
 pub mod heat;
 pub mod hold;
 pub mod kinetics;
+pub mod levers;
 pub mod links;
 pub mod materials;
 pub mod potato;

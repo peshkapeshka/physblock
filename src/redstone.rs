@@ -37,9 +37,9 @@ pub(crate) const INTERVAL_MIN: i32 = 2;
 pub(crate) const INTERVAL_MAX: i32 = 60 * 20 * 60;
 
 /// Сохранение (имена как у Create: `SmartBlockEntity.write`).
-const KEY_STATE: &str = "State";
+pub(crate) const KEY_STATE: &str = "State";
 const KEY_VALUE: &str = "ScrollValue";
-const KEY_CHANGE: &str = "ChangeTimer";
+pub(crate) const KEY_CHANGE: &str = "ChangeTimer";
 /// Что видит клиент.
 const KEY_SHOW: &str = "PbShow";
 
@@ -418,13 +418,19 @@ pub(crate) fn takes_click(state: &str, held: &str, sneaking: bool) -> bool {
     kind != Kind::Powered || flag(state, "powered") == flag(state, "powered_side")
 }
 
+/// Аналоговый рычаг Create или такой же у аддона.
+pub(crate) fn is_lever(s: &str) -> bool {
+    let block = kinetics::block_of(s);
+    block == ANALOG_LEVER || crate::api::levers::is(block)
+}
+
 fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let dim = click.dimension.key().id().to_owned();
     let level = level_of(&*host, &dim)?;
     let pos = IVec3::from_array(click.pos);
     let s = state_at(&*host, level, pos)?;
     let block = kinetics::block_of(&s).to_owned();
-    if block == ANALOG_LEVER {
+    if is_lever(&s) {
         return lever_click(host, level, &dim, pos, &s, click);
     }
     let kind = kind_of(&block)?;
@@ -558,7 +564,9 @@ fn lever_click(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3
     })?;
     let f = 0.25 + ((state + 5) as f32 / 15.0) * 0.5;
     let _ = level.play_sound(host, "minecraft:block.lever.click", (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 0.2, f);
-    sync_powered(host, level, pos, s, state);
+    if kinetics::block_of(s) == ANALOG_LEVER {
+        sync_powered(host, level, pos, s, state);
+    }
     Some(InteractionResult::Success)
 }
 
@@ -948,7 +956,7 @@ impl BlockPart for AnalogLever {
     /// `getSignal` — сила во все стороны, `getDirectSignal` — только в опору.
     fn block_signal(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::BlockSignalEvent) {
         let Some(s) = level.state_string(e.state) else { return };
-        if kinetics::block_of(&s) != ANALOG_LEVER {
+        if !is_lever(&s) {
             return;
         }
         if e.direct && vec(e.face) != -lever_connected(&s) {
@@ -978,11 +986,12 @@ impl BlockEntityPart for AnalogLever {
         let Some(level) = level_of(&*host, &dim) else { return };
         let pos = IVec3::from_array(e.pos);
         let Some(s) = state_at(&*host, level, pos) else { return };
-        if kinetics::block_of(&s) != ANALOG_LEVER {
+        if !is_lever(&s) {
             return;
         }
         let key = (dim, pos);
-        let mut l = levers(|m| m.get(&key).copied()).unwrap_or_default();
+        // Сила пишется в первый же тик: нет её — рычаг новый, а память осталась от прежнего.
+        let mut l = levers(|m| m.get(&key).copied()).filter(|_| e.entity.nbt.contains_key(&KEY_STATE.into())).unwrap_or_default();
         if !l.loaded {
             l.state = nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0).clamp(0, 15);
             l.last_change = nbt_int(&e.entity.nbt, KEY_CHANGE).unwrap_or(0);
@@ -1001,7 +1010,11 @@ impl BlockEntityPart for AnalogLever {
             e.entity.nbt.insert(KEY_CHANGE.into(), Tag::Int(l.last_change));
             *e.reply = BlockEntityTickReply::Changed;
         }
-        sync_powered(host, level, pos, &s, l.state);
+        if kinetics::block_of(&s) == ANALOG_LEVER {
+            sync_powered(host, level, pos, &s, l.state);
+        } else if l.last_change == 0 && flag(&s, "powered") != (l.state > 0) {
+            set_state(host, level, pos, &with_flag(&s, "powered", l.state > 0));
+        }
         if l.dirty {
             l.dirty = false;
             e.entity.nbt.insert(KEY_STATE.into(), Tag::Int(l.state));
@@ -1014,6 +1027,8 @@ impl BlockEntityPart for AnalogLever {
 
     fn block_entity_update_tag(&self, e: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
         let mut c = Compound::new();
+        // Игра берёт один ответ, а у рычага с передатчиком клиенту нужны и частоты.
+        crate::redlink::synced_slots(&e.entity.nbt, &mut c);
         c.insert(KEY_STATE.into(), Tag::Int(nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0)));
         Some(c)
     }
@@ -1021,7 +1036,7 @@ impl BlockEntityPart for AnalogLever {
     /// `AnalogLeverRenderer`: ручка повёрнута на силу/15 × 90°, индикатор — цветом силы.
     fn block_entity_submit(&self, host: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) {
         let Some(s) = host.block_state_string(e.state) else { return };
-        if kinetics::block_of(&s) != ANALOG_LEVER {
+        if !is_lever(&s) {
             return;
         }
         let target = nbt_int(&e.entity.nbt, KEY_STATE).unwrap_or(0) as f32;
@@ -1059,6 +1074,12 @@ impl BlockEntityPart for AnalogLever {
         let color = mix_colors(0x2C0300, 0xCD0000, state / 15.0);
         element(draw, "create:block/analog_lever", [4.99, 1.0, 3.99], [11.01, 2.0, 12.01], &LEVER_INDICATOR, color);
         draw.pop();
+    }
+}
+
+pub(crate) fn attach_lever(r: &mut dyn Registrar, kind: &mod_api::BlockEntityTypeKey) {
+    if let Err(e) = r.block_entity_part(kind, AnalogLever) {
+        eprintln!("physblock: аналоговый рычаг аддона не подключён: {e:?}");
     }
 }
 
@@ -1164,7 +1185,7 @@ pub(crate) fn client_interval(pos: IVec3) -> Option<i32> {
 /// Клиент: ПКМ по включённому рычагу — частица, как `AnalogLeverBlock.useWithoutItem` на
 /// клиенте (шаблон-рычаг рисует её сам, только когда включает).
 pub(crate) fn client_use(host: &mut dyn ClientHost, pos: [i32; 3], state: &str) {
-    if kinetics::block_of(state) != ANALOG_LEVER || !flag(state, "powered") {
+    if !is_lever(state) || !flag(state, "powered") {
         return;
     }
     let Some(&dust) = DUST.get() else { return };

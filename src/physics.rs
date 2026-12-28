@@ -478,10 +478,9 @@ pub struct Wing {
 }
 
 impl Wing {
-    /// Парус Create. Подъёмная сила больше, чем в оригинале (0.475): самолёт из парусов держится в
-    /// воздухе на крейсерской скорости. У ротора — как в оригинале.
+    /// Парус Create.
     pub fn create(cell: IVec3, normal: IVec3) -> Self {
-        Wing { cell, normal, lift: 0.62, spun_lift: 0.475, drag: 0.75 }
+        Wing { cell, normal, lift: 0.475, spun_lift: 0.475, drag: 0.75 }
     }
 }
 
@@ -2226,8 +2225,7 @@ impl Scene {
     /// `carrier`, not a body, so the air pushes the structure. A light body of its own is thrown off
     /// its joint by the force of one tick.
     pub fn apply_lift_to(&mut self, id: u64, carrier: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
-        /// Сопротивление вдоль паруса (в оригинале 0.0689: самолёт из парусов быстро вставал).
-        const DIRECTIONLESS: f64 = 0.015;
+        const DIRECTIONLESS: f64 = 0.068_882_022_61;
         /// То же у паруса на вращающейся части.
         const SPUN_DIRECTIONLESS: f64 = 0.068_882_022_61;
         let Some(pose) = self.pose(id) else { return };
@@ -2255,12 +2253,15 @@ impl Scene {
             let vn = n.dot(v);
             let drag = n * (vn * wing.drag * p * dt);
             let free = v * (if spun { SPUN_DIRECTIONLESS } else { DIRECTIONLESS } * p * dt);
-            // Подъёмная сила — поперёк потока, в плоскости потока и нормали: сама она не тормозит и
-            // не разгоняет. Величина — по скорости потока вдоль паруса.
-            let speed = v.length();
+            // Lift acts along body normal -n proportional to tangential airflow |v_tan|
+            // (substep-invariant and naturally tilts back to bleed speed when pitching up,
+            // preventing runaway looping while preserving responsive W/S pitch authority).
+            let v_tan = v - n * vn;
             let lift = if spun {
                 n * ((v - drag).length() * wing.spun_lift * p * dt)
-            } else if speed > 1e-6 { (n * speed - v * (vn / speed)) * (wing.lift * p * dt) } else { DVec3::ZERO };
+            } else {
+                n * (v_tan.length() * wing.lift * p * dt)
+            };
             // В Sable сумма вычитается из импульса тела.
             let f = -(pose.rotation * (drag + free + lift)) * SABLE_MASS;
             total += f;
@@ -3319,9 +3320,9 @@ mod tests {
         }
     }
 
-    /// Подъёмная сила сама не тормозит и не разгоняет: её мощность — ноль, остаётся сопротивление.
+    /// Lift acts along the sail normal proportional to tangential airflow.
     #[test]
-    fn sail_lift_is_across_the_flow() {
+    fn sail_lift_is_along_normal() {
         let run = |lift: f64, v: DVec3| {
             let mut scene = Scene::new();
             scene.set_gravity(0.0);
@@ -3330,28 +3331,71 @@ mod tests {
             scene.linvel(id) - v
         };
         for v in [DVec3::X * 20.0, DVec3::new(15.0, -4.0, 3.0), DVec3::new(2.0, 9.0, 0.0), DVec3::Y * -8.0] {
-            let own = run(0.62, v) - run(0.0, v);
-            assert!(own.dot(v).abs() < 1e-9, "{v} {own}");
-            assert!((own.length() - 0.62 * 0.001 * DVec3::new(v.x, 0.0, v.z).length()).abs() < 1e-9, "{own}");
-            assert!(own.y >= 0.0, "{own}");
+            let own = run(0.475, v) - run(0.0, v);
+            assert!(own.x.abs() < 1e-9 && own.z.abs() < 1e-9, "{v} {own}");
+            assert!((own.y - 0.475 * 0.001 * DVec3::new(v.x, 0.0, v.z).length()).abs() < 1e-9, "{own}");
         }
     }
 
-    /// Планер из 121 паруса на крейсерской скорости держится в воздухе и почти не тормозит.
     #[test]
-    fn a_plane_of_sails_glides() {
-        let mut scene = Scene::new();
-        let cells: Vec<IVec3> = (-5..=5).flat_map(|x| (-5..=5).map(move |z| IVec3::new(x, 0, z))).collect();
-        let mut blocks: Vec<BlockSpec> = cells.iter().map(|c| BlockSpec::full(*c, Material { mass: 0.25, ..Material::DEFAULT })).collect();
-        blocks.extend((-3..=3).flat_map(|x| (-1..=1).map(move |z| BlockSpec::full(IVec3::new(x, 1, z), Material { mass: 3.8, ..Material::DEFAULT }))));
-        let sails: Vec<Wing> = cells.iter().map(|c| Wing::create(*c, IVec3::NEG_Y)).collect();
-        let id = scene.add_body(&blocks, DVec3::Y * 500.0, DQuat::IDENTITY, DVec3::X * 16.5, DVec3::ZERO).unwrap();
-        let start = scene.pose(id).unwrap().com_world().y;
-        for _ in 0..40 {
-            scene.step_with(0.05, crate::SUBSTEPS, |s, dt| s.apply_lift(id, &sails, dt, |_| 1.0));
-        }
-        assert!(scene.linvel(id).x > 12.5, "{}", scene.linvel(id));
-        assert!(scene.pose(id).unwrap().com_world().y > start - 2.0);
+    fn biplane_pitch_controls_and_level_cruise() {
+        let simulate = |elev_deg: f64| {
+            let mut scene = Scene::new();
+            let mut blocks = Vec::new();
+            let mut sails = Vec::new();
+            for x in -5..=5 {
+                for z in -5..=5 {
+                    let c = IVec3::new(x, 0, z);
+                    blocks.push(BlockSpec::full(c, Material { mass: 0.25, ..Material::DEFAULT }));
+                    sails.push(Wing::create(c, IVec3::NEG_Y));
+                }
+            }
+            for x in -3..=3 {
+                for z in -1..=1 {
+                    blocks.push(BlockSpec::full(IVec3::new(x, 1, z), Material { mass: 3.5, ..Material::DEFAULT }));
+                }
+            }
+            let plane = scene
+                .add_body(&blocks, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::X * 20.0, DVec3::ZERO)
+                .unwrap();
+            let mut elev_blocks = Vec::new();
+            let mut elev_sails = Vec::new();
+            for x in 0..2 {
+                for z in -3..=3 {
+                    let c = IVec3::new(x, 0, z);
+                    elev_blocks.push(BlockSpec::full(c, Material { mass: 0.25, ..Material::DEFAULT }));
+                    elev_sails.push(Wing { cell: c, normal: IVec3::Y, lift: 0.0, spun_lift: 0.0, drag: 1.75 });
+                }
+            }
+            let elev = scene
+                .add_body(&elev_blocks, DVec3::new(-10.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::X * 20.0, DVec3::ZERO)
+                .unwrap();
+            assert!(scene.add_hinge(9, Some(plane), elev, DVec3::new(-10.0, 0.5, 0.5), DVec3::new(1.0, 0.5, 0.5), DVec3::Z));
+            let rad = elev_deg.to_radians();
+            scene.set_hinge_fixed(9, rad, rad, 0.0);
+            let start_y = scene.pose(plane).unwrap().com_world().y;
+            for _ in 0..60 {
+                let pose = scene.pose(plane).unwrap();
+                let fwd = pose.rotation * DVec3::X;
+                let air = scene.linvel(plane).dot(fwd);
+                let fall = ((32.0 - air) / 32.0).clamp(0.0, 1.0);
+                scene.apply_impulse(plane, fwd * (1800.0 * fall * 0.05 * SABLE_MASS), pose.com_world());
+                scene.step_with(0.05, crate::SUBSTEPS, |s, dt| {
+                    s.apply_lift(plane, &sails, dt, |_| 1.0);
+                    s.apply_lift_to(elev, plane, &elev_sails, dt, |_| 1.0);
+                });
+            }
+            let pose = scene.pose(plane).unwrap();
+            let dy = pose.com_world().y - start_y;
+            let nose_y = (pose.rotation * DVec3::X).y;
+            (dy, nose_y)
+        };
+        let (dy_w, nose_w) = simulate(27.0);
+        let (dy_n, nose_n) = simulate(0.0);
+        let (dy_s, nose_s) = simulate(-27.0);
+        assert!(dy_w < -5.0 && nose_w < -0.2, "W must pitch nose down and descend: dy={dy_w:.2}, nose_y={nose_w:.2}");
+        assert!(dy_s > 5.0 && nose_s > 0.2, "S must pitch nose up and climb: dy={dy_s:.2}, nose_y={nose_s:.2}");
+        assert!(nose_n.abs() < 0.45, "Neutral cruise should not flip into vertical loops: dy={dy_n:.2}, nose_y={nose_n:.2}");
     }
 
     /// Вертолёт без хвостового винта: корпус крутится против ротора и в падении. Крыльевая формула

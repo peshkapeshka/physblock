@@ -37,7 +37,7 @@ physblock = "^0.1"
 
 [native]            # те же три строки, что в horizon-mod.toml самого physblock
 game = "26.4.1"
-horizon = "ee172b7b26ebc080a62d0914363e5e3c4de68c84"
+horizon = "050b30414bdb49c022cc73e0bcdee6af25f6ea6a"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 ```
 

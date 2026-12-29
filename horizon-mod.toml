@@ -665,6 +665,19 @@ bindings = [
     { name = "state", ty = "BlockStateId", value = "state" },
 ]
 
+# Крошки копикета — крошки его материала: ломание, удары, шаги и приземление.
+[[native.mixin]]
+id = "crumbs"
+target = "horizon_client::game::block_particles::Game::particle_sprite"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/crumbs.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+    { name = "pos", ty = "[i32; 3]", value = "pos" },
+]
+
 # Песня проигрывателя в игре стоит на месте блока; двигать её через SDK нельзя — номер звука знает только игра.
 [[native.mixin]]
 id = "body_song_start"

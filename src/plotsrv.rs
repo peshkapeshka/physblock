@@ -763,6 +763,7 @@ pub(crate) fn break_at(host: &mut dyn ServerHost, st: &mut State, player: Player
     let tool = living.hand_item(&*host, Hand::Main);
     let at = pose.to_world(local.as_dvec3() + 0.5);
     let state = level.block_state(&*host, arr_i(base + local));
+    let crumbs = state.and_then(|s| crumbs_of(&*host, level, Some(arr_i(base + local)), s));
     if let Ok(Some(drops)) = level.destroy_block(host, arr_i(base + local), !creative, tool.as_ref(), true) {
         for s in drops {
             let _ = level.spawn_item(host, at.x, at.y, at.z, s, 10);
@@ -770,15 +771,27 @@ pub(crate) fn break_at(host: &mut dyn ServerHost, st: &mut State, player: Player
     }
     if let Some(state) = state {
         let except = if quiet { player.name(&*host) } else { None };
-        broken_effects(host, dim, level, state, at, except.as_deref());
+        broken_effects(host, dim, level, state, crumbs, at, except.as_deref());
     }
     let _ = living.swing(host, Hand::Main, false);
     true
 }
 
+/// Чьими крошками сыплется блок `state` из клетки участка `plot`: копикет — своим материалом.
+/// Спрашивать, пока блок стоит: вместе с ним пропадают и его данные.
+pub(crate) fn crumbs_of(host: &dyn Host, level: LevelRef, plot: Option<[i32; 3]>, state: BlockState) -> Option<String> {
+    let name = host.block_state_string(state)?;
+    if !crate::copycats::is_copycat(&name) {
+        return Some(name);
+    }
+    let data = plot.and_then(|p| host.block_entity(level, p)).and_then(|be| be.data(host));
+    crate::copycats::crumbs(&name, data.as_ref())
+}
+
 /// Частицы и звук сломанного блока у тела (на участке их некому увидеть и услышать).
+/// `crumbs` — ответ [`crumbs_of`], взятый до ломания.
 /// `except` — игрок, которому их не слать (его клиент уже показал их сам).
-pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef, state: BlockState, at: DVec3, except: Option<&str>) {
+pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef, state: BlockState, crumbs: Option<String>, at: DVec3, except: Option<&str>) {
     if is_air(&block_id(&*host, state)) {
         return;
     }
@@ -807,7 +820,7 @@ pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelR
             }
         }
     }
-    if let Some(text) = host.block_state_string(state) {
+    if let Some(text) = crumbs {
         let viewers = except.map(|n| format!(" normal @a[name=!{n}]")).unwrap_or_default();
         run_logged(host, &format!(
             "execute in {dim} run particle minecraft:block{{block_state:\"{}\"}} {:.3} {:.3} {:.3} 0.25 0.25 0.25 0 48{viewers}",
@@ -1118,7 +1131,7 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
         send_crack(host, dim, breaker, id, local, stage, state, delta);
     }
     // Крошка от удара (`ParticleEngine.crack`): одна частица у грани.
-    if let Some(name) = host.block_state_string(state) {
+    if let Some(name) = crumbs_of(&*host, level, plot, state) {
         let n = pose.rotation * face.as_dvec3();
         let at = hit + n * 0.1;
         run_logged(host, &format!(

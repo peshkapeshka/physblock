@@ -232,6 +232,7 @@ pub fn confirmed(host: &mut dyn ServerHost, r: Request, pick: Pick) -> bool {
         l.entities_in(host, (c - 1.).to_array(), (c + 2.).to_array())
     };
     let before = around(host).map(|v| v.into_iter().collect::<HashSet<_>>());
+    let crumbs = plotsrv::crumbs_of(host, l, Some(pick.plot), pick.state);
     if !p.destroy_block(host, pick.plot, false) {
         return false;
     }
@@ -264,7 +265,7 @@ pub fn confirmed(host: &mut dyn ServerHost, r: Request, pick: Pick) -> bool {
         return false;
     }
     if st.break_on_body(host, &dim, i, c).is_some() {
-        plotsrv::broken_effects(host, &dim, l, pick.state, center, None);
+        plotsrv::broken_effects(host, &dim, l, pick.state, crumbs, center, None);
     }
     // A synchronous plot callback may already have removed it. Only report
     // success once the authoritative in-memory shape no longer has the cell.

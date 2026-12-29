@@ -6,7 +6,19 @@ use mod_api::testing::FakeHost;
 use mod_api::{Backend, BackendMut, BackendMutRef, BackendRef, BlockKey, ChunkRef, Commands, LevelDimensionShape, NeighbourUpdate, Transformation};
 use std::collections::BTreeMap;
 
-const NAMES: [&str; 6] = ["minecraft:air", "minecraft:stone", "minecraft:chest", "minecraft:oak_planks", "minecraft:barrier", "minecraft:comparator"];
+const NAMES: [&str; 11] = [
+    "minecraft:air",
+    "minecraft:stone",
+    "minecraft:chest",
+    "minecraft:oak_planks",
+    "minecraft:barrier",
+    "minecraft:comparator",
+    "minecraft:water[level=0]",
+    "simulated:rope_connector[facing=down]",
+    "create:mechanical_bearing[facing=up]",
+    "physblock:test_swivel[assembled=true,facing=up]",
+    "physblock:test_plate[facing=up]",
+];
 
 #[derive(Clone)]
 struct Ent {
@@ -14,6 +26,8 @@ struct Ent {
     tags: Vec<String>,
     state: BlockState,
     turn: Transformation,
+    /// Вагонетка, а не display: её номер и скорость.
+    cart: Option<(u128, DVec3)>,
 }
 
 struct Sim {
@@ -29,6 +43,12 @@ struct Sim {
     here: BTreeMap<u32, Ent>,
     away: Vec<Ent>,
     next: u32,
+    /// Низ и высота измерения; None — игра их не говорит.
+    shape: Option<LevelDimensionShape>,
+    /// Игрок и его дальность обзора в чанках: `stream` грузит мир вокруг него.
+    player: Option<(DVec3, i32)>,
+    /// Вода от земли до этой высоты.
+    sea: i32,
 }
 
 fn state_of(name: &str) -> BlockState {
@@ -47,7 +67,7 @@ impl Sim {
         let dir = std::env::temp_dir().join(format!("physblock-keep-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        Sim { fake: FakeHost::new(), dir, blocks: HashMap::new(), data: HashMap::new(), told: Vec::new(), chunks: HashSet::new(), disk: true, here: BTreeMap::new(), away: Vec::new(), next: 1 }
+        Sim { fake: FakeHost::new(), dir, blocks: HashMap::new(), data: HashMap::new(), told: Vec::new(), chunks: HashSet::new(), disk: true, here: BTreeMap::new(), away: Vec::new(), next: 1, shape: None, player: None, sea: i32::MIN }
     }
     fn level(&self) -> LevelRef {
         self.fake.level.level()
@@ -72,8 +92,12 @@ impl Sim {
     fn ent(&self, e: EntityRef) -> Option<&Ent> {
         self.here.get(&e.id())
     }
+    fn at(&self, p: [i32; 3]) -> BlockState {
+        let water = (-60..self.sea).contains(&p[1]) && !plot::in_area(p[0], p[2]);
+        self.blocks.get(&p).copied().unwrap_or(state_of(NAMES[if water { 6 } else { 0 }]))
+    }
     fn block(&self, p: IVec3) -> &'static str {
-        self.blocks.get(&p.to_array()).map_or("minecraft:air", |s| name_of(*s))
+        name_of(self.at(p.to_array()))
     }
     /// Сохранённая постройка из `cells`: её сущности, как их пишет мод.
     fn saved(&mut self, base: Option<IVec3>, com: DVec3, uid: u64, cells: &[(IVec3, &str)]) {
@@ -83,7 +107,7 @@ impl Sim {
             tags.extend(base.map(|b| cell_tag("pbq", b)));
             let mut turn = Transformation::IDENTITY;
             turn.translation = (local.as_dvec3() - mid).as_vec3().to_array();
-            let e = Ent { pos: com, tags, state: state_of(name), turn };
+            let e = Ent { pos: com, tags, state: state_of(name), turn, cart: None };
             if self.chunks.contains(&chunk_at(com)) { self.add(e) } else { self.away.push(e) }
         }
     }
@@ -112,9 +136,9 @@ impl ServerHost for Sim {
 impl Backend for Sim {}
 impl LevelsClientBackend for Sim {}
 impl BackendMut for Sim {}
-mod_api::impl_host_areas!(Sim, except(block_states, entities, levels, mod_state, block_entities));
-mod_api::impl_server_host_areas!(Sim, except(config, displays, services));
-mod_api::impl_backend_areas!(Sim, except(block_states, displays, entities, keys, levels));
+mod_api::impl_host_areas!(Sim, except(block_states, entities, item_entities, levels, mod_state, block_entities));
+mod_api::impl_server_host_areas!(Sim, except(config, displays, entities, minecarts, services));
+mod_api::impl_backend_areas!(Sim, except(block_entities, block_states, displays, entities, keys, levels));
 mod_api::impl_backend_mut_areas!(Sim, except(displays, entities, levels, block_entities));
 
 impl ModStateHost for Sim {
@@ -130,6 +154,9 @@ impl ConfigServerHost for Sim {
 impl ServicesServerHost for Sim {
     fn commands(&mut self) -> &mut dyn Commands {
         self
+    }
+    fn players(&self) -> &dyn Players {
+        self.fake.players()
     }
 }
 impl Commands for Sim {
@@ -156,8 +183,8 @@ impl Commands for Sim {
             }
             "summon" if words[run + 1] == "minecraft:block_display" => {
                 let tags = line.split("Tags:[").nth(1).unwrap().split(']').next().unwrap();
-                let name = NAMES.iter().find(|x| line.contains(&format!("\"{x}\""))).unwrap();
-                let e = Ent { pos: DVec3::new(n(2), n(3), n(4)), tags: tags.split("\",\"").map(|t| t.trim_matches('"').to_owned()).collect(), state: state_of(name), turn: Transformation::IDENTITY };
+                let name = NAMES.iter().find(|x| line.contains(&format!("\"{}\"", x.split('[').next().unwrap()))).unwrap();
+                let e = Ent { pos: DVec3::new(n(2), n(3), n(4)), tags: tags.split("\",\"").map(|t| t.trim_matches('"').to_owned()).collect(), state: state_of(name), turn: Transformation::IDENTITY, cart: None };
                 assert!(self.chunks.contains(&chunk_at(e.pos)), "сущность создана в выгруженном чанке");
                 self.add(e);
             }
@@ -181,12 +208,27 @@ impl BlockStatesBackend for Sim {
 }
 impl KeysBackend for Sim {
     fn block_key_id(&self, key: BlockKey) -> String {
-        NAMES.iter().find(|n| state_of(n).block() == key).unwrap().to_string()
+        kinetics::block_of(NAMES.iter().find(|n| state_of(n).block() == key).unwrap()).to_string()
+    }
+}
+/// Вагонетка здесь без своих особенностей: печной тяги у неё нет.
+impl MinecartsServerHost for Sim {
+    fn minecart(&self, _: EntityRef) -> Option<mod_api::MinecartRef> {
+        None
+    }
+}
+impl EntitiesServerHost for Sim {
+    fn entity_by_uuid(&self, id: mod_api::EntityUuid) -> Option<EntityRef> {
+        let i = self.here.iter().find(|(_, e)| e.cart.is_some_and(|c| c.0 == id.0))?.0;
+        self.entity(*i)
     }
 }
 impl EntitiesHost for Sim {
     fn level(&self, _: &str) -> Option<LevelRef> {
         Some(self.fake.level.level())
+    }
+    fn entity(&self, id: u32) -> Option<EntityRef> {
+        self.here.contains_key(&id).then(|| EntityRef::new(self.fake.level.level().epoch(), id))
     }
 }
 impl LevelsHost for Sim {
@@ -199,7 +241,7 @@ impl LevelsBackend for Sim {
         Some(self.here.keys().map(|i| EntityRef::new(level.epoch(), *i)).collect())
     }
     fn level_block_state(&self, _: LevelRef, p: [i32; 3]) -> Option<BlockState> {
-        self.chunks.contains(&[p[0].div_euclid(16), p[2].div_euclid(16)]).then(|| self.blocks.get(&p).copied().unwrap_or(state_of(NAMES[0])))
+        self.chunks.contains(&[p[0].div_euclid(16), p[2].div_euclid(16)]).then(|| self.at(p))
     }
     /// Компаратор отдаёт свой выход на запад.
     fn level_signal(&self, _: LevelRef, p: [i32; 3], d: mod_api::Direction) -> Option<i32> {
@@ -210,7 +252,21 @@ impl LevelsBackend for Sim {
         })
     }
     fn level_dimension_shape(&self, _: LevelRef) -> Option<LevelDimensionShape> {
+        self.shape
+    }
+    /// Воду читают по блоку (`material_fluids::at`).
+    fn level_fluid_state(&self, _: LevelRef, _: [i32; 3]) -> Option<mod_api::FluidState> {
         None
+    }
+    fn level_fluid_height(&self, _: LevelRef, _: [i32; 3]) -> Option<f32> {
+        Some(0.9)
+    }
+    fn level_fluid_flow(&self, _: LevelRef, _: [i32; 3]) -> Option<mod_api::Vec3> {
+        None
+    }
+    fn level_entities_in(&self, level: LevelRef, a: [f64; 3], b: [f64; 3]) -> Option<Vec<EntityRef>> {
+        let (a, b) = (DVec3::from_array(a), DVec3::from_array(b));
+        Some(self.here.iter().filter(|(_, e)| e.pos.cmpge(a).all() && e.pos.cmple(b).all()).map(|(i, _)| EntityRef::new(level.epoch(), *i)).collect())
     }
     fn level_collision_boxes(&self, _: LevelRef, b: [f64; 6]) -> Option<Vec<[f64; 6]>> {
         let p = DVec3::new(b[0], b[1], b[2]).floor();
@@ -219,7 +275,8 @@ impl LevelsBackend for Sim {
             if !self.chunks.contains(&chunk_at(p)) { return Some(Vec::new()) }
             let n = (b[3] - b[0]).ceil() as i32;
             let cells = (0..n * n * n).map(|i| p + IVec3::new(i % n, i / (n * n), i / n % n).as_dvec3());
-            return Some(cells.filter(|p| (-64.0..-60.0).contains(&p.y)).map(|p| [p.x, p.y, p.z, p.x + 1.0, p.y + 1.0, p.z + 1.0]).collect());
+            let solid = |p: &DVec3| (-64.0..-60.0).contains(&p.y) || !matches!(self.block(p.as_ivec3()), "minecraft:air" | "minecraft:water[level=0]");
+            return Some(cells.filter(solid).map(|p| [p.x, p.y, p.z, p.x + 1.0, p.y + 1.0, p.z + 1.0]).collect());
         }
         Some(vec![[p.x, p.y, p.z, p.x + 1.0, p.y + 1.0, p.z + 1.0]])
     }
@@ -227,6 +284,9 @@ impl LevelsBackend for Sim {
 impl LevelsBackendMut for Sim {
     fn level_set_block(&mut self, _: LevelRef, p: [i32; 3], s: BlockState, _: BlockUpdateFlags) -> Result<bool, mod_api::LevelWriteError> {
         assert!(self.chunks.contains(&[p[0].div_euclid(16), p[2].div_euclid(16)]), "блок ставится в выгруженный чанк");
+        if name_of(s) == "minecraft:air" {
+            self.data.remove(&p);
+        }
         self.blocks.insert(p, s);
         Ok(true)
     }
@@ -241,6 +301,12 @@ impl LevelsBackendMut for Sim {
 impl BlockEntitiesHost for Sim {
     fn block_entity(&self, level: LevelRef, p: [i32; 3]) -> Option<mod_api::BlockEntityRef> {
         (self.block(p.into()) == "minecraft:chest").then(|| mod_api::__private::game::block_entity_ref(level, p, 1))
+    }
+}
+impl BlockEntitiesBackend for Sim {
+    fn block_entity_data(&self, e: mod_api::BlockEntityRef) -> Option<Compound> {
+        use mod_api::__private::game::Fields;
+        self.data.get(&e.fields().position).cloned()
     }
 }
 impl BlockEntitiesBackendMut for Sim {
@@ -270,6 +336,20 @@ impl DisplaysBackendMut for Sim {
     fn display_set_block_state(&mut self, d: DisplayRef, s: BlockState) -> bool {
         self.here.get_mut(&d.entity().id()).map(|e| e.state = s).is_some()
     }
+    fn display_set_interpolation_duration(&mut self, d: DisplayRef, _: i32) -> bool {
+        self.ent(d.entity()).is_some()
+    }
+    fn display_set_teleport_duration(&mut self, d: DisplayRef, _: i32) -> bool {
+        self.ent(d.entity()).is_some()
+    }
+    fn display_set_transformation(&mut self, d: DisplayRef, t: Transformation) -> bool {
+        self.here.get_mut(&d.entity().id()).map(|e| e.turn = t).is_some()
+    }
+}
+impl ItemEntitiesHost for Sim {
+    fn item_entity(&self, _: EntityRef) -> Option<mod_api::ItemEntityRef> {
+        None
+    }
 }
 impl EntitiesBackend for Sim {
     fn entity_tags(&self, e: EntityRef) -> Option<Vec<String>> {
@@ -277,6 +357,12 @@ impl EntitiesBackend for Sim {
     }
     fn entity_position(&self, e: EntityRef) -> Option<[f64; 3]> {
         Some(self.ent(e)?.pos.to_array())
+    }
+    fn entity_kind(&self, _: EntityRef) -> Option<mod_api::EntityTypeKey> {
+        None
+    }
+    fn entity_velocity(&self, e: EntityRef) -> Option<[f64; 3]> {
+        Some(self.ent(e)?.cart?.1.to_array())
     }
 }
 impl EntitiesBackendMut for Sim {
@@ -288,6 +374,23 @@ impl EntitiesBackendMut for Sim {
     }
     fn entity_remove_tag(&mut self, e: EntityRef, t: &str) -> bool {
         self.here.get_mut(&e.id()).map(|e| e.tags.retain(|x| x != t)).is_some()
+    }
+    /// В выгруженном чанке сущности нет: она ушла вместе с ним на диск.
+    fn entity_teleport_to(&mut self, e: EntityRef, at: [f64; 3], _: Option<[f32; 2]>) -> bool {
+        let Some(mut x) = self.here.remove(&e.id()) else { return false };
+        x.pos = at.into();
+        if self.chunks.contains(&chunk_at(x.pos)) {
+            self.here.insert(e.id(), x);
+        } else {
+            self.away.push(x);
+        }
+        true
+    }
+    fn entity_set_velocity(&mut self, e: EntityRef, v: [f64; 3]) -> bool {
+        self.here.get_mut(&e.id()).and_then(|e| e.cart.as_mut()).map(|c| c.1 = v.into()).is_some()
+    }
+    fn entity_uuid(&mut self, e: EntityRef) -> Option<u128> {
+        Some(self.ent(e)?.cart?.0)
     }
 }
 
@@ -378,6 +481,9 @@ macro_rules! in_world {
         let _phase = mod_api::__private::PhaseOwner::scope(mod_api::__private::ModPhase::World);
     };
 }
+
+#[path = "keep_play_tests.rs"]
+mod play;
 
 /// То, что стирало постройки: вид на диске есть, а участок пуст.
 #[test]
@@ -604,7 +710,7 @@ fn a_hidden_block_takes_its_look_from_the_plot_and_foreign_displays_are_left_alo
     g.sim.fill_plot(base, &house());
     let first = *g.sim.here.keys().next().unwrap();
     g.sim.here.get_mut(&first).unwrap().state = state_of("minecraft:air");
-    g.sim.add(Ent { pos: HOME, tags: vec![TAG.into(), "pb77".into()], state: state_of("minecraft:stone"), turn: Transformation::IDENTITY });
+    g.sim.add(Ent { pos: HOME, tags: vec![TAG.into(), "pb77".into()], state: state_of("minecraft:stone"), turn: Transformation::IDENTITY, cart: None });
     // Участок ещё не прочитан: блок ждёт, а не стирается.
     g.adopt();
     assert_eq!(g.sim.uids().len(), 4);

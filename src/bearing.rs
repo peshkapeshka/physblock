@@ -590,6 +590,10 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         let key = (dim.to_owned(), bp);
         let hk = hinge_key(bp);
         let on_body = plot::in_area(bp.x, bp.z);
+        // Чанк механизма выгружен: его блока не видно, но он не сломан — ждать.
+        if level.block_state(&*host, arr_i(bp)).is_none() {
+            continue;
+        }
         let minute = minute_of(st.world(dim), bp);
         let machine = machine_at(&*host, level, bp);
         // Следящий подшипник сломан — постройка остаётся телом, но без пластины.

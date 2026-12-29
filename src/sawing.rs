@@ -303,7 +303,7 @@ pub(crate) fn direction(v: IVec3) -> Option<Direction> {
 
 /// Принимает ли блок готовое напрямую (`DirectBeltInputBehaviour`).
 pub(crate) fn direct_input(block: &str) -> bool {
-    matches!(block, "create:belt" | "create:depot" | "create:chute" | "create:smart_chute" | "create:weighted_ejector" | SAW) || block.ends_with("_funnel")
+    matches!(block, "create:belt" | "create:depot" | "create:weighted_ejector" | SAW) || crate::transport::is_chute_block(block) || block.ends_with("_funnel")
 }
 
 /// Тик пилы в блок-сущности. Истина — данные изменились.

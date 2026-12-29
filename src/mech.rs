@@ -921,11 +921,8 @@ pub fn chain_refresh(state: &str, state_at: impl Fn(IVec3) -> Option<String>) ->
         if face.0 == node.axis {
             continue;
         }
-        let Kind::Chain { part, first, .. } = node.kind else { break };
-        let nb = state_at(d).and_then(|s| kinetics::parse(&s)).and_then(|n| match n.kind {
-            Kind::Chain { part, first, .. } => Some((n.axis, part, first)),
-            _ => None,
-        });
+        let Some((part, first)) = kinetics::chain_of(node.kind) else { break };
+        let nb = state_at(d).and_then(|s| kinetics::parse(&s)).and_then(|n| kinetics::chain_of(n.kind).map(|(part, first)| (n.axis, part, first)));
         let (np, nf) = kinetics::chain_update(node.axis, part, first, face, nb);
         let pname = kinetics::CHAIN_PARTS.iter().find(|p| p.1 == np).map_or("none", |p| p.0);
         state = plotsrv::with_prop(&plotsrv::with_prop(&state, "part", pname), "axis_along_first", if nf { "true" } else { "false" });
@@ -971,7 +968,7 @@ impl ItemPart for Wrench {
         let sneaking = player.entity().is_shift_key_down(&*host).unwrap_or(false);
         let state = level.block_state(&*host, e.pos).and_then(|b| host.block_state_string(b)).unwrap_or_default();
         if crate::copycats::is_copycat(&state) {
-            return crate::copycats::wrench(host, player, level, e.pos, &state, sneaking);
+            return crate::copycats::wrench(host, player, level, e.pos, &state, sneaking, IVec3::from_array(e.face), e.hit.point);
         }
         if let Some(r) = crate::rose_lamp::wrench(host, level, e.pos, &state, sneaking) { return Some(r); }
         if let Some(r) = crate::girders::wrench(host, player, level, e.pos, &state, sneaking, e.hit.point) { return Some(r); }
@@ -1087,7 +1084,7 @@ pub(crate) fn wrench_use(
         }
         Some(InteractionResult::SuccessServer)
     };
-    if block == crate::fluids::TANK && !sneaking && body_at.is_none() {
+    if crate::fluids::is_tank(&block) && !sneaking {
         crate::fluids::toggle_windows(host, level, &dim, pos);
         return done(host);
     }
@@ -1110,10 +1107,11 @@ pub(crate) fn wrench_use(
         }
         return done(host);
     }
-    if sneaking && block.ends_with("_encased_shaft") {
+    let bare = crate::api::encasing::bare(&block).or_else(|| block.ends_with("_encased_shaft").then_some("create:shaft"));
+    if let Some(bare) = bare.filter(|_| sneaking) {
         // EncasedShaftBlock.onSneakWrenched: корпус снимается, остаётся вал.
         let axis = kinetics::prop(&state, "axis").unwrap_or("y");
-        create::set_state_pub(host, &dim, p, &format!("create:shaft[axis={axis}]"));
+        create::set_state_pub(host, &dim, p, &format!("{bare}[axis={axis}]"));
         if let Some(item) = crate::api::encasing::returned(&block).filter(|_| !player.is_creative(&*host).unwrap_or(false))
             && let Some(stack) = mod_api::Identifier::parse(item).ok().and_then(|id| host.item_key(&id)).and_then(|k| mod_api::ItemStack::new(k, 1))
         {
@@ -1125,6 +1123,12 @@ pub(crate) fn wrench_use(
     if sneaking && block == crate::chainconv::CONVEYOR {
         // ChainConveyorBlock.onSneakWrenched: цепи — игроку, не на землю.
         crate::chainconv::sneak_wrenched(host, player, level, &dim, pos);
+    }
+    if let Some(side) = crate::transport::dir_of(face)
+        && crate::api::wrench::detached(host, level, player, p, side, &state)
+        && !sneaking
+    {
+        return done(host);
     }
     if sneaking {
         // onSneakWrenched: блок — в инвентарь (в творческом — просто снять).
@@ -1181,7 +1185,7 @@ pub(crate) fn wrench_use(
         }
         return None;
     }
-    if block == crate::transport::CHUTE {
+    if crate::chute::plain(&block) {
         let r = crate::chute::wrenched(host, level, &dim, pos, &state);
         return if matches!(r, InteractionResult::Pass) { Some(r) } else { done(host) };
     }
@@ -1204,7 +1208,8 @@ pub(crate) fn wrench_use(
         return done(host);
     }
     let face_axis = kinetics::axis_sign(face).0;
-    let mut rotated = if matches!(block.as_str(), crate::detector::OBS | crate::detector::SWITCH) {
+    // `DirectedDirectionalBlock`: наблюдатель, порог и такие же блоки аддонов.
+    let mut rotated = if matches!(kinetics::prop(&state, "target"), Some("floor" | "wall" | "ceiling")) {
         crate::detector::rotate(&state, face)
     } else { wrench_rotated(&state, face_axis) };
     // Выдвинуть шлюз над наклонным ремнём нельзя.
@@ -1214,7 +1219,7 @@ pub(crate) fn wrench_use(
             rotated = state.clone();
         }
     }
-    if rotated != state && matches!(block.as_str(), "create:encased_chain_drive" | "create:adjustable_chain_gearshift") {
+    if rotated != state && kinetics::parse(&rotated).is_some_and(|n| kinetics::chain_of(n.kind).is_some()) {
         let at = |d: IVec3| {
             let q = pos + d;
             level.block_state(&*host, [q.x, q.y, q.z]).and_then(|b| host.block_state_string(b))
@@ -1277,14 +1282,14 @@ pub(crate) fn machine_fixture_speed(dim: &str, p: IVec3, speed: f64) {
         .insert(p, speed);
 }
 
-static STRESS: Mutex<Option<HashMap<String, HashMap<IVec3, (f64, f64)>>>> = Mutex::new(None);
+static STRESS: Mutex<Option<HashMap<String, HashMap<IVec3, (f64, f64, usize)>>>> = Mutex::new(None);
 
-/// Сети измерения после расчёта: клетка → (нагрузка, мощность) её сети.
+/// Сети измерения после расчёта: клетка → (нагрузка, мощность, номер) её сети.
 pub(crate) fn set_stress(dim: &str, nets: &[kinetics::Net]) {
     let mut m = HashMap::new();
-    for n in nets {
+    for (i, n) in nets.iter().enumerate() {
         for p in n.cells.keys() {
-            m.insert(*p, (n.stress.stress, n.stress.capacity));
+            m.insert(*p, (n.stress.stress, n.stress.capacity, i));
         }
     }
     STRESS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new).insert(dim.to_owned(), m);
@@ -1292,7 +1297,15 @@ pub(crate) fn set_stress(dim: &str, nets: &[kinetics::Net]) {
 
 /// `KineticBlockEntity.stress`/`capacity` сети клетки `p` (`StressGaugeBlockEntity`).
 pub(crate) fn stress_at(dim: &str, p: IVec3) -> (f64, f64) {
-    STRESS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(dim)).and_then(|m| m.get(&p)).copied().unwrap_or((0.0, 0.0))
+    STRESS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(dim)).and_then(|m| m.get(&p)).map_or((0.0, 0.0), |n| (n.0, n.1))
+}
+
+/// Все клетки сети, в которой крутится клетка `p`, и она сама.
+pub(crate) fn net_cells(dim: &str, p: IVec3) -> Vec<IVec3> {
+    let guard = STRESS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(cells) = guard.as_ref().and_then(|m| m.get(dim)) else { return Vec::new() };
+    let Some(&(_, _, net)) = cells.get(&p) else { return Vec::new() };
+    cells.iter().filter(|(_, c)| c.2 == net).map(|(p, _)| *p).collect()
 }
 
 fn shaft_axis(state: &str) -> Option<usize> {
@@ -1744,7 +1757,10 @@ fn fan_passes(host: &dyn Host, level: LevelRef, p: IVec3) -> bool {
         .then(|| crate::copycats::material_state(host, level, p.to_array()))
         .flatten()
         .or(Some(state))
-        .is_some_and(|s| host.block_in_tag(s.block(), "create:fan_transparent") == Some(true))
+        .is_some_and(|s| {
+            host.block_in_tag(s.block(), "create:fan_transparent") == Some(true)
+                || host.block_state_string(s).is_some_and(|t| crate::api::airflow::passes(kinetics::block_of(&t)))
+        })
 }
 
 /// `cell_boxes` для потока: проходимые для него блоки — как пустые.
@@ -1817,7 +1833,12 @@ pub fn proc_of(block: &str, fluid: Option<&str>) -> Option<Proc> {
         "minecraft:soul_fire" => Some(Proc::Haunting),
         "minecraft:campfire" if lit => Some(Proc::Smoking),
         "minecraft:soul_campfire" if lit => Some(Proc::Haunting),
-        _ => None,
+        _ => crate::api::airflow::processing(name).map(|p| match p {
+            crate::api::airflow::Processing::Blasting => Proc::Blasting,
+            crate::api::airflow::Processing::Smoking => Proc::Smoking,
+            crate::api::airflow::Processing::Haunting => Proc::Haunting,
+            crate::api::airflow::Processing::Splashing => Proc::Splashing,
+        }),
     }
 }
 
@@ -2635,6 +2656,9 @@ mod tests {
         assert_eq!(proc_of("minecraft:air", Some("minecraft:lava")), Some(Proc::Blasting));
         assert_eq!(proc_of("minecraft:campfire[facing=north,lit=true,signal_fire=false,waterlogged=false]", None), Some(Proc::Smoking));
         assert_eq!(proc_of("minecraft:soul_campfire[facing=north,lit=false,signal_fire=false,waterlogged=false]", None), None);
+        assert_eq!(proc_of("apitest:catalyst", None), None);
+        crate::api::airflow::catalyst("apitest:catalyst", crate::api::airflow::Processing::Splashing);
+        assert_eq!(proc_of("apitest:catalyst", None), Some(Proc::Splashing));
         for (state, kind) in [
             ("create:blaze_burner[blaze=none,facing=north]", None),
             ("create:blaze_burner[blaze=smouldering,facing=north]", Some(Proc::Smoking)),

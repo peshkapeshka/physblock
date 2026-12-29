@@ -157,6 +157,12 @@ pub(crate) fn plain_key(block: &str) -> Option<&'static str> {
     })
 }
 
+/// То же для грани `side`: у блока аддона фильтры граней бывают свои.
+pub(crate) fn key_at(state: &str, side: IVec3) -> Option<&'static str> {
+    let block = kinetics::block_of(state);
+    if crate::api::filters::has(block) { Some(crate::api::filters::key(state, side.to_array())) } else { plain_key(block) }
+}
+
 /// `FilteringBehaviour.getFilter(side)`.
 fn filter_of(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3, state: &str, side: IVec3) -> Option<ItemStack> {
     let block = kinetics::block_of(state);
@@ -169,7 +175,7 @@ fn filter_of(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3, state: &st
         _ => {}
     }
     let nbt = host.block_entity(level, pos.to_array())?.data(host)?;
-    if let Some(key) = plain_key(block) {
+    if let Some(key) = key_at(state, side) {
         return crate::hatch::filter_in(host, &nbt, key);
     }
     match block {
@@ -192,7 +198,7 @@ fn put_filter(host: &mut dyn ServerHost, level: LevelRef, dim: &str, pos: IVec3,
         crate::controls::ID => return crate::controls::put_filter(host, level, pos, f),
         crate::railway::operations::OBSERVER => crate::railway::operations::put_filter(host, level, pos, f.as_ref()),
         _ => {
-            if let Some(key) = plain_key(block) {
+            if let Some(key) = key_at(state, side) {
                 if f.as_ref().is_some_and(|f| !crate::api::filters::accepts(&*host, block, f)) {
                     return false;
                 }

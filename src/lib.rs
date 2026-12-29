@@ -5173,6 +5173,7 @@ impl Hooks for Mod {
         txundo::clear();
         scaffold::clear();
         chute::clear();
+        vault::clear();
         moving_pick::clear();
         native_use::clear();
         train_mining::clear();

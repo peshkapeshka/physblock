@@ -24,7 +24,43 @@ pub struct Slot {
     pub accepts: fn(&dyn Host, &ItemStack) -> bool,
 }
 
+/// Свойство предмета для фильтра атрибутов Create.
+#[derive(Clone, Copy)]
+pub struct Attribute {
+    /// Что предлагает образец: по значению на строку.
+    pub values: fn(&dyn Host, &ItemStack) -> Vec<String>,
+    /// Подходит ли предмет под выбранное значение.
+    pub applies: fn(&dyn Host, &ItemStack, &str) -> bool,
+}
+
+static ATTRIBUTES: std::sync::RwLock<Vec<(String, Attribute)>> = std::sync::RwLock::new(Vec::new());
+
+/// Добавить свойство `mymod:max_damage` в конец списка. Подписи — `create.item_attributes.max_damage`
+/// и `….inverted`, значение встаёт на место `%1$s`.
+pub fn attribute(id: &str, a: Attribute) {
+    let mut all = ATTRIBUTES.write().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(k, _)| k != id);
+    all.push((id.to_owned(), a));
+}
+pub(crate) fn attributes() -> Vec<(String, Attribute)> {
+    ATTRIBUTES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 static BLOCKS: Table<Slot> = Table::new();
+
+type Keys = fn(&State<'_>, [i32; 3]) -> &'static str;
+static KEYS: Table<Keys> = Table::new();
+
+/// У разных граней блока свои фильтры: `key` — под каким ключом данных лежит фильтр этой грани.
+/// Без этого все окошки показывают один фильтр под [`KEY`].
+pub fn sided(block: &str, key: Keys) {
+    KEYS.set(block, key);
+}
+
+/// Ключ фильтра на грани `face`.
+pub(crate) fn key(state: &str, face: [i32; 3]) -> &'static str {
+    KEYS.get(crate::kinetics::block_of(state)).map_or(KEY, |k| k(&State::new(state), face))
+}
 
 impl Slot {
     pub fn register(self, block: &str) {
@@ -48,7 +84,12 @@ pub(crate) fn aimed(state: &str, face: [i32; 3], at: DVec3) -> Option<Place> {
 
 /// Предмет в окошке.
 pub fn item(host: &dyn Host, data: &Compound) -> Option<ItemStack> {
-    crate::hatch::filter_in(host, data, KEY)
+    item_under(host, data, KEY)
+}
+
+/// То же под своим ключом (см. [`sided`]).
+pub fn item_under(host: &dyn Host, data: &Compound, key: &str) -> Option<ItemStack> {
+    crate::hatch::filter_in(host, data, key)
 }
 
 /// Проходит ли предмет через фильтр; пустой пропускает всё.
@@ -73,7 +114,12 @@ pub fn saved(data: &Compound) -> Option<(&'static str, Tag)> {
 
 /// Блок сломан: предмет-фильтр выпадает, образец обычного предмета — нет.
 pub fn drop(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], data: &Compound) {
-    let filter = item(&*host, data);
+    drop_under(host, level, pos, data, KEY);
+}
+
+/// То же под своим ключом (см. [`sided`]).
+pub fn drop_under(host: &mut dyn ServerHost, level: LevelRef, pos: [i32; 3], data: &Compound, key: &str) {
+    let filter = item_under(&*host, data, key);
     crate::valuesettings::drop_filter(host, level, IVec3::from_array(pos), filter);
 }
 
@@ -92,10 +138,14 @@ fn toward(face: [i32; 3]) -> (f32, f32) {
 /// Нарисовать предмет во всех окошках блока: звать в `block_entity_submit`.
 pub fn render(host: &dyn ClientHost, draw: &mut dyn BlockEntityDrawContext, pos: [i32; 3], state: &State<'_>, data: &Compound) {
     let Some(slot) = BLOCKS.get(state.id()) else { return };
-    let Some(stack) = item(host, data).filter(|_| crate::createui::filter_near(host, pos)) else { return };
-    let id = stack.item().id(host).to_string();
-    let solid = crate::beltinv::item_is_3d(host, &id, stack.item());
+    if !crate::createui::filter_near(host, pos) {
+        return;
+    }
     for p in (slot.places)(state) {
+        let key = KEYS.get(state.id()).map_or(KEY, |k| k(state, p.face));
+        let Some(stack) = item_under(host, data, key) else { continue };
+        let id = stack.item().id(host).to_string();
+        let solid = crate::beltinv::item_is_3d(host, &id, stack.item());
         let (y, x) = toward(p.face);
         draw.push();
         draw.translate(p.center.map(|v| v as f32));
@@ -123,5 +173,11 @@ mod tests {
         assert!(!at([0, 1, 0], [0.9, 1.0, 0.5]));
         assert!(!at([0, -1, 0], [0.5, 0.0, 0.5]));
         assert!(has("test:filtered") && !has("test:other"));
+    }
+
+    #[test]
+    fn faces_may_keep_their_own_filters() {
+        sided("test:two", |_, face| if face[1] < 0 { "Below" } else { KEY });
+        assert_eq!([key("test:two", [0, -1, 0]), key("test:two", [0, 1, 0]), key("test:one", [0, -1, 0])], ["Below", KEY, KEY]);
     }
 }

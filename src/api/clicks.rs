@@ -22,6 +22,18 @@ pub fn item(item: &str) {
     ITEMS.write().unwrap_or_else(|e| e.into_inner()).push(item.to_owned());
 }
 
+static PLAYER: std::sync::RwLock<Vec<String>> = std::sync::RwLock::new(Vec::new());
+
+/// По этому блоку постройки кликает сам игрок, а не служебный. С блоками других модов так и есть; зовите
+/// для блоков игры с окном без блок-сущности (верстак, камнерез), иначе окно на постройке не откроется.
+pub fn by_player(block: &str) {
+    PLAYER.write().unwrap_or_else(|e| e.into_inner()).push(block.to_owned());
+}
+
+pub(crate) fn needs_player(block: &str) -> bool {
+    PLAYER.read().unwrap_or_else(|e| e.into_inner()).iter().any(|b| b == block)
+}
+
 static CALM: std::sync::RwLock<Vec<(String, bool)>> = std::sync::RwLock::new(Vec::new());
 
 /// Этим предметом блоки построек не ломают (`canAttackBlock` → `false`): левая кнопка достаётся вам.
@@ -46,6 +58,12 @@ pub(crate) fn taken(state: &str, held: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_clicks_only_declared_blocks() {
+        by_player("t:bench");
+        assert!(needs_player("t:bench") && !needs_player("t:chest"));
+    }
 
     #[test]
     fn calm_items_do_not_mine() {

@@ -590,7 +590,8 @@ fn chase(v: f32, target: f32, speed: f32, max: f32) -> f32 {
 /// `isValidBlockAbove`: чаша или бак сверху.
 fn valid_above(host: &dyn Host, level: LevelRef, pos: IVec3) -> bool {
     let s = transport::state_at(host, level, pos + IVec3::Y);
-    matches!(kinetics::block_of(&s), "create:basin" | "create:fluid_tank" | "create:creative_fluid_tank")
+    let b = kinetics::block_of(&s);
+    b == "create:basin" || crate::fluids::is_tank(b)
 }
 
 /// `tickAnimation`.

@@ -7,6 +7,10 @@ static BLOCKS: Table<Option<Action>> = Table::new();
 
 type Action = Box<dyn Fn(&mut dyn ServerHost, &WrenchUse<'_>) -> bool + Send + Sync>;
 
+static PARTS: Table<Detach> = Table::new();
+
+type Detach = Box<dyn Fn(&mut dyn ServerHost, &WrenchUse<'_>) + Send + Sync>;
+
 /// Клик ключом по блоку.
 pub struct WrenchUse<'a> {
     pub level: LevelRef,
@@ -16,7 +20,7 @@ pub struct WrenchUse<'a> {
     pub state: State<'a>,
 }
 
-/// Ключ крутит блок (свойства `axis` и `facing`), а с Shift снимает его в инвентарь.
+/// Ключ крутит блок (свойства `axis` и `facing`, у блоков с `target` — `floor`, `wall`, `ceiling` — и его), а с Shift снимает его в инвентарь.
 /// `KineticBlock` включает это сам.
 pub fn allow(block: &str) {
     if BLOCKS.get(block).is_none() {
@@ -29,8 +33,19 @@ pub fn on_use(block: &str, action: impl Fn(&mut dyn ServerHost, &WrenchUse<'_>) 
     BLOCKS.set(block, Some(Box::new(action)));
 }
 
+/// На блоке сидит деталь: ключ снимает её — `action` отдаёт её игроку и ставит блок без неё, звук тоже за ней.
+/// С Shift ключ потом забирает и то, что осталось.
+pub fn detach(block: &str, action: impl Fn(&mut dyn ServerHost, &WrenchUse<'_>) + Send + Sync + 'static) {
+    PARTS.set(block, Box::new(action));
+}
+
 pub(crate) fn allowed(block: &str) -> bool {
-    BLOCKS.get(block).is_some()
+    BLOCKS.get(block).is_some() || PARTS.get(block).is_some()
+}
+
+pub(crate) fn detached(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef, pos: [i32; 3], face: Direction, state: &str) -> bool {
+    let action = PARTS.get(crate::kinetics::block_of(state));
+    action.map(|f| f(host, &WrenchUse { level, player, pos, face, state: State::new(state) })).is_some()
 }
 
 pub(crate) fn used(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef, pos: [i32; 3], face: Direction, state: &str) -> bool {

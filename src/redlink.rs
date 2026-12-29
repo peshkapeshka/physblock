@@ -209,6 +209,23 @@ pub(crate) fn is_link(s: &str) -> bool {
     kinetics::block_of(s) == LINK || own(s).is_some()
 }
 
+/// Передатчик аддона: силу и окошки даёт он сам.
+fn sender(s: &str) -> Option<&'static crate::api::links::Transmitter> {
+    crate::api::links::sender(kinetics::block_of(s))
+}
+
+fn has_slots(s: &str) -> bool {
+    is_link(s) || sender(s).is_some()
+}
+
+/// Центры открытых окошек частот; у закрытого передатчика их нет.
+fn open_slots(s: &str) -> Option<[DVec3; 2]> {
+    match sender(s) {
+        Some(t) => t.windows(s).map(|w| w.map(|w| DVec3::from_array(w.center))),
+        None => Some(slots(s)),
+    }
+}
+
 /// Каждый тик до блоков: где связи построек в мире и что слышат приёмники аддонов.
 pub(crate) fn bodies_tick(host: &mut dyn ServerHost, b: &mut crate::api::bodies::Bodies<'_>) {
     let dim = b.dimension;
@@ -233,7 +250,7 @@ pub(crate) fn bodies_tick(host: &mut dyn ServerHost, b: &mut crate::api::bodies:
         let s = crate::transport::state_at(&*host, b.level, p);
         let Some(strength) = own(&s) else { continue };
         let mut from: Vec<(DVec3, i32)> = with(|m| {
-            m.iter().filter(|((d, _), l)| d == dim && !l.receiver && l.transmit > 0 && tuned(l, &freq) && now.abs_diff(l.seen) <= 2).map(|((_, q), l)| (l.at(*q), l.transmit)).collect()
+            m.iter().filter(|((d, _), l)| d == dim && !l.receiver && l.transmit > 0 && reaches(l, &freq) && now.abs_diff(l.seen) <= 2).map(|((_, q), l)| (l.at(*q), l.transmit)).collect()
         });
         from.extend(crate::controller::sources(dim, &freq).into_iter().map(|q| (q.as_dvec3() + 0.5, 15)));
         let turn = body.and_then(|id| b.world.scene.pose(id)).map(|pose| pose.rotation.inverse());
@@ -278,6 +295,19 @@ fn slots(s: &str) -> [DVec3; 2] {
     }
 }
 
+/// Поворот предметов в окошках связи: вокруг вертикали и вокруг X.
+fn slot_turn(f: IVec3) -> [f32; 2] {
+    match (f.x, f.y, f.z) {
+        (0, 1, 0) => [0.0, 90.0],
+        (0, -1, 0) => [0.0, 270.0],
+        // `AngleHelper.horizontalAngle` + 180.
+        (0, _, 1) => [180.0, 0.0],
+        (-1, _, 0) => [270.0, 0.0],
+        (0, _, -1) => [0.0, 0.0],
+        _ => [90.0, 0.0],
+    }
+}
+
 fn load(h:&dyn Host,nbt: &Compound, l: &mut Link) {
     if let Some(Tag::List(list)) = nbt.get(&FREQ_KEY.into()) {
         for (i, t) in list.iter().take(2).enumerate() {
@@ -306,6 +336,20 @@ fn freq_tag(l: &Link) -> Tag {
 
 fn tuned(l:&Link,freq:&[Frequency;2])->bool {
     l.freq[0].key==freq[0] && l.freq[1].key==freq[1]
+}
+
+/// Слышат ли частоты друг друга: равны или у одной из них подстановка аддона вместо любого предмета.
+pub(crate) fn heard(a: [&Frequency; 2], b: [&Frequency; 2]) -> bool {
+    if a == b {
+        return true;
+    }
+    let any = |f: &Frequency| crate::api::links::is_wildcard(&f.item);
+    let covers = |x: [&Frequency; 2], y: [&Frequency; 2]| (0..2).all(|i| any(x[i]) || x[i] == y[i]);
+    !a.iter().all(|f| any(f)) && !b.iter().all(|f| any(f)) && (covers(a, b) || covers(b, a))
+}
+
+fn reaches(l: &Link, freq: &[Frequency; 2]) -> bool {
+    heard([&l.freq[0].key, &l.freq[1].key], [&freq[0], &freq[1]])
 }
 pub(crate) fn link_stacks(h:&dyn Host,dim:&str,pos:IVec3)->Option<[Option<ItemStack>;2]>{
     let slots=with(|m|m.get(&(dim.to_owned(),pos)).filter(|l|l.loaded).map(|l|l.freq.clone()))
@@ -353,7 +397,7 @@ pub(crate) fn listens_at(host: &dyn Host, level: LevelRef, dim: &str, pos: IVec3
 fn network_power(m: &HashMap<(String, IVec3), Link>, dim: &str, at: DVec3, freq: &[Frequency; 2], now: i64) -> i32 {
     let pos = at.floor().as_ivec3();
     m.iter()
-        .filter(|((d, p), l)| d == dim && !l.receiver && tuned(l,freq) && now.abs_diff(l.seen)<=2 && (l.at(*p) - at).length_squared() < (cfg::LINK_RANGE.get() as f64) * (cfg::LINK_RANGE.get() as f64))
+        .filter(|((d, p), l)| d == dim && !l.receiver && reaches(l,freq) && now.abs_diff(l.seen)<=2 && (l.at(*p) - at).length_squared() < (cfg::LINK_RANGE.get() as f64) * (cfg::LINK_RANGE.get() as f64))
         .map(|(_, l)| l.transmit)
         .max()
         .unwrap_or(0)
@@ -392,7 +436,7 @@ impl BlockEntityPart for RedLink {
         let Some(level) = level_of(&*host, &dim) else { return };
         let pos = IVec3::from_array(e.pos);
         let Some(s) = level.block_state(&*host, e.pos).and_then(|b| host.block_state_string(b)) else { return };
-        if !is_link(&s) {
+        if !has_slots(&s) {
             return;
         }
         let custom = own(&s).is_some();
@@ -408,6 +452,10 @@ impl BlockEntityPart for RedLink {
             m.get(&key).cloned()
         })
         .unwrap_or_default();
+        // Частоты пишутся в первый же тик: нет их — здесь новый блок, а память осталась от прежнего.
+        if l.loaded && !e.entity.nbt.contains_key(&FREQ_KEY.into()) {
+            l = Link { world: l.world, ..Link::default() };
+        }
         if !l.loaded {
             load(host,&e.entity.nbt,&mut l);
         } else if e.entity.nbt.get(&FREQ_KEY.into()) != l.saved.as_ref() {
@@ -435,6 +483,11 @@ impl BlockEntityPart for RedLink {
                     crate::factory::notify_panel(&dim, *panel);
                 }
             }
+        } else if let Some(t) = sender(&s) {
+            if let Some(p) = t.power(&s, &e.entity.nbt) {
+                l.transmit = p;
+            }
+            with(|m| m.insert(key, l.clone()));
         } else {
             let mut p = level.best_neighbor_signal(&*host, e.pos).unwrap_or(0).clamp(0, 15);
             // `shouldBePoweredTristate`: горящая панель контроллера включает передатчик; панель
@@ -490,8 +543,14 @@ impl BlockEntityPart for RedLink {
         if !crate::createui::filter_near(host, e.pos) {
             return;
         }
-        let f = facing(&s);
-        let spots = slots(&s);
+        let turns = match sender(&s) {
+            Some(t) => match t.windows(&s) {
+                Some(w) => w.map(|w| w.turn),
+                None => return,
+            },
+            None => [slot_turn(facing(&s)); 2],
+        };
+        let Some(spots) = open_slots(&s) else { return };
         let draw = &mut *e.draw;
         draw.still();
         for (i, t) in list.iter().take(2).enumerate() {
@@ -501,20 +560,9 @@ impl BlockEntityPart for RedLink {
             let at = spots[i];
             draw.push();
             draw.translate([at.x as f32, at.y as f32, at.z as f32]);
-            match (f.x, f.y, f.z) {
-                (0, 1, 0) => draw.rotate_about([1.0, 0.0, 0.0], 90.0, [0.0; 3]),
-                (0, -1, 0) => draw.rotate_about([1.0, 0.0, 0.0], 270.0, [0.0; 3]),
-                _ => {
-                    // `AngleHelper.horizontalAngle` + 180: юг 0, запад 90, север 180, восток 270.
-                    let a = match (f.x, f.z) {
-                        (0, 1) => 0.0,
-                        (-1, 0) => 90.0,
-                        (0, -1) => 180.0,
-                        _ => 270.0,
-                    };
-                    draw.rotate_about([0.0, 1.0, 0.0], a + 180.0, [0.0; 3]);
-                }
-            }
+            let [yaw, pitch] = turns[i];
+            draw.rotate_about([0.0, 1.0, 0.0], yaw, [0.0; 3]);
+            draw.rotate_about([1.0, 0.0, 0.0], pitch, [0.0; 3]);
             draw.scale([0.4975; 3]);
             // `ValueBoxRenderer.renderItemIntoValueBox`.
             let k = if block { 1.0 } else { 0.5 } + 1.0 / 64.0;
@@ -533,10 +581,10 @@ pub(crate) fn client_takes_click(host: &dyn mod_api::ClientHost, click: &mod_api
     let Some(player) = host.local_player() else { return false };
     let Some(level) = player.entity().level(host) else { return false };
     let Some(s) = level.block_state(host, click.pos).and_then(|b| host.block_state_string(b)) else { return false };
-    if !is_link(&s) {
+    if !has_slots(&s) {
         return false;
     }
-    let custom = own(&s).is_some();
+    let custom = own(&s).is_some() || sender(&s).is_some();
     let held = click.stack.map(|st| st.item().id(host).as_str().to_owned()).filter(|id| id != "minecraft:air" && !id.is_empty());
     let sneak = player.entity().is_shift_key_down(host).unwrap_or(false);
     if !custom && (held.as_deref() == Some("create:wrench") || (sneak && held.is_none())) {
@@ -546,7 +594,7 @@ pub(crate) fn client_takes_click(host: &dyn mod_api::ClientHost, click: &mod_api
         return false;
     }
     let local = DVec3::from_array(click.hit.point) - IVec3::from_array(click.pos).as_dvec3();
-    slots(&s).iter().any(|c| (local - *c).length() < HIT)
+    open_slots(&s).is_some_and(|all| all.iter().any(|c| (local - *c).length() < HIT))
 }
 
 /// Клик: по окошку — частота, Shift пустой рукой или ключом — режим.
@@ -555,10 +603,10 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
     let level = level_of(&*host, &dim)?;
     let pos = IVec3::from_array(click.pos);
     let s = level.block_state(&*host, click.pos).and_then(|b| host.block_state_string(b))?;
-    if !is_link(&s) {
+    if !has_slots(&s) {
         return None;
     }
-    let custom = own(&s).is_some();
+    let custom = own(&s).is_some() || sender(&s).is_some();
     // Пустая рука может прийти как стак воздуха.
     let held = click.stack.map(|st| st.item().id(&*host).as_str().to_owned()).filter(|id| id != "minecraft:air" && !id.is_empty());
     let wrench = held.as_deref() == Some("create:wrench");
@@ -579,7 +627,7 @@ fn click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<I
         return None;
     }
     let local = DVec3::from_array(click.hit.point) - pos.as_dvec3();
-    let i = slots(&s).iter().position(|c| (local - *c).length() < HIT)?;
+    let i = open_slots(&s)?.iter().position(|c| (local - *c).length() < HIT)?;
     let key = (dim.clone(), pos);
     let sample=Slot::new(host,click.stack);
     // Данные блока ещё не прочитаны (не было тика) — подождать.
@@ -598,6 +646,9 @@ impl BlockPart for RedLink {
     fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
         let f = plotsrv::direction_name(create::direction_vec(e.context.face));
         let s = level.state_string(e.state)?;
+        if sender(&s).is_some() {
+            return None;
+        }
         if own(&s).is_some() {
             return level.block_state_id(&plotsrv::with_prop(&s, "facing", f)).map(Some);
         }
@@ -647,10 +698,17 @@ impl BlockPart for RedLink {
     }
 }
 
-/// Вид блока аддона — приёмник.
+/// Частоты из данных блока — клиенту.
+pub(crate) fn synced_slots(nbt: &Compound, out: &mut Compound) {
+    if let Some(t) = nbt.get(&FREQ_KEY.into()) {
+        out.insert(FREQ_KEY.into(), t.clone());
+    }
+}
+
+/// Вид блока аддона — приёмник или передатчик.
 pub(crate) fn attach(r: &mut dyn Registrar, kind: &mod_api::BlockEntityTypeKey) {
     if let Err(e) = r.block_entity_part(kind, RedLink) {
-        eprintln!("physblock: приёмник аддона не подключён: {e:?}");
+        eprintln!("physblock: связь аддона не подключена: {e:?}");
     }
 }
 
@@ -702,6 +760,21 @@ pub(crate) fn clipboard_paste(h:&mut dyn ServerHost,l:LevelRef,pos:[i32;3],tag:&
 #[cfg(test)]
 mod parity_tests {
     use super::*;
+    #[test]
+    fn a_wildcard_hears_everything_but_two_hear_only_each_other() {
+        crate::api::links::wildcard("t:any");
+        let f = |item: &str| Frequency { item: item.into(), dyed_rgb: None };
+        let (w, a, b, none) = (f("t:any"), f("t:a"), f("t:b"), Frequency::default());
+        let both = |x: [&Frequency; 2], y: [&Frequency; 2]| {
+            assert_eq!(heard(x, y), heard(y, x));
+            heard(x, y)
+        };
+        assert!(both([&a, &b], [&a, &b]) && !both([&a, &b], [&b, &a]));
+        assert!(both([&w, &b], [&a, &b]) && both([&w, &none], [&a, &none]) && !both([&w, &b], [&a, &a]));
+        // Подстановки в разных окошках друг друга не дополняют.
+        assert!(!both([&w, &b], [&a, &w]) && both([&w, &b], [&w, &b]));
+        assert!(!both([&w, &w], [&a, &b]) && both([&w, &w], [&w, &w]));
+    }
     #[test]
     fn frequencies_ignore_cosmetic_tags_but_keep_exact_dyed_color_and_legacy_saves(){
         use mod_api::testing::FakeHost;

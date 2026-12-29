@@ -17,6 +17,13 @@ type Tick = Box<dyn Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync>;
 
 static TICKS: RwLock<Vec<&'static Tick>> = RwLock::new(Vec::new());
 
+/// Клетка, в которой сидит местный игрок: на сиденье постройки — клетка её участка. `None` — он не сидит.
+pub fn seat(host: &dyn mod_api::ClientHost) -> Option<[i32; 3]> {
+    // Сам игрок числится ниже сиденья, поэтому клетка — того, на чём он сидит.
+    let on = host.local_player()?.entity().vehicle(host)?;
+    crate::client::seat_cell().map(|c| c.to_array()).or_else(|| Some(on.position(host)?.map(|v| v.floor() as i32)))
+}
+
 /// Звать `f` каждый тик каждого измерения, до шага физики.
 pub fn on_tick(f: impl Fn(&mut dyn ServerHost, &mut Bodies<'_>) + Send + Sync + 'static) {
     let f: Tick = Box::new(f);

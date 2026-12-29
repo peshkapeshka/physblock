@@ -75,7 +75,7 @@ fn is_face_attached(id: &str) -> bool {
     matches!(
         id,
         "create:analog_lever" | "create:clipboard" | "create:placard" | "create:steam_engine" | "create:factory_gauge" | "create:smart_fluid_pipe" | "create:stock_link" | kinetics::ASSEMBLER
-    )
+    ) || crate::api::levers::is(id)
 }
 
 /// `AbstractDiodeBlock` (наследник ванильного `DiodeBlock`).
@@ -402,7 +402,7 @@ impl Search<'_> {
     /// разобранные клетки и первая клетка их группы.
     fn same_multiblock(&self, multi: &mut HashMap<IVec3, IVec3>, id: &str, a: IVec3, b: IVec3) -> bool {
         let tank = crate::fluids::is_tank(id);
-        if !tank && id != crate::vault::VAULT {
+        if !tank && !crate::vault::is_vault(id) {
             return false;
         }
         let mut lead = |p: IVec3| {

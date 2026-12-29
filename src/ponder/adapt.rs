@@ -52,6 +52,17 @@ fn float(v: f32) -> Tag {
 fn flag(v: bool) -> Tag {
     Tag::Byte(v as i8)
 }
+/// JSON сценария в NBT: целые — `Int`, дробные — `Float`, `true` — байт.
+pub(super) fn tag(v: &Value) -> Tag {
+    match v {
+        Value::Null => text(""),
+        Value::Bool(b) => flag(*b),
+        Value::Number(n) => n.as_i64().and_then(|n| i32::try_from(n).ok()).map_or_else(|| float(n.as_f64().unwrap_or(0.0) as f32), Tag::Int),
+        Value::String(s) => text(s),
+        Value::Array(l) => Tag::List(l.iter().map(tag).collect::<Vec<_>>().into()),
+        Value::Object(m) => Tag::Compound(m.iter().map(|(k, v)| (k.as_str().into(), tag(v))).collect()),
+    }
+}
 fn sub<'a>(c: &'a Compound, k: &str) -> Option<&'a Compound> {
     match c.get(&k.into()) {
         Some(Tag::Compound(c)) => Some(c),
@@ -352,7 +363,14 @@ pub fn small_rotation(state: &str) -> bool {
 pub fn nbt(h: &dyn ClientHost, f: &Frame, p: P, cell: &Cell) -> Compound {
     let mut o = Of { h, f, p, cell, was: &cell.nbt, out: Compound::new() };
     let name = cell.block().to_owned();
-    let Some(name) = name.strip_prefix("create:") else { return (*cell.nbt).clone() };
+    let Some(name) = name.strip_prefix("create:") else {
+        // Блок аддона читает свои ключи сам: правки сценария ложатся прямо в его данные.
+        let mut out = (*cell.nbt).clone();
+        for (k, v) in cell.data.iter() {
+            put(&mut out, k, tag(v));
+        }
+        return out;
+    };
     match name {
         "belt" => {
             if let Some(k) = casing(cell) {
@@ -1481,4 +1499,19 @@ fn crafter(o: &Of) -> Compound {
     put(&mut c, "CountDown", Tag::Int(craft.count as i32));
     put(&mut c, "Cover", flag(o.data("Cover").and_then(Value::as_bool).unwrap_or_else(|| int(o.was, "Cover") != 0)));
     c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mod_api::serde_json::json;
+
+    #[test]
+    fn scene_values_become_block_entity_data() {
+        let Tag::Compound(c) = tag(&json!({"on": true, "n": 3, "f": 0.5, "s": "a", "l": [{"id": "b"}]})) else { panic!() };
+        assert_eq!((c.get(&"on".into()), c.get(&"n".into())), (Some(&Tag::Byte(1)), Some(&Tag::Int(3))));
+        assert_eq!((num(&c, "f"), string(&c, "s").as_str()), (Some(0.5), "a"));
+        let [Tag::Compound(b)] = list(&c, "l") else { panic!() };
+        assert_eq!(string(b, "id"), "b");
+    }
 }

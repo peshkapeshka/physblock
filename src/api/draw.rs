@@ -7,6 +7,12 @@ use std::sync::Mutex;
 
 static MODELS: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
+/// Где камера в координатах клетки, которую сейчас рисуют: у блока постройки — на её участке. По ней и считайте
+/// расстояние до `pos`.
+pub fn camera(host: &dyn mod_api::ClientHost) -> Option<[f64; 3]> {
+    crate::client::plot_camera().or_else(|| Some(host.camera()?.position))
+}
+
 /// Загрузить отдельную модель (`mymod:block/mill/head`), чтобы потом рисовать её [`model`].
 /// Звать в `register` аддона. Модели деталей `KineticBlock` загружаются сами.
 pub fn load_model(name: &str) {

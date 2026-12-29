@@ -249,10 +249,19 @@ pub fn chain_update(axis: usize, part: ChainPart, first: bool, face: (usize, i32
     (part, first)
 }
 
+/// Часть цепи и её направление у цепного привода Create или блока аддона с цепью.
+pub(crate) fn chain_of(k: Kind) -> Option<(ChainPart, bool)> {
+    match k {
+        Kind::Chain { part, first, .. } => Some((part, first)),
+        Kind::Addon(a) => a.chain,
+        _ => None,
+    }
+}
+
 /// Связаны ли цепью цепной привод `a` и сосед `b` в стороне `d` от него
 /// (`ChainDriveBlock.areBlocksConnected`).
 pub fn chain_connected(a: &Node, b: &Node, d: IVec3) -> bool {
-    let (Kind::Chain { part, first, .. }, Kind::Chain { first: bfirst, .. }) = (a.kind, b.kind) else { return false };
+    let (Some((part, first)), Some((_, bfirst))) = (chain_of(a.kind), chain_of(b.kind)) else { return false };
     let conn = chain_connection_axis(a.axis, first);
     if chain_connection_axis(b.axis, bfirst) != conn {
         return false;
@@ -704,7 +713,7 @@ pub(crate) fn cell_of(p: IVec3) -> IVec3 {
 /// Наружная шестерня блока, если она у него есть.
 pub(crate) fn outer_node(n: &Node) -> Option<Node> {
     let Kind::Addon(a) = n.kind else { return None };
-    Some(Node { kind: Kind::Addon(a.outer()?), ..*n })
+    Some(Node { kind: Kind::Addon(a.outer()?), axis: a.second_axis().unwrap_or(n.axis), ..*n })
 }
 
 /// Добавить блокам их наружные шестерни.
@@ -745,8 +754,14 @@ pub fn link(pa: IVec3, a: &Node, pb: IVec3, b: &Node) -> Option<f64> {
         return linked.then_some(1.0);
     }
     // Цепной привод: связанные цепью крутятся в одну сторону, регулируемый меняет скорость.
-    if matches!(a.kind, Kind::Chain { .. }) && matches!(b.kind, Kind::Chain { .. }) {
-        return (l1 == 1 && chain_connected(a, b, d)).then(|| chain_modifier(a) / chain_modifier(b));
+    if chain_of(a.kind).is_some() && chain_of(b.kind).is_some() {
+        if l1 == 1 && chain_connected(a, b, d) {
+            return Some(chain_modifier(a) / chain_modifier(b));
+        }
+        // Два блока с цепью и зубьями без общей цепи сцепляются зубьями.
+        if !(small_cog(a.kind) && small_cog(b.kind)) {
+            return None;
+        }
     }
     let same_axis = a.axis == b.axis;
     let in_plane = same_axis && d[a.axis] == 0;

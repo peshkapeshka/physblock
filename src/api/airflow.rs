@@ -8,6 +8,37 @@ use mod_api::{ClientHost, ClipBlock, ClipFluid, EquipmentSlot, Host, LevelRef, L
 use rapier3d_f64::glamx::DVec3;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// Какую обработку даёт поток вентилятора Create, пройдя сквозь блок.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Processing {
+    Blasting,
+    Smoking,
+    Haunting,
+    Splashing,
+}
+
+static CATALYSTS: super::Table<Processing> = super::Table::new();
+static TRANSPARENT: super::Table<()> = super::Table::new();
+
+/// Блок-катализатор: поток вентилятора проходит сквозь него и обрабатывает предметы дальше.
+pub fn catalyst(block: &str, kind: Processing) {
+    CATALYSTS.set(block, kind);
+    transparent(block);
+}
+
+/// Поток вентилятора проходит сквозь блок, хотя он твёрдый (как тег `create:fan_transparent`).
+pub fn transparent(block: &str) {
+    TRANSPARENT.set(block, ());
+}
+
+pub(crate) fn processing(block: &str) -> Option<Processing> {
+    CATALYSTS.get(block).copied()
+}
+
+pub(crate) fn passes(block: &str) -> bool {
+    TRANSPARENT.get(block).is_some()
+}
+
 /// Как быстро поток слабеет с расстоянием и сколько тиков живёт его частица.
 const FRICTION: f64 = 0.2;
 const LIFETIME: i32 = 20;

@@ -8,6 +8,7 @@ use super::Table;
 use crate::bearing::ModeSet;
 
 static BLOCKS: Table<ModeSet> = Table::new();
+static SHIFTS: Table<f64> = Table::new();
 
 /// Что выбирается в окошке.
 pub struct Modes {
@@ -15,6 +16,7 @@ pub struct Modes {
     property: String,
     values: Vec<(String, String)>,
     icons: Vec<[u8; 2]>,
+    shift: f64,
 }
 
 fn leak(s: String) -> &'static str {
@@ -24,7 +26,7 @@ fn leak(s: String) -> &'static str {
 impl Modes {
     /// Режимы со значками: свойство `property` блока, `title` — ключ перевода подписи.
     pub fn icons(property: &str, title: &str) -> Modes {
-        Modes { title: title.to_owned(), property: property.to_owned(), values: Vec::new(), icons: Vec::new() }
+        Modes { title: title.to_owned(), property: property.to_owned(), values: Vec::new(), icons: Vec::new(), shift: 0.0 }
     }
 
     /// Ещё режим: значение свойства, ключ перевода и клетка значка (столбец, строка) в
@@ -39,7 +41,14 @@ impl Modes {
     /// Для `level` от 1 до 8 это и есть само значение.
     pub fn number<T: ToString>(property: &str, title: &str, values: impl IntoIterator<Item = T>) -> Modes {
         let values = values.into_iter().map(|v| (v.to_string(), String::new())).collect();
-        Modes { title: title.to_owned(), property: property.to_owned(), values, icons: Vec::new() }
+        Modes { title: title.to_owned(), property: property.to_owned(), values, icons: Vec::new(), shift: 0.0 }
+    }
+
+    /// Сдвинуть окошко от середины грани к лицу блока (`facing`) на столько пикселей; меньше нуля —
+    /// назад. Верх значка тогда тоже смотрит к лицу.
+    pub fn towards_front(mut self, pixels: f64) -> Modes {
+        self.shift = pixels / 16.0;
+        self
     }
 
     /// Показать окошко на боковых гранях блока (не на концах вала и не на лице).
@@ -47,9 +56,17 @@ impl Modes {
         if self.values.is_empty() {
             return;
         }
+        if self.shift != 0.0 {
+            SHIFTS.set(block, self.shift);
+        }
         let values: Vec<(&'static str, &'static str)> = self.values.into_iter().map(|(a, b)| (leak(a), leak(b))).collect();
         BLOCKS.set(block, ModeSet { title: leak(self.title), prop: leak(self.property), values: values.leak(), icons: self.icons.leak() });
     }
+}
+
+/// Сдвиг окошка блока вдоль `facing`, в блоках.
+pub(crate) fn shift(block: &str) -> Option<f64> {
+    SHIFTS.get(block).copied()
 }
 
 pub(crate) fn set(block: &str) -> Option<&'static ModeSet> {
@@ -94,6 +111,11 @@ pub struct Amount {
 impl Amount {
     pub fn register(self, block: &str) {
         AMOUNTS.set(block, self.into());
+    }
+
+    /// То же, но подпись числа — и в окошке, и на доске — пишет `text`: для шкалы, где видно не само число.
+    pub fn register_shown(self, block: &str, text: fn(i32) -> String) {
+        AMOUNTS.set(block, Number { set: self, time: None, text: Some(text) });
     }
 
     pub(crate) fn clamp(&self, v: i32) -> i32 {
@@ -145,13 +167,25 @@ pub(crate) struct Time {
     pub(crate) click: Option<Click>,
     pub(crate) inverts: bool,
     pub(crate) center: [f64; 3],
+    /// Окошко не на верхней грани, а там, где скажет `slot` блока.
+    pub(crate) sided: bool,
 }
 
 impl Interval {
+    /// Окошко в `center` на верхней грани.
     pub fn register(self, block: &str) {
+        self.set(block, None);
+    }
+
+    /// Окошко на гранях, которые выберет `slot`, как у [`Amount`]; `center` не нужен.
+    pub fn register_at(self, block: &str, slot: Slot) {
+        self.set(block, Some(slot));
+    }
+
+    fn set(self, block: &str, slot: Option<Slot>) {
         let Interval { key, title, min, max, default, ticks, zero, click, inverts, center } = self;
-        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: |_, _, _| None };
-        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center }) });
+        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: slot.unwrap_or(|_, _, _| None) };
+        AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center, sided: slot.is_some() }), text: None });
     }
 }
 
@@ -159,11 +193,13 @@ impl Interval {
 pub(crate) struct Number {
     set: Amount,
     pub(crate) time: Option<Time>,
+    /// Подпись вместо самого числа.
+    pub(crate) text: Option<fn(i32) -> String>,
 }
 
 impl From<Amount> for Number {
     fn from(set: Amount) -> Number {
-        Number { set, time: None }
+        Number { set, time: None, text: None }
     }
 }
 
@@ -248,7 +284,7 @@ mod tests {
     fn number(min: i32, ticks: i32, zero: bool) -> Number {
         let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: 72_000, step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
         let word: fn(&crate::api::State<'_>) -> &'static str = |_| "copy";
-        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3] }) }
+        Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3], sided: false }), text: None }
     }
 
     #[test]

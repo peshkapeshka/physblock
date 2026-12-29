@@ -797,7 +797,7 @@ pub fn tick(host: &mut dyn ClientHost, body_hit: Option<crate::client::AimHit>) 
         }
         if !sneaking && let Some(place) = crate::api::filters::aimed(&a.state, a.face, DVec3::from_array(a.point) - a.pos.as_dvec3()) {
             let data = host.block_entity(entity.level(&*host)?, a.real_pos()?.to_array())?.data(&*host)?;
-            let has = crate::api::filters::item(&*host, &data).is_some();
+            let has = crate::api::filters::item_under(&*host, &data, crate::api::filters::key(&a.state, a.face)).is_some();
             let center = (a.pos.as_dvec3() + DVec3::from_array(place.center)).to_array();
             return Some(ValueBox { amount: None, title: "", gauge: None, axes: None, body: a.body, pos: a.pos, face: IVec3::from_array(place.face), center, rpm: 0, mode: None, batch: false, strength: false, diode: false, handle: false, filter: Some((1, false, has)) });
         }
@@ -995,8 +995,8 @@ fn strength_box_at(a: &Aim) -> Option<ValueBox> {
 fn amount_box_at(host: &dyn ClientHost, a: &Aim, set: &'static crate::api::values::Number) -> Option<ValueBox> {
     let local = DVec3::from_array(a.point) - a.pos.as_dvec3();
     let (face, center, reach) = match &set.time {
-        Some(t) => ([0, 1, 0], t.center, 0.25),
-        None => {
+        Some(t) if !t.sided => ([0, 1, 0], t.center, 0.25),
+        _ => {
             let (face, center) = (set.slot)(&crate::api::State::new(&a.state), a.face, local.to_array())?;
             (face, center, 0.225)
         }
@@ -1140,6 +1140,9 @@ fn mode_slot(state: &str, face: IVec3) -> DVec3 {
         return DVec3::new(0.5, y / 16.0, 0.5) + face.as_dvec3() * (7.5 / 16.0);
     }
     let c = mid + face.as_dvec3() * (7.5 / 16.0);
+    if let Some((shift, f)) = crate::api::values::shift(kinetics::block_of(state)).zip(crate::transport::facing_vec(state)) {
+        return c + f.as_dvec3() * shift;
+    }
     // `DirectionalExtenderScrollOptionSlot` — у подшипников и поршней.
     match extender(state) {
         Some(f) => c - f.as_dvec3() * (2.0 / 16.0),
@@ -1216,7 +1219,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
         None if let Some((set, t)) = v.amount.zip(v.time()) => {
             Content::Text(set.short(t, v.rpm).unwrap_or_else(|| zero_word(host, t, state)))
         }
-        None if v.amount.is_some() => Content::Text(v.rpm.abs().to_string()),
+        None if v.amount.is_some() => Content::Text(v.amount.and_then(|a| a.text).map_or_else(|| v.rpm.abs().to_string(), |text| text(v.rpm))),
         None if v.diode => Content::Text(crate::redstone::format_interval(v.rpm)),
         None if v.handle => Content::Text(format!("{}°", v.rpm.abs())),
         None if v.batch && v.rpm == 0 => Content::Text("*".into()),
@@ -1226,7 +1229,7 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     let default = crate::valueboard::default_up(v.face);
     // Повороты (`ValueBoxTransform.rotate`).
     let up = if v.face.y != 0 {
-        if v.diode || v.strength || v.time().is_some() {
+        if v.diode || v.strength || v.time().is_some_and(|t| !t.sided) {
             facing().map(|f| -f)
         } else if v.batch || block == crate::roller::ID {
             facing()
@@ -1241,8 +1244,10 @@ fn shown(host: &dyn ClientHost, state: &str, v: &ValueBox, hit: bool) -> Option<
     } else {
         None
     };
+    let shifted = v.mode.and_then(|_| crate::api::values::shift(block)).and_then(|_| facing()).filter(|f| f.y == 0);
+    let up = shifted.or(up);
     let up = up.filter(|u| u.dot(v.face) == 0).unwrap_or(default);
-    let color = (v.diode || v.time().is_some() || block == crate::tunnel::BRASS).then_some(0x592424);
+    let color = (v.diode || v.time().is_some_and(|t| !t.sided) || block == crate::tunnel::BRASS).then_some(0x592424);
     Some(Shown { pos: v.pos, face: v.face, center: DVec3::from_array(v.center) - v.pos.as_dvec3(), up, content, hit, color })
 }
 
@@ -1574,6 +1579,9 @@ impl Board {
             });
         }
         if let Some(a) = self.amount {
+            if let Some(text) = a.text {
+                return text(a.value((row, c)));
+            }
             return tr(host, a.format).replace("%s", &a.value((row, c)).abs().to_string());
         }
         if let Some(set) = self.opts {

@@ -104,7 +104,7 @@ pub(crate) fn direction(v: IVec3) -> Direction {
     }
 }
 
-fn face_vec(f: mod_api::BlockFace) -> IVec3 {
+pub(crate) fn face_vec(f: mod_api::BlockFace) -> IVec3 {
     match f {
         mod_api::BlockFace::Down => IVec3::NEG_Y,
         mod_api::BlockFace::Up => IVec3::Y,
@@ -182,11 +182,16 @@ fn is_portable_interface(s: &str) -> bool {
     kinetics::block_of(s) == "create:portable_storage_interface"
 }
 
+/// Переносной интерфейс стоит в `t` (там состояние `s`) или виден сквозь блок аддона (`api::storage::window`).
+fn behind_portable(host: &dyn Host, level: LevelRef, t: IVec3, s: &str) -> bool {
+    is_portable_interface(s) || crate::api::storage::seen_through(s).into_iter().any(|d| is_portable_interface(&state_at(host, level, t + d)))
+}
+
 /// Есть ли у цели инвентарь (не упаковщик и не переносной интерфейс — `supportsBlockEntity`).
 fn has_target(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, facing: IVec3) -> bool {
     let (t, side) = target(pos, facing);
     let s = state_at(&*host, level, t);
-    if is_portable_interface(&s) || is_packager(kinetics::block_of(&s)) {
+    if behind_portable(&*host, level, t, &s) || is_packager(kinetics::block_of(&s)) {
         return false;
     }
     level.capability(host, &ITEMS, t.to_array(), side).is_some()
@@ -196,7 +201,7 @@ fn has_target(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, facing: IV
 fn unpack(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, facing: IVec3, items: &[ItemStack], simulate: bool) -> bool {
     let (t, side) = target(pos, facing);
     let s = state_at(&*host, level, t);
-    if is_portable_interface(&s) || is_packager(kinetics::block_of(&s)) {
+    if behind_portable(&*host, level, t, &s) || is_packager(kinetics::block_of(&s)) {
         return false;
     }
     // `AllUnpackingHandlers`: творческий ящик всё поглощает.
@@ -265,7 +270,7 @@ fn take_in(host: &dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, b: &It
 fn repack_unwrap(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3, facing: IVec3, b: &ItemStack, simulate: bool) -> bool {
     let (t, side) = target(pos, facing);
     let s = state_at(&*host, level, t);
-    if is_portable_interface(&s) || is_packager(kinetics::block_of(&s)) {
+    if behind_portable(&*host, level, t, &s) || is_packager(kinetics::block_of(&s)) {
         return false;
     }
     let Some(cap) = level.capability(host, &ITEMS, t.to_array(), side) else { return false };
@@ -298,7 +303,7 @@ fn repack_send(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3
     }
     let (t, side) = target(pos, facing);
     let s = state_at(&*host, level, t);
-    if is_portable_interface(&s) || is_packager(kinetics::block_of(&s)) {
+    if behind_portable(&*host, level, t, &s) || is_packager(kinetics::block_of(&s)) {
         return false;
     }
     let Some(cap) = level.capability(host, &ITEMS, t.to_array(), side) else { return false };
@@ -437,7 +442,7 @@ fn attempt_to_send_requests(
     }
     let (t, side) = target(pos, facing);
     let s = state_at(&*host, level, t);
-    if is_portable_interface(&s) || is_packager(kinetics::block_of(&s)) {
+    if behind_portable(&*host, level, t, &s) || is_packager(kinetics::block_of(&s)) {
         return false;
     }
     let Some(cap) = level.capability(host, &ITEMS, t.to_array(), side) else { return false };
@@ -662,8 +667,12 @@ impl InvId {
 /// `AllInventoryIdentifiers` для инвентаря за спиной упаковщика `pos`.
 pub(crate) fn inventory_id(host: &mut dyn ServerHost, dim: &str, level: LevelRef, pos: IVec3) -> Option<InvId> {
     let s = state_at(&*host, level, pos);
-    let (t, _) = target(pos, facing_of(&s));
-    let ts = state_at(&*host, level, t);
+    let (mut t, _) = target(pos, facing_of(&s));
+    let mut ts = state_at(&*host, level, t);
+    if let Some(&d) = crate::api::storage::seen_through(&ts).first() {
+        t += d;
+        ts = state_at(&*host, level, t);
+    }
     let block = kinetics::block_of(&ts).to_owned();
     // Двойной сундук.
     if kinetics::prop(&ts, "type").is_some() && kinetics::prop(&ts, "facing").is_some() && block.ends_with("chest") {
@@ -682,7 +691,7 @@ pub(crate) fn inventory_id(host: &mut dyn ServerHost, dim: &str, level: LevelRef
         }
         return Some(InvId::Single(dim.to_owned(), t));
     }
-    if block == crate::vault::VAULT {
+    if crate::vault::is_vault(&block) {
         let g = crate::vault::group_of(&*host, level, t);
         let lo = g.iter().copied().reduce(|a, b| a.min(b))?;
         let hi = g.iter().copied().reduce(|a, b| a.max(b))?;
@@ -708,7 +717,7 @@ pub(crate) fn available_items(host: &mut dyn ServerHost, level: LevelRef, pos: I
     let s = state_at(&*host, level, pos);
     let (t, side) = target(pos, facing_of(&s));
     let ts = state_at(&*host, level, t);
-    if is_portable_interface(&ts) || is_packager(kinetics::block_of(&ts)) {
+    if behind_portable(&*host, level, t, &ts) || is_packager(kinetics::block_of(&ts)) {
         return out;
     }
     let Some(cap) = level.capability(host, &ITEMS, t.to_array(), side) else { return out };
@@ -1302,7 +1311,7 @@ impl mod_api::ItemPart for PackagerItem {
                     .into_iter()
                     .find(|f| !is_packager(kinetics::block_of(&state_at(&*h, level, pos + *f))) && h.block_entity(level, (pos + *f).to_array()).is_some())
                     .unwrap_or(look);
-                is_portable_interface(&state_at(&*h, level, pos + behind)).then_some(InteractionResult::Fail)
+                behind_portable(&*h, level, pos + behind, &state_at(&*h, level, pos + behind)).then_some(InteractionResult::Fail)
             }
             mod_api::HostSide::Server(h) => {
                 let p = h.player(e.player)?;
@@ -1314,7 +1323,7 @@ impl mod_api::ItemPart for PackagerItem {
                             && level.capability(h, &ITEMS, (pos + *f).to_array(), Some(direction(-*f))).is_some()
                     })
                     .unwrap_or(look);
-                is_portable_interface(&state_at(&*h, level, pos + behind)).then(|| {
+                behind_portable(&*h, level, pos + behind, &state_at(&*h, level, pos + behind)).then(|| {
                     crate::create::status(h, e.player, "packager.no_portable_storage", vec![], None);
                     InteractionResult::Fail
                 })

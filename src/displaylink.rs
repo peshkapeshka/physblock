@@ -386,6 +386,10 @@ impl Src {
         match self {
             Src::Redstone | Src::FillLevel => int(cfg, "Mode") != 0,
             Src::KineticStress => int(cfg, "Mode") == 0,
+            Src::Addon(block) => crate::api::display::of(block).is_some_and(|s| match (&s.bar, s.choice) {
+                (Some((bar, _)), Some((key, _))) => int(cfg, key) == *bar as i32,
+                _ => false,
+            }),
             _ => false,
         }
     }
@@ -531,7 +535,7 @@ pub(crate) fn sources_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Vec<Sr
         "minecraft:enchanting_table" => vec![Src::EnchantPower],
         "minecraft:target" => vec![Src::Redstone],
         "create:belt" | crate::logistics::DEPOT | crate::ejector::EJECTOR => vec![Src::ItemNames],
-        "create:fluid_tank" => vec![Src::Boiler],
+        b if crate::fluids::boils(b) => vec![Src::Boiler],
         crate::railway::operations::OBSERVER => vec![Src::ObservedTrain],
         "create:track_station" => vec![Src::StationSummary,Src::TrainStatus],
         crate::elevator::ELEVATOR_CONTACT => vec![Src::CurrentFloor],
@@ -637,6 +641,7 @@ fn number(v: f64) -> String {
 /// `PercentOrProgressBarDisplaySource.getProgress`; None — пустая строка.
 fn progress(ctx: &mut Ctx<'_>, src: Src) -> Option<f32> {
     match src {
+        Src::Addon(block) => (crate::api::display::of(block)?.bar.as_ref()?.1)(ctx.host, ctx.level, ctx.source.to_array()),
         Src::Redstone => {
             let s = transport::state_at(&*ctx.host, ctx.level, ctx.source);
             let direct = ctx.level.direct_signal_to(&*ctx.host, ctx.source.to_array()).unwrap_or(0);
@@ -768,12 +773,12 @@ fn source_name(host: &dyn ClientHost, s: Src) -> String {
 
 fn provide_line(ctx: &mut Ctx<'_>, src: Src, cols: i32) -> Option<String> {
     match src {
-        Src::Addon(block) => {
+        Src::Addon(block) if !src.progress_bar(ctx.cfg) => {
             let source = crate::api::display::of(block)?;
             let chosen = source.choice.map_or(0, |(key, _)| int(ctx.cfg, key).max(0) as usize);
             (source.text)(ctx.host, ctx.level, ctx.source.to_array(), chosen)
         }
-        Src::Redstone | Src::KineticStress | Src::FillLevel => {
+        Src::Addon(_) | Src::Redstone | Src::KineticStress | Src::FillLevel => {
             let raw = progress(ctx, src)?;
             if !src.progress_bar(ctx.cfg) {
                 return Some(format_numeric(ctx, src, raw));
@@ -1380,13 +1385,26 @@ fn accept_text(host: &mut dyn ServerHost, dim: &str, level: LevelRef, target: Ta
         Target::Nixie => crate::nixie::display_row_text(host, level, pos, &text[0]),
         Target::Addon(b) => {
             let Some(t) = crate::api::display::target_of(b) else { return };
-            let lines: Vec<String> = text
+            let mut lines: Vec<String> = text
                 .iter()
                 .map(|s| {
                     let text = if is_json(s) { host.text_from_json(s).ok().flatten() } else { None };
                     text.and_then(|t| host.text_string(&t).ok()).unwrap_or_else(|| s.clone())
                 })
                 .collect();
+            // Свою первую строку передатчик занимает, до чужой — останавливается.
+            if t.rows > 1 {
+                if (line as i32) < t.rows {
+                    flapdisplay::reserve(dim, pos, line, link);
+                }
+                let fits = (0..lines.len())
+                    .take_while(|i| ((line + i) as i32) < t.rows && (*i == 0 || !flapdisplay::is_reserved(&*host, dim, level, pos, line + i, link)))
+                    .count();
+                lines.truncate(fits);
+                if lines.is_empty() {
+                    return;
+                }
+            }
             (t.accept)(host, level, pos.to_array(), line, &lines);
         }
         Target::Sign => {

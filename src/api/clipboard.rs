@@ -1,7 +1,7 @@
 //! Буфер обмена Create: какие настройки блока аддона он переносит на такой же блок.
 
 use super::Table;
-use mod_api::{BlockEntityRef, Compound, Host, ServerHost, Tag};
+use mod_api::{BlockEntityRef, Compound, Host, ItemStack, ServerHost, Tag};
 
 /// `ClipboardCloneable`: имя настройки в буфере и ключи данных блок-сущности.
 struct Copied {
@@ -15,6 +15,17 @@ static BLOCKS: Table<Copied> = Table::new();
 /// имя настройки в буфере (`getClipboardKey`): вставить можно в любой блок с тем же именем.
 pub fn settings(block: &str, name: &'static str, keys: &'static [&'static str]) {
     BLOCKS.set(block, Copied { name, keys });
+}
+
+/// Строки страницы, на которой планшет открывали в последний раз (`getLastViewedEntries`). `None` — это не
+/// планшет.
+pub fn page(host: &dyn Host, stack: &ItemStack) -> Option<Vec<String>> {
+    if stack.item().id(host) != crate::clipboard::ID {
+        return None;
+    }
+    let mut book = crate::clipboard::read(crate::package::own(stack, crate::clipboard::CONTENT).as_ref());
+    let page = if book.index < book.pages.len() { book.pages.swap_remove(book.index) } else { Vec::new() };
+    Some(page.into_iter().map(|e| e.text).collect())
 }
 
 pub(crate) fn name(block: &str) -> Option<&'static str> {

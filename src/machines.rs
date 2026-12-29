@@ -444,7 +444,8 @@ pub(crate) fn prepare(host: &mut dyn ServerHost, dim: &str, level: LevelRef, nod
         }
         let n = nodes[&p];
         match n.kind {
-            Kind::Crank => {
+            Kind::Addon(a) if !a.cranked() => {}
+            Kind::Crank | Kind::Addon(_) => {
                 let key = (dim.to_owned(), p);
                 let rpm = with_server(|s| {
                     let Some(e) = s.cranks.get_mut(&key) else { return 0 };
@@ -458,7 +459,11 @@ pub(crate) fn prepare(host: &mut dyn ServerHost, dim: &str, level: LevelRef, nod
                     }
                     rpm
                 });
-                nodes.get_mut(&p).unwrap().rpm = rpm;
+                let node = nodes.get_mut(&p).unwrap();
+                match &mut node.kind {
+                    Kind::Addon(a) => a.set_rpm(rpm),
+                    _ => node.rpm = rpm,
+                }
             }
             Kind::WaterWheel { large } => {
                 let key = (dim.to_owned(), p);

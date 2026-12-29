@@ -141,7 +141,8 @@ pub(crate) fn extract_at(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3,
 /// Блоки, чьё содержимое Create везёт с постройкой (`MountedItemStorageType`): сундуки,
 /// бочки, ящики шалкера, хранилища.
 fn mountable(block: &str) -> bool {
-    matches!(block, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "create:item_vault" | "create:depot" | "create:creative_crate")
+    matches!(block, "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:barrel" | "create:depot" | "create:creative_crate")
+        || crate::vault::is_vault(block)
         || block.ends_with("shulker_box")
         || block.starts_with("create:") && block.ends_with("_toolbox")
 }
@@ -294,9 +295,9 @@ fn items_in(host: &mut dyn ServerHost, level: LevelRef, lo: DVec3, hi: DVec3) ->
 
 // ───────────────────────── жёлоб ─────────────────────────
 
-/// `AbstractChuteBlock.isChute`: жёлоб или умный жёлоб.
+/// `AbstractChuteBlock.isChute`: жёлоб (и жёлоб аддона) или умный жёлоб.
 pub(crate) fn is_chute_block(block: &str) -> bool {
-    matches!(block, CHUTE | SMART_CHUTE)
+    block == SMART_CHUTE || crate::chute::plain(block)
 }
 
 /// `ItemHelper.extract(inv, test, mode, amount, false)`: одинаковые предметы из нескольких

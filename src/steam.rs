@@ -37,7 +37,11 @@ fn label(key: &str, args: &[String]) -> String {
 #[derive(Default, Clone, Copy)]
 struct Status {
     size: i32,
+    /// Размер по x и по z.
     width: i32,
+    depth: i32,
+    /// Какую долю мощности котёл теряет.
+    loss: f32,
     heat: i32,
     passive: bool,
     engines: i32,
@@ -71,7 +75,8 @@ impl Status {
         if self.users() == 0 {
             return 0.;
         }
-        if self.passive() { 0.125 / self.users() as f32 } else { (self.level() as f32 / self.users() as f32).min(1.) }
+        let share = if self.passive() { 0.125 / self.users() as f32 } else { (self.level() as f32 / self.users() as f32).min(1.) };
+        share * (1. - self.loss)
     }
     fn pressure(self) -> f32 {
         if self.passive() { 0.125 } else { self.level() as f32 / self.limits()[0].max(1) as f32 }
@@ -121,11 +126,12 @@ impl Status {
     }
     fn tag(self) -> Tag {
         let mut t = Compound::new();
-        for (k, v) in [("Size", self.size), ("Width", self.width), ("ActiveHeat", self.heat), ("Engines", self.engines), ("SimVents", self.others), ("Whistles", self.whistles)] {
+        for (k, v) in [("Size", self.size), ("Width", self.width), ("Depth", self.depth), ("ActiveHeat", self.heat), ("Engines", self.engines), ("SimVents", self.others), ("Whistles", self.whistles)] {
             t.insert(k.into(), Tag::Int(v));
         }
         t.insert("PassiveHeat".into(), Tag::Byte(self.passive as i8));
         t.insert("Supply".into(), Tag::Float(self.water.to_bits()));
+        t.insert("Loss".into(), Tag::Float(self.loss.to_bits()));
         Tag::Compound(t)
     }
     fn read(nbt: &Compound) -> Option<Self> {
@@ -134,13 +140,18 @@ impl Status {
             Some(Tag::Int(n)) => *n,
             _ => 0,
         };
-        let water = match c.get(&"Supply".into()) {
+        let float = |k: &str| match c.get(&k.into()) {
             Some(Tag::Float(f)) => f32::from_bits(*f).max(0.),
             _ => 0.,
         };
+        let (water, loss) = (float("Supply"), float("Loss").min(1.));
+        let width = int("Width").clamp(1, 32);
         Some(Self {
             size: int("Size").clamp(0, 288),
-            width: int("Width").clamp(1, 3),
+            width,
+            // У записей до лежачих баков глубины нет: там она равна ширине.
+            depth: if int("Depth") > 0 { int("Depth").min(32) } else { width },
+            loss,
             heat: int("ActiveHeat").clamp(0, 18),
             engines: int("Engines").max(0),
             others: int("SimVents").max(0),
@@ -185,7 +196,9 @@ pub(crate) fn clear() {
 pub(crate) fn changed(dim: &str, p: IVec3) {
     for ((d, q), b) in boilers().iter_mut() {
         let delta = p - *q;
-        if d == dim && (-1..=3).contains(&delta.x) && (-1..=3).contains(&delta.z) && (-1..=32).contains(&delta.y) {
+        // Бак длинный только в одну сторону.
+        let near = delta.to_array().into_iter().filter(|v| (-1..=3).contains(v)).count();
+        if d == dim && near >= 2 && delta.to_array().iter().all(|v| (-1..=32).contains(v)) {
             b.dirty = true;
         }
     }
@@ -232,12 +245,14 @@ fn heat(state: &str) -> i32 {
         _ => -1,
     }
 }
-fn evaluate(host: &mut dyn ServerHost, level: LevelRef, p: IVec3) -> Status {
+fn evaluate(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, nbt: &mut Compound) -> Status {
     let cells = fluids::tank_cells_at(host, level, p);
-    let mut s = Status { size: cells.len() as i32, width: 1, ..Status::default() };
+    let own = crate::api::fluids::lying(block_of(&state_at(host, level, p)));
+    let mut s = Status { size: cells.len() as i32, width: 1, depth: 1, loss: own.map_or(0., |l| 1. - l.power), ..Status::default() };
     for &q in &cells {
         if q.y == p.y {
             s.width = s.width.max(q.x - p.x + 1);
+            s.depth = s.depth.max(q.z - p.z + 1);
             let h = heat(&state_at(host, level, q - IVec3::Y));
             s.heat += h.max(0);
             s.passive |= h == 0;
@@ -257,16 +272,12 @@ fn evaluate(host: &mut dyn ServerHost, level: LevelRef, p: IVec3) -> Status {
             }
         }
     }
+    if let Some(l) = own {
+        s.heat = ((s.heat as f32 * l.heat).floor() as i32).clamp(0, 18);
+    }
     s.passive &= s.heat == 0;
     if s.active() {
-        for q in cells {
-            let old = state_at(host, level, q);
-            if prop(&old, "shape") != Some("plain")
-                && let Some(id) = host.block_state_id(&plotsrv::with_prop(&old, "shape", "plain"))
-            {
-                let _ = level.set_block(host, q.to_array(), id, BlockUpdateFlags::CLIENTS);
-            }
-        }
+        fluids::close_windows(host, level, &cells, nbt);
     }
     s
 }
@@ -277,7 +288,7 @@ pub(crate) fn tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVe
         Boiler { samples: [status.water.floor(); 10], status, dirty: true, ..Boiler::default() }
     });
     if b.dirty || now - b.last_tick != 1 || now % 100 == 0 {
-        let mut next = evaluate(host, level, p);
+        let mut next = evaluate(host, level, p, nbt);
         if !next.active() || next.size != b.status.size {
             b = Boiler::default()
         } else {
@@ -290,7 +301,7 @@ pub(crate) fn tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef, p: IVe
     if b.status.active() {
         b.sample();
         if b.countdown == SAMPLE_RATE {
-            if block_of(&state_at(host, level, p)) == fluids::CREATIVE_TANK {
+            if !fluids::boils(block_of(&state_at(host, level, p))) {
                 b.status.water = 200.; // BoilerData.tick, waterSupplyPerLevel * 20
             }
             if b.status.level() == 18 && !crate::plot::in_area(p.x, p.z) {
@@ -350,7 +361,7 @@ pub(crate) fn sweep(host: &dyn Host, dim: &str, level: LevelRef) {
             return true;
         }
         let s = state_at(host, level, *p);
-        fluids::is_tank(block_of(&s)) && prop(&s, "bottom") == Some("true") && prop(&s, "col") == Some("0") && prop(&s, "row") == Some("0")
+        fluids::is_base(&s)
     });
 }
 
@@ -413,7 +424,7 @@ pub(crate) fn goggles(host: &dyn ClientHost, p: IVec3, tip: &mut crate::goggles:
     use crate::goggles::{AQUA, BLUE, DARK_GRAY, DARK_GREEN, DARK_RED, GRAY, GREEN, WHITE, fill, number, tr};
     let status = || {
         let l = host.local_player()?.entity().level(host)?;
-        if block_of(&state_at(host, l, p)) != fluids::TANK {
+        if !fluids::boils(block_of(&state_at(host, l, p))) {
             return None;
         }
         let base = fluids::tank_base_at(host, l, p)?;
@@ -512,9 +523,10 @@ pub(crate) fn render(host: &dyn ClientHost, e: &mut mod_api::BlockEntitySubmitEv
         }
         gauge.prev + (gauge.current - gauge.prev) * draw.partial()
     };
-    let half = s.width as f32 * 0.5;
+    let (half_x, half_z) = (s.width as f32 * 0.5, s.depth as f32 * 0.5);
     for d in &SIDES[..4] {
-        let center = p.as_dvec3() + DVec3::new(half as f64, 0.5, half as f64) + d.as_dvec3() * (half as f64 + 0.25);
+        let half = if d.x != 0 { half_x } else { half_z };
+        let center = p.as_dvec3() + DVec3::new(half_x as f64, 0.5, half_z as f64) + d.as_dvec3() * (half as f64 + 0.25);
         let radius = DVec3::new(0.125 + 0.5 * d.z.abs() as f64, 0.375, 0.125 + 0.5 * d.x.abs() as f64);
         let lo = center - radius;
         let hi = center + radius;
@@ -531,7 +543,7 @@ pub(crate) fn render(host: &dyn ClientHost, e: &mut mod_api::BlockEntitySubmitEv
             continue;
         }
         draw.push();
-        draw.translate([half, 0.5, half]);
+        draw.translate([half_x, 0.5, half_z]);
         draw.rotate_about([0., 1., 0.], transport::horizontal_angle(*d) - 90., [0.; 3]);
         draw.translate([half - 0.875, -0.5, -0.5]);
         create::draw_model(draw, GAUGE, &[], None);

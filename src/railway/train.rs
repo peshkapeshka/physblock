@@ -216,6 +216,10 @@ pub(super) fn roller_origin(dim: &str, id: u128, body: u64) -> Option<(EdgePosit
     if !home { pos = network::convert_edge(pos, super::portal::linked(dim)?, dim)?; }
     Some((pos, *car.bogeys.first()?, train.front))
 }
+/// Стоит ли поезд `id` на станции.
+pub(super) fn stopped_at_station(dim: &str, id: u128) -> bool {
+    transfer::find(&db(), dim, id).is_some_and(|(t, _)| door_station(t.station, t.speed, t.derailed).is_some())
+}
 pub(crate) fn snapshots(dim: &str) -> Vec<TrainSnapshot> {
     let all = db();
     let mut out: Vec<_> = all.get(dim)

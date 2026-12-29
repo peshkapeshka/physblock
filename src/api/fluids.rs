@@ -91,6 +91,46 @@ pub(crate) fn backwards(id: &str) -> bool {
     of(id).is_some_and(|f| f.backwards)
 }
 
+/// Лежачий бак: длиной вдоль `axis`, сечением до 3×3.
+#[derive(Clone, Copy, Debug)]
+pub struct LyingTank {
+    /// Бесконечный источник и сток, как творческий бак.
+    pub creative: bool,
+    /// Доля нагрева, которая доходит до котла из этого бака.
+    pub heat: f32,
+    /// Доля мощности, которую котёл отдаёт двигателям.
+    pub power: f32,
+}
+
+impl Default for LyingTank {
+    fn default() -> LyingTank {
+        LyingTank { creative: false, heat: 1.0, power: 1.0 }
+    }
+}
+
+pub(crate) struct Lying {
+    pub creative: bool,
+    pub heat: f32,
+    pub power: f32,
+    pub key: mod_api::BlockKey,
+}
+
+static LYING: Table<Lying> = Table::new();
+
+/// Блок `block` — лежачий бак: соседние блоки с той же осью срастаются, трубы, ведро, ключ, компаратор и
+/// паровой котёл работают как у `create:fluid_tank`. Состояния: `axis` (`x`, `z`), `positive`, `negative` —
+/// концы, `width`, `col` (поперёк), `row` (снизу вверх) и `shape`: `plain`, `window`, `window_top`,
+/// `window_middle`, `window_bottom` и они же с `_single` — окно короче блока.
+pub fn lying_tank(r: &mut dyn mod_api::Registrar, block: &str, tank: LyingTank) {
+    let LyingTank { creative, heat, power } = tank;
+    LYING.set(block, Lying { creative, heat, power, key: r.block_key(block) });
+    crate::fluids::add_lying(r, block);
+}
+
+pub(crate) fn lying(block: &str) -> Option<&'static Lying> {
+    LYING.get(block)
+}
+
 /// Жидкость в клетке, источник или поток: имя самой жидкости.
 pub fn at(host: &dyn mod_api::Host, level: mod_api::LevelRef, pos: [i32; 3]) -> Option<String> {
     crate::material_fluids::at(host, level, pos).map(|f| source(&f.id))

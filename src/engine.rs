@@ -51,7 +51,7 @@ fn attach(host: &dyn Host, level: LevelRef, pos: IVec3, axis: usize, dir: IVec3)
 
 pub(crate) fn valid(host: &dyn Host, level: LevelRef, pos: IVec3, state: &str) -> bool {
     match block_of(state) {
-        ID => block_of(&state_at(host, level, pos - facing(state))) == fluids::TANK,
+        ID => fluids::boils(block_of(&state_at(host, level, pos - facing(state)))),
         POWERED => kinetics::parse(state).is_some_and(|n|
             DIRECTIONS.into_iter().any(|dir| attach(host,level,pos,n.axis,dir).is_some())),
         _ => true,
@@ -120,7 +120,7 @@ pub(crate) fn prepare(host:&mut dyn ServerHost, dim:&str, level:LevelRef, ticked
         };
         if !matches!(nbt.get(&WARMUP.into()),Some(Tag::Int(0))) {continue}
         let tank=pos-dir*3;
-        let power=if !level.is_loaded(host,tank.to_array()) {efficiency(&nbt)} else if block_of(&state_at(host,level,tank))==fluids::TANK {
+        let power=if !level.is_loaded(host,tank.to_array()) {efficiency(&nbt)} else if fluids::boils(block_of(&state_at(host,level,tank))) {
             crate::steam::efficiency(host,dim,level,tank).clamp(0.,1.)
         }else{0.};
         let sign=direction(&engine,node.axis,power);
@@ -204,7 +204,7 @@ impl BlockPart for Engine {
         let c=e.context;
         let pos=IVec3::new(c.pos.x,c.pos.y,c.pos.z);
         let Some(towards)=packager::nearest_looking(c.yaw,c.pitch,create::direction_vec(c.face),c.replace_clicked).into_iter().find(|dir|{
-            l.block_state((pos+*dir).to_array()).and_then(|id|l.state_string(id)).is_some_and(|s|block_of(&s)==fluids::TANK)
+            l.block_state((pos+*dir).to_array()).and_then(|id|l.state_string(id)).is_some_and(|s|fluids::boils(block_of(&s)))
         })else{return Some(None)};
         let face=match towards.y{-1=>"floor",1=>"ceiling",_=>"wall"};
         let horizontal=if towards.y==0{-towards}else{packager::ordered_by_nearest(c.yaw,0.)[0]};

@@ -45,6 +45,8 @@ pub(crate) fn client_takes_click(host: &mut dyn ClientHost, click: &mod_api::Blo
         }
         return true;
     }
+    // Блок аддона забирает предмет раньше, чем тот откроет своё окно.
+    if !sneaking && crate::api::clicks::taken(&state, &held) { return true; }
     if crate::schematics::takes(&state,sneaking){crate::schematic_ui::remember(click.pos);return true;}
     if crate::toolbox::client_click(&state,sneaking,click.pos) { return true; }
     if crate::clipboard::client_click(host, click, &state, &held, sneaking) { return true; }

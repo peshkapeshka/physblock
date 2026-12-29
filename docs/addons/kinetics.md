@@ -30,6 +30,17 @@ KineticBlock::new("mymod:doubler").shape(|s| {
 })
 ```
 
+Редуктор — блок с валами по разным осям. `Shape::sides(ось, |сторона| k)` спрашивает про каждую из шести сторон,
+во сколько раз её вал быстрее блока; 0 — вала нет. Редуктор, где все четыре боковых вала крутятся, если смотреть
+вдоль осей, в одну сторону:
+
+```rust
+KineticBlock::new("mymod:gearbox").shape(|s| {
+    let axis = s.axis().unwrap_or(Axis::Y);
+    Shape::sides(axis, |d| if Axis::of(d) == axis { 0.0 } else { side_sign(d) })   // +1 для востока, верха и юга, иначе −1
+})
+```
+
 `.cog(Cog::Small)` и `.cog(Cog::Large)` добавляют зубья вокруг оси: цепляются и друг за друга, и за шестерни Create.
 
 `.outer_cog(|state| k)` — малая шестерня снаружи, которая крутится отдельно от вала: в `k` раз быстрее его, 0 —
@@ -46,6 +57,7 @@ KineticBlock::new("mymod:doubler").shape(|s| {
 
 * `.stress_impact(su)` — сколько блок занимает за 1 об/мин.
 * `.stress_capacity(su)` — сколько даёт источник за 1 об/мин.
+* `.stress_by(|s| (нагрузка, мощность))` — то и другое по состоянию блока: аккумулятор, который то берёт, то отдаёт.
 * `.generates(|state| rpm)` — блок сам крутит сеть; 0 — не крутит.
 * `.minimum_speed(rpm)` — ниже неё игрок видит предупреждение. Остановить машину должны вы сами.
 
@@ -56,6 +68,9 @@ kinetics::set_generated_speed(&*host, e.pos, 48.0);
 kinetics::set_stress_capacity(&*host, e.pos, 32.0);
 kinetics::set_stress_impact(&*host, e.pos, 2.0);
 ```
+
+`.hand_crank()` — рукоятка: ПКМ полсекунды крутит сеть со скоростью 32 вокруг `facing`, с Shift — обратно, со звуком и
+голодом, как у Create.
 
 Эти значения не сохраняются в мире: после загрузки задайте их снова, проще всего — каждый тик.
 
@@ -69,7 +84,8 @@ kinetics::set_stress_impact(&*host, e.pos, 2.0);
 | сервер | `kinetics::speed(&*host, pos)`, `kinetics::network(&*host, pos)` (`stress`, `capacity`, `overstressed()`) |
 | клиент | `kinetics::client_speed(pos)`, `kinetics::client_network(pos)` |
 
-Скорость перегруженной сети — 0.
+Скорость перегруженной сети — 0. `kinetics::network_blocks(&*host, pos)` — клетки всех блоков этой сети; перебор
+долгий, зовите его, когда нагрузка или мощность изменились.
 
 ## Вид
 
@@ -107,6 +123,8 @@ let _ = r.block_entity_part(&kind, Sifter);
 `api::draw`: `load_model` в `register`, затем `model`, `model_up`, `model_south`, `spin`,
 `tinted` — модель с цветом, `flat` — то же без затенения (лампочки, линзы).
 
+`kinetics::cog_at(level, pos)` — есть ли у соседа зубья, большие или малые, и вокруг какой оси.
+
 `kinetics::shaft_towards(level, pos, side)` — выходит ли у соседа вал на эту сторону: пригодится при установке блока.
 
 ## Второй вал
@@ -114,6 +132,20 @@ let _ = r.block_entity_part(&kind, Sifter);
 `.second_shaft(|state| Shape::one(…), ёмкость)` — ещё один вал того же блока со своей сетью: блок берёт вращение
 первым валом и отдаёт вторым. Скорость второго задаёт `kinetics::set_second_speed`, на первый она не влияет.
 Деталь, которая крутится со вторым валом, — `Part::south("mymod:block/shaft_end").second()`.
+
+Второй вал может идти и по другой оси. С нулевой ёмкостью он просто проходит насквозь — так два вала скрещиваются в
+одной клетке и не мешают друг другу:
+
+```rust
+KineticBlock::new("mymod:cross").shape(|_| Shape::through(Axis::X)).second_shaft(|_| Shape::through(Axis::Z), 0.0)
+```
+
+## Цепь
+
+`.chain()` — блок сцепляется цепью, как цепной привод, со своими и с приводами Create. Ему нужны свойства `axis`,
+`axis_along_first` и `part` (`none`, `start`, `middle`, `end`). Состояние для установки даёт
+`kinetics::chain_placement(level, pos, state)`, а в `update_shape` верните `kinetics::chain_update(level, e)`. С `.cog(…)`
+соседи, не связанные цепью, сцепляются зубьями.
 
 ## Следящий подшипник
 

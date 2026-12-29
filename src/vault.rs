@@ -13,7 +13,7 @@
 //! в тике блока.
 
 use super::*;
-use mod_api::{BlockPart, HostSide, HostTransaction, InteractionResult, ItemPart, UseOnEvent, ItemResource, ItemStack, ResourceHandler, Transaction, ITEMS};
+use mod_api::{BlockPart, HostSide, HostTransaction, InteractionResult, ItemPart, UseOnEvent, ItemResource, ItemStack, ResourceHandler, Tag, Transaction, ITEMS};
 use std::collections::VecDeque;
 
 pub(crate) const VAULT: &str = "create:item_vault";
@@ -29,18 +29,44 @@ fn capacity() -> usize {
     (cfg::VAULT_CAPACITY.get() as u32).min(slots()) as usize
 }
 
-/// Ось длины и ось «столбцов» сечения.
-fn dirs(axis: char) -> (IVec3, IVec3) {
-    if axis == 'z' { (IVec3::Z, IVec3::X) } else { (IVec3::X, IVec3::Z) }
+/// Хранилище Create или стоячее хранилище аддона (`api::storage::silo`).
+pub(crate) fn is_vault(block: &str) -> bool {
+    block == VAULT || crate::api::storage::is_silo(block)
+}
+
+fn axis_of(state: &str) -> char {
+    match kinetics::prop(state, "axis") {
+        Some("z") => 'z',
+        _ if kinetics::block_of(state) != VAULT => 'y',
+        _ => 'x',
+    }
+}
+
+/// Ось длины, ось «столбцов» и ось «рядов» сечения.
+fn dirs(axis: char) -> [IVec3; 3] {
+    match axis {
+        'z' => [IVec3::Z, IVec3::X, IVec3::Y],
+        'y' => [IVec3::Y, IVec3::Z, IVec3::X],
+        _ => [IVec3::X, IVec3::Z, IVec3::Y],
+    }
+}
+
+/// Состояние блока на своём месте конструкции.
+fn placed(block: &str, axis: char, col: i32, row: i32, width: i32, part: &str) -> String {
+    let axis = if block == VAULT { format!("axis={axis},") } else { String::new() };
+    format!("{block}[{axis}col={col},large={},part={part},row={row},width={width}]", width > 2)
 }
 
 fn num(s: &str, k: &str) -> i32 {
     kinetics::prop(s, k).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
+fn vault_state(s: Option<String>) -> Option<String> {
+    s.filter(|s| is_vault(kinetics::block_of(s)))
+}
+
 fn state_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Option<String> {
-    let s = level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b))?;
-    (kinetics::block_of(&s) == VAULT).then_some(s)
+    vault_state(level.block_state(host, p.to_array()).and_then(|b| host.block_state_string(b)))
 }
 
 /// Блоки конструкции с `p` (по свойствам блоков), по порядку инвентаря: вдоль оси, потом по
@@ -50,15 +76,19 @@ pub(crate) fn group_of(host: &dyn Host, level: LevelRef, p: IVec3) -> Vec<IVec3>
 }
 
 fn group(host: &dyn Host, level: LevelRef, p: IVec3) -> Vec<IVec3> {
-    let Some(s) = state_at(host, level, p) else { return Vec::new() };
-    let axis = if kinetics::prop(&s, "axis") == Some("z") { 'z' } else { 'x' };
-    let (l, c) = dirs(axis);
+    group_by(&|q| state_at(host, level, q), p)
+}
+
+fn group_by(state_at: &dyn Fn(IVec3) -> Option<String>, p: IVec3) -> Vec<IVec3> {
+    let Some(s) = state_at(p) else { return Vec::new() };
+    let axis = axis_of(&s);
+    let [l, c, up] = dirs(axis);
     let w = num(&s, "width").clamp(1, 3);
-    let origin = p - c * num(&s, "col").clamp(0, w - 1) - IVec3::Y * num(&s, "row").clamp(0, w - 1);
-    let axis_name = if axis == 'z' { "z" } else { "x" };
+    let origin = p - c * num(&s, "col").clamp(0, w - 1) - up * num(&s, "row").clamp(0, w - 1);
+    let block = kinetics::block_of(&s);
     let member = |q, row, col| {
-        state_at(host, level, q).filter(|s| {
-            kinetics::prop(s, "axis") == Some(axis_name) && num(s, "width") == w && num(s, "row") == row && num(s, "col") == col
+        state_at(q).filter(|s| {
+            kinetics::block_of(s) == block && axis_of(s) == axis && num(s, "width") == w && num(s, "row") == row && num(s, "col") == col
         })
     };
     // Начало и конец по длине. Швы соседних конструкций не продолжают группу.
@@ -84,7 +114,7 @@ fn group(host: &dyn Host, level: LevelRef, p: IVec3) -> Vec<IVec3> {
         let part_at_slice = part(first + l * i);
         for row in 0..w {
             for col in 0..w {
-                let q = first + l * i + IVec3::Y * row + c * col;
+                let q = first + l * i + up * row + c * col;
                 if member(q, row, col).is_some_and(|state| {
                     kinetics::prop(&state, "part").unwrap_or("single") == part_at_slice.as_deref().unwrap_or("single")
                 }) {
@@ -108,13 +138,12 @@ const MAX_SCAN: usize = 512;
 /// Пересобрать конструкции из соседних блоков с той же осью (`ConnectivityHandler`):
 /// от угла с наименьшими координатами — самое широкое сечение, потом длина до 3 ширин.
 fn reform(level: &mut dyn mod_api::LevelWriteHost, p: IVec3) {
-    let at = |level: &dyn mod_api::LevelWriteHost, q: IVec3| {
-        level.block_state(q.to_array()).and_then(|b| level.state_string(b)).filter(|s| kinetics::block_of(s) == VAULT)
-    };
-    let Some(s) = at(&*level, p) else { return };
-    let axis_name = kinetics::prop(&s, "axis").unwrap_or("x").to_owned();
-    let axis = if axis_name == "z" { 'z' } else { 'x' };
-    let (l, c) = dirs(axis);
+    let any = |level: &dyn mod_api::LevelWriteHost, q: IVec3| level.block_state(q.to_array()).and_then(|b| level.state_string(b));
+    let Some(s) = any(&*level, p).filter(|s| is_vault(kinetics::block_of(s))) else { return };
+    let block = kinetics::block_of(&s);
+    let at = |level: &dyn mod_api::LevelWriteHost, q: IVec3| any(level, q).filter(|s| kinetics::block_of(s) == block);
+    let axis = axis_of(&s);
+    let [l, c, up] = dirs(axis);
     let mut cells = HashSet::from([p]);
     let mut queue = VecDeque::from([p]);
     while let Some(q) = queue.pop_front() {
@@ -123,13 +152,13 @@ fn reform(level: &mut dyn mod_api::LevelWriteHost, p: IVec3) {
             if cells.len() >= MAX_SCAN || cells.contains(&n) {
                 continue;
             }
-            if at(&*level, n).is_some_and(|o| kinetics::prop(&o, "axis").unwrap_or("x") == axis_name) {
+            if at(&*level, n).is_some_and(|o| axis_of(&o) == axis) {
                 cells.insert(n);
                 queue.push_back(n);
             }
         }
     }
-    let key = |q: &IVec3| (q.dot(l), q.y, q.dot(c));
+    let key = |q: &IVec3| (q.dot(l), q.dot(up), q.dot(c));
     let mut order: Vec<IVec3> = cells.iter().copied().collect();
     order.sort_by_key(key);
     let mut taken: HashSet<IVec3> = HashSet::new();
@@ -140,7 +169,7 @@ fn reform(level: &mut dyn mod_api::LevelWriteHost, p: IVec3) {
         }
         let slice_ok = |taken: &HashSet<IVec3>, base: IVec3, w: i32| {
             (0..w).all(|r| (0..w).all(|k| {
-                let q = base + IVec3::Y * r + c * k;
+                let q = base + up * r + c * k;
                 cells.contains(&q) && !taken.contains(&q)
             }))
         };
@@ -153,9 +182,9 @@ fn reform(level: &mut dyn mod_api::LevelWriteHost, p: IVec3) {
             let part = if len == 1 { "single" } else if i == 0 { "start" } else if i == len - 1 { "end" } else { "middle" };
             for r in 0..w {
                 for k in 0..w {
-                    let q = o + l * i + IVec3::Y * r + c * k;
+                    let q = o + l * i + up * r + c * k;
                     taken.insert(q);
-                    want.push((q, format!("{VAULT}[axis={axis_name},col={k},large={},part={part},row={r},width={w}]", w > 2)));
+                    want.push((q, placed(block, axis, k, r, w, part)));
                 }
             }
         }
@@ -173,7 +202,109 @@ fn reform(level: &mut dyn mod_api::LevelWriteHost, p: IVec3) {
     }
 }
 
-static VAULT_KEY: std::sync::OnceLock<mod_api::BlockKey> = std::sync::OnceLock::new();
+static KEYS: Mutex<Vec<(String, mod_api::BlockKey)>> = Mutex::new(Vec::new());
+
+fn key_of(block: &str) -> Option<mod_api::BlockKey> {
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(id, _)| id == block).map(|(_, k)| k.clone())
+}
+
+// ───────────────────────── компаратор ─────────────────────────
+
+/// Размер стопки по предмету: `analog_output` спросить его у игры не может.
+static STACKS: Mutex<Option<HashMap<String, u32>>> = Mutex::new(None);
+/// Клетки, где содержимое менялось: соседям скажет ближайший тик, уже после транзакции.
+static CHANGED: Mutex<Vec<(String, IVec3)>> = Mutex::new(Vec::new());
+/// Последний объявленный сигнал хранилища по его первой клетке.
+static SIGNALS: Mutex<Option<HashMap<(String, IVec3), (usize, i32)>>> = Mutex::new(None);
+
+/// `ItemHelper.calcRedstoneFromInventory`: `stacks` — (сколько, предел) занятых мест из `slots`.
+fn redstone(slots: usize, stacks: &[(u32, u32)]) -> i32 {
+    if slots == 0 || stacks.is_empty() {
+        return 0;
+    }
+    let full: f32 = stacks.iter().map(|&(n, max)| n as f32 / max.max(1) as f32).sum::<f32>() / slots as f32;
+    (full * 14.0).floor() as i32 + 1
+}
+
+fn stacks_in(data: &mod_api::Compound) -> Vec<(u32, u32)> {
+    let Some(Tag::List(items)) = data.get(&"Items".into()) else { return Vec::new() };
+    let known = STACKS.lock().unwrap_or_else(|e| e.into_inner());
+    let int = |t: Option<&Tag>| match t {
+        Some(Tag::Int(v)) => Some(*v as u32),
+        Some(Tag::Byte(v)) => Some(*v as u32),
+        _ => None,
+    };
+    items
+        .iter()
+        .map(|t| {
+            let own = t.get("components").and_then(|c| int(c.get("minecraft:max_stack_size")));
+            let usual = match t.get("id") {
+                Some(Tag::String(id)) => known.as_ref().and_then(|k| k.get(&id.to_string_lossy()).copied()),
+                _ => None,
+            };
+            (int(t.get("count")).unwrap_or(1), own.or(usual).unwrap_or(64))
+        })
+        .collect()
+}
+
+fn touched(host: &dyn Host, level: LevelRef, p: IVec3) {
+    if let Some(dim) = level.dimension().id(host) {
+        let mut changed = CHANGED.lock().unwrap_or_else(|e| e.into_inner());
+        if !changed.iter().any(|(d, q)| *q == p && *d == dim) {
+            changed.push((dim, p));
+        }
+    }
+}
+
+/// `ItemVaultBlockEntity.updateComparators`: сигнал сменился — сказать у каждого блока хранилища.
+pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef) {
+    {
+        let mut known = STACKS.lock().unwrap_or_else(|e| e.into_inner());
+        if known.is_none() {
+            *known = Some(host.item_ids().into_iter().filter_map(|id| Some((id.to_string(), host.max_stack_size(host.item_key(&id)?)?))).collect());
+        }
+    }
+    let mine: Vec<IVec3> = {
+        let mut changed = CHANGED.lock().unwrap_or_else(|e| e.into_inner());
+        let (mine, rest) = std::mem::take(&mut *changed).into_iter().partition(|(d, _)| d == dim);
+        *changed = rest;
+        let mine: Vec<(String, IVec3)> = mine;
+        mine.into_iter().map(|(_, p)| p).collect()
+    };
+    let mut seen: HashSet<IVec3> = HashSet::new();
+    for p in mine {
+        if seen.contains(&p) {
+            continue;
+        }
+        let cells = group(&*host, level, p);
+        seen.extend(cells.iter().copied());
+        let Some(&first) = cells.first() else { continue };
+        let mut stacks = Vec::new();
+        for q in &cells {
+            if let Some(d) = host.block_entity(level, q.to_array()).and_then(|be| be.data(&*host)) {
+                stacks.extend(stacks_in(&d));
+            }
+        }
+        let now = (cells.len(), redstone(cells.len() * capacity(), &stacks));
+        let mut signals = SIGNALS.lock().unwrap_or_else(|e| e.into_inner());
+        if signals.get_or_insert_default().insert((dim.to_owned(), first), now) == Some(now) {
+            continue;
+        }
+        drop(signals);
+        for q in cells {
+            if let Some(id) = level.block_state(&*host, q.to_array()) {
+                let _ = level.update_neighbors(host, q.to_array(), id, mod_api::NeighbourUpdate::OutputSignal);
+            }
+        }
+    }
+}
+
+/// Мир закрыт.
+pub(crate) fn clear() {
+    CHANGED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *SIGNALS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *STACKS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
 
 /// Общий инвентарь хранилища.
 struct Combined {
@@ -223,7 +354,10 @@ impl ResourceHandler<ItemResource> for Combined {
             return 0;
         }
         match be.set_item_slot(host, tx, i, Some(s)) {
-            Ok(true) => n,
+            Ok(true) => {
+                touched(&*host, self.level, self.cells[index / capacity()]);
+                n
+            }
             _ => 0,
         }
     }
@@ -244,7 +378,10 @@ impl ResourceHandler<ItemResource> for Combined {
             Some(h)
         };
         match be.set_item_slot(host, tx, i, new) {
-            Ok(true) => n,
+            Ok(true) => {
+                touched(&*host, self.level, self.cells[index / capacity()]);
+                n
+            }
             _ => 0,
         }
     }
@@ -257,6 +394,10 @@ impl BlockPart for Vault {
     /// `ItemVaultBlock.getStateForPlacement`: ось хранилища, по которому кликнули (без Shift),
     /// иначе — по взгляду игрока.
     fn state_for_placement(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+        let own = level.state_string(e.state)?;
+        if kinetics::block_of(&own) != VAULT {
+            return level.block_state_id(&placed(kinetics::block_of(&own), 'y', 0, 0, 1, "single")).map(Some);
+        }
         let c = e.context;
         let clicked = [c.hit_pos.x, c.hit_pos.y, c.hit_pos.z];
         let from_clicked = (!c.sneaking)
@@ -275,15 +416,12 @@ impl BlockPart for Vault {
     /// Рядом поставили или убрали хранилище — пересобрать в тике.
     fn update_shape(&self, level: &mut dyn mod_api::LevelTicksHost, e: &mut mod_api::UpdateShapeEvent) -> Option<mod_api::BlockState> {
         let s = level.state_string(e.state)?;
-        if kinetics::block_of(&s) != VAULT {
-            return None;
-        }
         let other = level.state_string(e.neighbour).unwrap_or_default();
         let joined = num(&s, "width") > 1 || kinetics::prop(&s, "part").is_some_and(|p| p != "single");
-        if (kinetics::block_of(&other) == VAULT || joined)
-            && let Some(key) = VAULT_KEY.get()
+        if (kinetics::block_of(&other) == kinetics::block_of(&s) || joined)
+            && let Some(key) = key_of(kinetics::block_of(&s))
         {
-            level.schedule_block_tick([e.pos.x, e.pos.y, e.pos.z], key.clone(), 1);
+            level.schedule_block_tick([e.pos.x, e.pos.y, e.pos.z], key, 1);
         }
         None
     }
@@ -291,7 +429,21 @@ impl BlockPart for Vault {
     fn tick_block(&self, level: &mut dyn mod_api::LevelWriteHost, e: &mut mod_api::TickBlockEvent) -> mod_api::Flow {
         let p = IVec3::new(e.pos.x, e.pos.y, e.pos.z);
         reform(level, p);
+        // Состав хранилища сменился, а с ним и заполненность.
+        CHANGED.lock().unwrap_or_else(|e| e.into_inner()).push((e.dimension.key().id().to_owned(), p));
         mod_api::Flow::Cancel
+    }
+
+    fn has_analog_output(&self, _level: &dyn mod_api::LevelHost, e: &mut mod_api::HasAnalogOutputEvent) {
+        e.output = true;
+    }
+
+    /// `ItemVaultBlock.getAnalogOutputSignal`: заполненность всего хранилища.
+    fn analog_output(&self, level: &dyn mod_api::LevelHost, e: &mut mod_api::AnalogOutputEvent) {
+        let at = |q: IVec3| vault_state(level.block_state(q.to_array()).and_then(|b| level.state_string(b)));
+        let cells = group_by(&at, IVec3::new(e.pos.x, e.pos.y, e.pos.z));
+        let stacks: Vec<_> = cells.iter().filter_map(|q| level.block_entity_data_at(q.to_array())).flat_map(|d| stacks_in(&d)).collect();
+        e.output = redstone(cells.len() * capacity(), &stacks);
     }
 
     /// Сломан игроком: содержимое этого блока выпадает (`ItemHelper.dropContents`).
@@ -303,8 +455,23 @@ impl BlockPart for Vault {
     }
 }
 
-/// Хранилищем по торцу конструкции шириной 2–3 — сразу целый слой (`ItemVaultItem.tryMultiPlace`).
-struct VaultItem;
+/// Хранилищем или баком по торцу конструкции шириной 2–3 — сразу целый слой (`tryMultiPlace` у
+/// `ItemVaultItem`, `FluidTankItem`).
+pub(crate) struct LayerItem;
+
+/// Стороны конструкции — вдоль, по столбцам, по рядам — и её концы в этой клетке: начало и конец.
+fn section(state: &str) -> Option<([IVec3; 3], bool, bool)> {
+    let block = kinetics::block_of(state);
+    if is_vault(block) {
+        let part = kinetics::prop(state, "part");
+        return Some((dirs(axis_of(state)), matches!(part, Some("single" | "start")), matches!(part, Some("single" | "end"))));
+    }
+    crate::fluids::is_tank(block).then(|| {
+        let f = crate::fluids::frame(state);
+        let on = |k| kinetics::prop(state, k) == Some("true");
+        ([f.along, f.across, f.up], on(f.start), on(f.end))
+    })
+}
 
 fn replaceable(s: &str) -> bool {
     matches!(
@@ -315,31 +482,25 @@ fn replaceable(s: &str) -> bool {
 
 /// Подбирает клетки слоя, если клик пришёлся именно на торец конструкции.
 pub(crate) fn end_click(state: &str, held: &str, sneaking: bool, face: IVec3) -> bool {
-    if sneaking || held != VAULT || kinetics::block_of(state) != VAULT || num(state, "width") <= 1 {
+    if sneaking || kinetics::block_of(state) != held || num(state, "width") <= 1 {
         return false;
     }
-    let (axis, _) = dirs(if kinetics::prop(state, "axis") == Some("z") { 'z' } else { 'x' });
-    match kinetics::prop(state, "part") {
-        Some("single") => face == axis || face == -axis,
-        Some("end") => face == axis,
-        Some("start") => face == -axis,
-        _ => false,
-    }
+    section(state).is_some_and(|([along, ..], start, end)| end && face == along || start && face == -along)
 }
 
 pub(crate) fn placement_layer(
     host: &dyn Host, level: LevelRef, pos: IVec3, state: &str, face: IVec3, available: u32,
 ) -> Option<(IVec3, Vec<IVec3>)> {
-    let (_, across) = dirs(if kinetics::prop(state, "axis") == Some("z") { 'z' } else { 'x' });
+    let ([_, across, up], ..) = section(state)?;
     let w = num(state, "width").clamp(1, 3);
-    let plane = pos + face - across * num(state, "col") - IVec3::Y * num(state, "row");
+    let plane = pos + face - across * num(state, "col") - up * num(state, "row");
     let clicked_target = pos + face;
     let mut todo = Vec::new();
     for row in 0..w {
         for col in 0..w {
-            let q = plane + IVec3::Y * row + across * col;
+            let q = plane + up * row + across * col;
             let st = level.block_state(host, q.to_array()).and_then(|b| host.block_state_string(b))?;
-            if kinetics::block_of(&st) == VAULT && q != clicked_target {
+            if kinetics::block_of(&st) == kinetics::block_of(state) && q != clicked_target {
                 continue;
             }
             if !replaceable(&st) {
@@ -352,23 +513,29 @@ pub(crate) fn placement_layer(
 }
 
 #[mod_api::horizon_part]
-impl ItemPart for VaultItem {
+impl ItemPart for LayerItem {
     fn use_on(&self, host: HostSide, e: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
         let HostSide::Server(host) = host else { return None };
         let player = host.player(e.player)?;
         let ent = player.entity();
         let level = ent.level(host)?;
         let pos = IVec3::from_array(e.pos);
-        let state = state_at(host, level, pos)?;
+        let state = level.block_state(host, e.pos).and_then(|b| host.block_state_string(b))?;
         let face = IVec3::from_array(e.face);
-        if !end_click(&state, VAULT, create::sneaking(host, e.player_entity_id), face) || player.may_build(host) == Some(false) {
+        let held = e.stack.item().id(host).to_string();
+        if !end_click(&state, &held, create::sneaking(host, e.player_entity_id), face) || player.may_build(host) == Some(false) {
             return None;
         }
         let creative = player.is_creative(host) == Some(true);
         let available = if creative { u32::MAX } else { e.stack.count() };
         let (plane, todo) = placement_layer(host, level, pos, &state, face, available)?;
-        let axis = kinetics::prop(&state, "axis").unwrap_or("x");
-        let id = host.block_state_id(&format!("{VAULT}[axis={axis},col=0,large=false,part=single,row=0,width=1]"))?;
+        let tank = crate::fluids::is_tank(&held);
+        let one = if tank {
+            crate::fluids::fresh(&held, kinetics::prop(&state, "axis").unwrap_or("y"))
+        } else {
+            placed(&held, axis_of(&state), 0, 0, 1, "single")
+        };
+        let id = host.block_state_id(&one)?;
         let clicked_target = pos + face;
         if !matches!(level.set_block(host, clicked_target.to_array(), id, BlockUpdateFlags::CLIENTS | BlockUpdateFlags::NEIGHBORS), Ok(true)) {
             return None;
@@ -383,7 +550,8 @@ impl ItemPart for VaultItem {
             let _ = mod_api::LivingRef::new(ent).set_hand_item(host, e.hand, e.stack.clone().shrink(placed));
         }
         let at = (plane.as_dvec3() + 0.5).to_array();
-        let _ = level.play_sound(host, "minecraft:block.netherite_block.place", at, mod_api::SoundSource::Blocks, 1.0, 0.8);
+        let sound = if tank { "minecraft:block.copper.place" } else { "minecraft:block.netherite_block.place" };
+        let _ = level.play_sound(host, sound, at, mod_api::SoundSource::Blocks, 1.0, 0.8);
         Some(InteractionResult::SuccessServer)
     }
 }
@@ -408,10 +576,14 @@ pub(crate) fn drop_contents(host: &mut dyn ServerHost, level: LevelRef, p: IVec3
 
 pub(crate) fn register(r: &mut dyn Registrar) {
     let _ = SLOTS.set(20.max(cfg::largest("vaultCapacity") as u32).min(2048));
-    let ty = r.block_entity_type("create:item_vault").blocks(&[VAULT]).build();
-    let _ = ty;
-    let key = r.block_key(VAULT);
-    let _ = VAULT_KEY.set(key.clone());
+    add(r, VAULT);
+}
+
+/// Завести хранилище `id`; аддоны — через `api::storage::silo`.
+pub(crate) fn add(r: &mut dyn Registrar, id: &str) {
+    let _ = r.block_entity_type(id).blocks(&[id]).build();
+    let key = r.block_key(id);
+    KEYS.lock().unwrap_or_else(|e| e.into_inner()).push((id.to_owned(), key.clone()));
     // Слоты блока; снаружи — только общий инвентарь (ниже), не слоты одного блока.
     r.block_container(
         &key,
@@ -427,6 +599,35 @@ pub(crate) fn register(r: &mut dyn Registrar) {
         Some(Box::new(Combined { level: side.level, cells }) as Box<dyn ResourceHandler<ItemResource>>)
     });
     let _ = r.block_part(key, Vault);
-    let item = r.item_key(VAULT);
-    r.item_part(item, VaultItem);
+    let item = r.item_key(id);
+    r.item_part(item, LayerItem);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silos_grow_upwards_and_vaults_sideways() {
+        assert_eq!(placed(VAULT, 'z', 1, 0, 3, "end"), "create:item_vault[axis=z,col=1,large=true,part=end,row=0,width=3]");
+        let silo = placed("mymod:silo", 'y', 0, 1, 2, "start");
+        assert_eq!(silo, "mymod:silo[col=0,large=false,part=start,row=1,width=2]");
+        assert_eq!(dirs(axis_of(&silo))[0], IVec3::Y);
+        assert_eq!(dirs(axis_of(&placed(VAULT, 'x', 0, 0, 1, "single")))[0], IVec3::X);
+    }
+
+    #[test]
+    fn comparator_reads_how_full_the_vault_is() {
+        assert_eq!(redstone(20, &[]), 0);
+        assert_eq!(redstone(20, &[(1, 64)]), 1);
+        assert_eq!(redstone(20, &vec![(64, 64); 10]), 8);
+        assert_eq!(redstone(2, &[(1, 1), (16, 16)]), 15);
+    }
+
+    #[test]
+    fn layers_go_on_the_ends_only() {
+        let start = placed(VAULT, 'x', 0, 0, 2, "start");
+        assert!(end_click(&start, VAULT, false, IVec3::NEG_X) && !end_click(&start, VAULT, false, IVec3::X));
+        assert!(!end_click(&start, VAULT, true, IVec3::NEG_X) && !end_click(&start, "create:chute", false, IVec3::NEG_X));
+    }
 }

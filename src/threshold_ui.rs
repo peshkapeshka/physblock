@@ -63,11 +63,12 @@ impl View {
         }
     }
     /// `ThresholdSwitchBlockEntity.format`; `n` — в штуках или мБ.
-    fn format(&self, host: &dyn ClientHost, n: i32) -> String {
+    fn format(&self, host: &dyn ClientHost, target: &str, n: i32) -> String {
         let suffix = match self.st.reading.kind {
             Kind::Unsupported => return String::new(),
             Kind::Fluid => "buckets",
             Kind::Pulley => return arg(host, "gui.threshold_switch.pulley_y_level", &[&n.to_string()]),
+            Kind::Addon => return format!("{n} {}", crate::api::threshold::unit(target).and_then(|k| host.translate(k)).unwrap_or_default()),
             Kind::Items if self.st.stacks => "stacks",
             Kind::Items => "items",
         };
@@ -239,7 +240,7 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
     let hover = |a, b, w, h| inside(v.at, m, a, b, w, h);
     for (upper, offset, n, sign) in [(true, 0., st.high, "≥"), (false, 24., st.low, "≤")] {
         draw.sprite(bg, [0., if items { 105. } else { 129. }, 115., 22.], [x + 44., y + 21. + offset, 115., 22.], None);
-        let value = if items { format!("{}", n / v.step()) } else { v.format(host, n) };
+        let value = if items { format!("{}", n / v.step()) } else { v.format(host, &target, n) };
         draw.text(&format!("{sign} {value}"), [x + 53., y + 28. + offset], 0xffffffff, true);
         if items {
             draw.text(&tr(host, if st.stacks { "schedule.condition.threshold.stacks" } else { "schedule.condition.threshold.items" }), [x + 105., y + 28. + offset], 0xffffffff, true);
@@ -286,8 +287,8 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
             if r.kind == Kind::Unsupported {
                 tip.push(paint(tr(host, "gui.threshold_switch.incompatible"), "gray"));
             } else {
-                tip.push(paint(arg(host, "gui.threshold_switch.currently", &[&v.format(host, r.count)]), "dark_aqua"));
-                let max = v.format(host, r.max);
+                tip.push(paint(arg(host, "gui.threshold_switch.currently", &[&v.format(host, &target, r.count)]), "dark_aqua"));
+                let max = v.format(host, &target, r.max);
                 tip.push(paint(
                     if r.min / v.step() == 0 {
                         arg(host, "gui.threshold_switch.range_max", &[&max])

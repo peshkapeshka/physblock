@@ -27,6 +27,17 @@ let fits = storage::room(host, level, pos, None, &stack);                     //
 let got = storage::extract(host, level, pos, None, 16, |host, s| s.item().id(host).as_str() == "minecraft:coal");
 ```
 
+Лежачий жидкостный бак — `api::fluids::lying_tank(r, "mymod:tank", LyingTank::default())`: трубы, ведро, ключ,
+компаратор и паровой котёл работают как у `create:fluid_tank`. `heat` и `power` ослабляют котёл из такого бака.
+
+Стоячее хранилище (как `create:item_vault`, но вверх) — `storage::silo(r, "mymod:silo")`. Состояния: `width`, `col`, `row`,
+`part`, `large`; какие у них значения, написано у функции. Жёлоб со своей обшивкой и порцией —
+`api::chutes::register(r, "mymod:chute", 64, "mymod:casing")`; свойства и формы блока возьмите из
+`data/create/horizon/block/chute.json`.
+
+Блок, который отдаёт чужое хранилище, а не своё: возможность `ITEMS` заводите сами, а `storage::window("mymod:port", |state| стороны)`
+скажет упаковщику, чей это склад. `storage::beside` в `on_block_placed_by` подскажет, с какой стороны у нового блока есть хранилище.
+
 Свою блок-сущность в её собственном тике читайте через `e.entity`, а не через `storage`: движок её в это время не отдаёт.
 
 ## Механическая рука — `api::arm`
@@ -34,6 +45,24 @@ let got = storage::extract(host, level, pos, None, 16, |host, s| s.item().id(hos
 ```rust
 arm::point("mymod:sifter", |_| Some(ArmPoint::top()));
 arm::point("mymod:furnace", |s| (!s.is("closed")).then(|| ArmPoint::top().deposit_only().target([0.5, 0.8, 0.5])));
+```
+
+Если хранилища у блока нет, а рука должна отдавать ему предмет, как игрок кликом, — `arm::feed`. Последний параметр
+`true` значит «только проверить». Ответ: `None` — не взял, `Some(остаток)` — взял, остаток рука понесёт дальше:
+
+```rust
+arm::feed("mymod:furnace", |host, level, pos, stack, simulate| fuel(host, level, pos, stack, simulate).then(|| stack.clone().shrink(1)));
+```
+
+## Пороговый переключатель — `api::threshold`
+
+За хранилищами предметов и жидкостей переключатель следит сам. Блоку с другим показанием нужна запись; второй
+аргумент — ключ перевода единицы измерения:
+
+```rust
+threshold::observable("mymod:boiler", "mymod.unit.bar", |host, level, pos| {
+    Some(threshold::Reading { min: 0, value: pressure(host, level, pos)?, max: 100 })
+});
 ```
 
 ## Гаечный ключ — `api::wrench`
@@ -83,6 +112,8 @@ values::Modes::icons("mode", "mymod.mode")
     .register("mymod:pusher");
 ```
 
+`.towards_front(-5.0)` перед `register` сдвигает окошко на 5 пикселей от лица блока.
+
 Подписи — ключи перевода вашего мода. Окошко видно на гранях, кроме концов вала и лица `facing`. Если блок рисуете вы, а
 не `KineticBlock`, добавьте `values::render(&mut *e.draw, e.pos)` в `block_entity_submit`.
 
@@ -107,6 +138,9 @@ values::Amount {
 `slot` говорит, на какой грани окошко и где его середина. Пока игрок ничего не выбрал, ключа в данных нет — считайте
 значение равным `default`. Рисует окошко тот же `values::render`.
 
+`.register_shown("mymod:burner", |v| format!("{}x", v * v))` вместо `register` сам пишет подпись — для шкалы, где
+показывают не хранимое число.
+
 ### Промежуток времени
 
 `values::Interval` открывает доску «тики, секунды, минуты», как у латунных диодов Create. Окошко лежит на верхней
@@ -119,6 +153,8 @@ values::Interval {
 }
 .register("mymod:timer");
 ```
+
+Окошко на боковых гранях вместо верхней — `.register_at("mymod:timer", slot)`, где `slot` такой же, как у `Amount`.
 
 `zero` — слово вместо нуля, `click` — короткий клик по окошку, `inverts` — копировать ли буфером свойство `inverted`.
 
@@ -138,6 +174,9 @@ filters::Slot {
 .register("mymod:detector");
 ```
 
+У разных граней свои фильтры — `filters::sided("mymod:bridge", |state, face| "ключ данных")`; читать их — `item_under`,
+выбросить при поломке — `drop_under`.
+
 * `filters::item(host, &nbt)` — что лежит в окошке, `filters::test(…)` — проходит ли предмет,
   `filters::fluid(host, &item)` — жидкость в предмете.
 * В `block_entity_update_tag` отдайте клиенту `filters::saved(&nbt)`, в `block_entity_submit`
@@ -146,8 +185,9 @@ filters::Slot {
 ## Корпус на вал — `api::encasing`
 
 `encasing::shaft("mymod:casing", "mymod:encased_shaft", None)` — клик предметом по валу Create ставит ваш блок с той же
-осью; ключ с Shift возвращает вал. С `Some("mymod:casing")` предмет тратится и возвращается при снятии. Имя блока должно
-кончаться на `_encased_shaft`.
+осью; ключ с Shift возвращает вал. С `Some("mymod:casing")` предмет тратится и возвращается при снятии.
+
+`encasing::block("mymod:cross", "create:brass_casing", "mymod:brass_cross")` — то же для вашего `KineticBlock` вместо вала.
 
 ## Нагрев — `api::heat`
 
@@ -201,6 +241,14 @@ display::choice("mymod:gauge", "mymod.display.gauge", "GaugeSelection", &["mymod
     |host, level, pos, chosen| read(host, level, pos, chosen));
 ```
 
+`display::gauge` — то же, но один из вариантов рисует полоску заполнения. Его номер и доля 0…1 идут перед функцией
+строки:
+
+```rust
+display::gauge("mymod:tank", "mymod.display.tank", "Mode", &["mymod.display.number", "mymod.display.bar"], 1,
+    |host, level, pos| fill(host, level, pos), |host, level, pos, _| number(host, level, pos));
+```
+
 Блок может и принимать строки, как табло или табличка:
 
 ```rust
@@ -219,6 +267,8 @@ display::target("mymod:screen", 2, 20,
 ```rust
 clipboard::settings("mymod:gauge", "Gauge", &["high", "low"]);
 ```
+
+`clipboard::page(host, stack)` — строки страницы, открытой на планшете последней.
 
 ПКМ буфером копирует эти ключи из данных блок-сущности, ЛКМ вставляет их в блок с тем же именем настройки. Числа и режимы
 `api::values` копируются без этого.
@@ -264,6 +314,65 @@ links::receiver(r, "mymod:radar", &kind, |h| {
 настроек — `links::range()`. Блоку нужны свойства `facing` и `powered`. Ключи своих данных, нужные клиенту,
 называют в `links::sync(&["Range"])`: свой `block_entity_update_tag` у приёмника не сработает.
 
+## Передатчик редстоун-связи — `api::links::transmitter`
+
+```rust
+let kind = r.block_entity_type("mymod:button").blocks(&["mymod:button"]).build();
+links::transmitter(r, &["mymod:button"], &kind,
+    |state| (!state.is("locked")).then_some([first, second]),
+    |now| Some(if now.state.is("powered") { 15 } else { 0 }));
+```
+
+`Window` — середина окошка в долях клетки и поворот предмета в нём. `None` вместо окошек — они закрыты, вместо
+силы — прежняя сила. Состояние блока связь не меняет. Свои части этого вида подключайте после: клик по окошку — её.
+
+`links::wildcard("mymod:any")` — такой предмет в окошке подходит к любой частоте.
+
+## Аналоговый рычаг — `api::levers`
+
+`levers::analog(r, "mymod:lever", &kind)` — сила 0…15, ручка, индикатор и очки, как у рычага Create; блоку нужен шаблон
+`minecraft:lever`. `levers::settled(nbt)` — сила, которую рычаг уже отдаёт. Вместе с передатчиком — после него.
+
+## Свойства для фильтра атрибутов — `filters::attribute`
+
+```rust
+filters::attribute("mymod:max_damage", filters::Attribute {
+    values: |host, item| vec![host.max_damage(item.item()).unwrap_or(0).to_string()],   // строки для образца
+    applies: |host, item, value| host.max_damage(item.item()).unwrap_or(0).to_string() == value,
+});
+```
+
+Свойство встаёт в конец списка в окне фильтра. Подписи — `create.item_attributes.max_damage` и `….max_damage.inverted`,
+значение подставляется вместо `%1$s`.
+
+## Папки с чертежами — `schematics::folders`
+
+`schematics::folders(5)` — стол видит чертежи в папках внутри `schematics` до пятого уровня, а перо сохраняет туда по
+имени с `/`. Папка `uploaded` и ссылки не читаются.
+
+## Блок аддона в чертеже — `schematics::Rules`
+
+```rust
+schematics::Rules::new()
+    .keep("Instructions")                  // настройка под этим ключом данных
+    .filter("PositiveFilter")              // окошко фильтра
+    .cost(|s| vec![("mymod:board".into(), if s.is("up") { 2 } else { 1 })])
+    .register("mymod:board");
+```
+
+Чертёж хранит только настройки. Частоты связи, материал копикета и `ScrollValue` хранятся сами, материал пушка берёт
+со склада. Без `cost` блок стоит один свой предмет, а блок без предмета пушка пропускает.
+
+## Дополнительные шаги секвенсора — `api::sequencer`
+
+`sequencer::allow(Step::Sustain)` добавляет в окно секвенсорной передачи шаг «крутить до импульса», `Step::Time` — «крутить
+время», `Step::Loop` — «сначала». Без аддона в списке только шаги Create. Подписи —
+`create.gui.sequenced_gearshift.instruction.turn_await`, `turn_time`, `loop` и они же с `.descriptive`.
+
+## Деталь на блоке и ключ — `wrench::detach`
+
+`wrench::detach("mymod:button", |host, u| …)`: ключ снимает с блока деталь, а с Shift потом забирает и сам блок.
+
 ## Клик предметом — `api::clicks`
 
 Если ваш `use_item_on` забирает клик, а в руке может быть блок, клиент успеет предсказать его установку, и блок
@@ -276,9 +385,34 @@ clicks::takes("mymod:hopper", |state, item| !state.is("full") && item == "minecr
 Ванильному предмету, которому вы добавили действие, нужен `clicks::item("minecraft:slime_ball")`: тогда клик им по
 блоку постройки дойдёт до вашего `use_on`. Предметы аддона доходят и так.
 
+По блокам игры на постройке кликает служебный игрок, поэтому окна без блок-сущности (верстак, камнерез) там не
+открываются. `clicks::by_player("minecraft:crafting_table")` отдаёт клик самому игроку.
+
 Предмету, которым блоки не ломают (`canAttackBlock` → `false`), нужен ещё `clicks::no_mining("mymod:gun", false)`: сами
 щелчки вы забираете в `client_click_input`, а удержание левой кнопки по постройке physblock считает сам. `true` — и тогда,
 когда предмет в другой руке.
+
+## Копикет — `api::copycats`
+
+Блок, который принимает вид положенного в него материала. Материал, его возврат, прочность, свет, звук и рисование общие
+с копикетами Create; от вас — из каких брусков он собран. `Piece::new(куда, размер, откуда вырезать)`, всё в шестнадцатых:
+
+```rust
+use physblock::api::copycats::{self, Assist, Copycat, Piece};
+copycats::register(r, "mymod:copycat", vec![(
+    "mymod:copycat_half",
+    Copycat::new(|_, put| {
+        put(Piece::new([0.0, 0.0, 0.0], [16.0, 4.0, 16.0], [0.0, 0.0, 0.0]).skip(&[Direction::Up]));
+        put(Piece::new([0.0, 4.0, 0.0], [16.0, 4.0, 16.0], [0.0, 12.0, 0.0]).skip(&[Direction::Down]));
+    })
+    .covered(|_, side| side != Direction::Up)       // где сплошной сосед закрывает грани
+    .assist(|_| Assist::Around(Axis::Y)),           // клик таким же блоком ставит следующий рядом
+)]);
+```
+
+`turned` и `flipped` поворачивают брусок вместе с вырезом. `grow` добавляет второй предмет в ту же клетку, как у плит, `shed` — снимает
+ключом с Shift одну часть. Предмету, который ставит тот же блок в другом виде, нужен `copycats::item`. В описании блока поставьте
+`occludes: false`, `requires_tool: true`, `dynamic_light: true`, а модель оставьте пустой.
 
 ## Снаряды картофельной пушки — `api::potato`
 

@@ -3,10 +3,10 @@
 //! ConfigureSequencedGearshiftPacket.
 use super::*;
 use crate::createui::{MOD_ID, UI_SEQUENCE, UiMsg};
-use crate::sequencer::{self, BLOCK, Instruction, OPS, Op, Sequence};
+use crate::sequencer::{self, BLOCK, Instruction, Op, Sequence};
 use mod_api::{DrawContext, Text, text::TextStyle};
 
-const TYPES: [&str; 5] = ["turn_angle", "turn_distance", "delay", "await", "end"];
+const TYPES: [&str; 8] = ["turn_angle", "turn_distance", "delay", "await", "end", "turn_await", "turn_time", "loop"];
 const DIRECTIONS: [&str; 4] = ["forward_fast", "forward", "back", "back_fast"];
 const ARROWS: [&str; 4] = [">>", "->", "<-", "<<"];
 const WIDTH: f32 = 173.;
@@ -116,12 +116,14 @@ impl View {
     }
     fn change(&mut self, row: usize, field: Field, dy: i32, shift: bool) -> Option<f32> {
         let i = self.rows[row];
+        let ops = sequencer::available();
         let (old, min, max, sign, step, align) = match field {
-            Field::Type => (i.op as i32, 0, 5, -dy, 5, 5),
+            Field::Type => (ops.iter().position(|o| *o == i.op).unwrap_or(0) as i32, 0, ops.len() as i32, -dy, 5, 5),
             Field::Speed => (i.speed as i32, 0, 4, -dy, 5, 5),
             Field::Value => {
-                let align = [45, 5, 20][i.op as usize];
-                let seconds = i.op == Op::Delay && i.value - i32::from(dy < 0) >= 20;
+                let timed = matches!(i.op, Op::Delay | Op::Time);
+                let align = if timed { 20 } else { [45, 5][i.op as usize] };
+                let seconds = timed && i.value - i32::from(dy < 0) >= 20;
                 let step = if seconds {
                     if shift { 100 } else { 20 }
                 } else if shift {
@@ -148,14 +150,14 @@ impl View {
         }
         match field {
             Field::Type => {
-                let op = OPS[value as usize];
+                let op = ops[value as usize];
                 let mut instruction = op.instruction();
                 instruction.speed = i.speed;
                 if op == Op::End {
                     instruction.value = -1;
                 }
                 self.rows[row] = instruction;
-                if op == Op::End {
+                if op.ends() {
                     self.rows.truncate(row + 1);
                 } else if row + 1 == self.rows.len() && self.rows.len() < 5 {
                     self.rows.push(Op::End.instruction());
@@ -234,7 +236,11 @@ fn tooltip(host: &dyn ClientHost, i: Instruction, field: Field) -> Vec<Text> {
             &format!(
                 "instruction.{}.{}",
                 TYPES[i.op as usize],
-                ["angle", "distance", "duration"][i.op as usize]
+                match i.op {
+                    Op::Angle => "angle",
+                    Op::Distance => "distance",
+                    _ => "duration",
+                }
             ),
         ),
     };
@@ -251,10 +257,11 @@ fn tooltip(host: &dyn ClientHost, i: Instruction, field: Field) -> Vec<Text> {
         tip.push(hint("scrollToModify"));
         tip.push(hint("shiftScrollsFaster"));
     } else {
+        let ops = sequencer::available();
         let (names, current) = if field == Field::Type {
-            (&TYPES[..], i.op as usize)
+            (ops.iter().map(|o| TYPES[*o as usize]).collect(), ops.iter().position(|o| *o == i.op).unwrap_or(0))
         } else {
-            (&DIRECTIONS[..], i.speed)
+            (DIRECTIONS.to_vec(), i.speed)
         };
         for (index, name) in names.iter().enumerate() {
             let key = if field == Field::Type {
@@ -292,7 +299,7 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
         let Some(i) = v.rows.get(row) else {
             continue;
         };
-        let src = [16., 16., 60., 162., 82.][i.op as usize];
+        let src = [16., 16., 60., 162., 82., 16., 16., 82.][i.op as usize];
         draw.sprite(bg, [0., src, 162., 22.], [x, top, 162., 22.], None);
         let label = tr(host, &format!("instruction.{}", TYPES[i.op as usize]));
         draw.text(&label, [x + 36., top + 9.], 0xffffffee, true);
@@ -300,9 +307,9 @@ pub(crate) fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, m: [f32;
         let text = match i.op {
             Op::Angle => format!("{n}°"),
             Op::Distance => format!("{n}m"),
-            Op::Delay if n >= 20 => format!("{}s", n / 20),
-            Op::Delay => format!("{n}t"),
-            _ => continue,
+            Op::Delay | Op::Time if n >= 20 => format!("{}s", n / 20),
+            Op::Delay | Op::Time => format!("{n}t"),
+            _ => String::new(),
         };
         draw.text(
             &text,
@@ -387,7 +394,9 @@ mod tests {
             v.change(1, Field::Value, dy, shift);
             assert_eq!(v.rows[1].value, value);
         }
-        v.change(1, Field::Type, -1, true);
+        // Без Shift: длину списка меняют дополнительные шаги, которые включает соседняя проверка.
+        v.change(1, Field::Type, -1, false);
+        v.change(1, Field::Type, -1, false);
         assert_eq!(v.rows.len(), 2);
         assert_eq!(v.rows[1].op, Op::End);
     }

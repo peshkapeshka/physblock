@@ -241,7 +241,7 @@ fn goggle_info(host: &dyn ClientHost, t: &Target, tip: &mut Tip, width: &dyn Fn(
         }
         return (!tip.lines.is_empty()).then_some(());
     }
-    if block == crate::redstone::ANALOG_LEVER {
+    if crate::redstone::is_lever(&t.state) {
         let v = crate::redstone::client_lever_state(t.real?)?;
         tip.push(0, fill(&tr(host, "tooltip.analogStrength"), WHITE, &[(v.to_string(), WHITE)]));
         return Some(());

@@ -23,7 +23,7 @@ pack)
     exec python3 -I - "$addon" "$3" <<'PY'
 import os, sys, zipfile
 root, out = sys.argv[1:]
-keep = {"Cargo.toml", "Cargo.lock", "horizon-mod.toml", "README.md", "NOTICE", "THIRD_PARTY_NOTICES.md", "src", "assets", "data"}
+keep = {"Cargo.toml", "Cargo.lock", "horizon-mod.toml", "README.md", "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "src", "assets", "data"}
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     for d, dirs, files in os.walk(root):
         dirs[:] = sorted(x for x in dirs if d != root or x in keep)

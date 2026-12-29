@@ -3371,10 +3371,13 @@ mod tests {
                 .add_body(&elev_blocks, DVec3::new(-10.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::X * 20.0, DVec3::ZERO)
                 .unwrap();
             assert!(scene.add_hinge(9, Some(plane), elev, DVec3::new(-10.0, 0.5, 0.5), DVec3::new(1.0, 0.5, 0.5), DVec3::Z));
-            let rad = elev_deg.to_radians();
-            scene.set_hinge_fixed(9, rad, rad, 0.0);
+            // Руль поворачивается плавно, как подшипник в игре: рывок на 27° за один шаг шарнир не принимает.
+            let (target, mut at) = (elev_deg.to_radians(), 0.0_f64);
             let start_y = scene.pose(plane).unwrap().com_world().y;
-            for _ in 0..60 {
+            for _ in 0..70 {
+                let next = at + (target - at).clamp(-0.05, 0.05);
+                scene.set_hinge_fixed(9, at, next, (next - at) / 0.05);
+                at = next;
                 let pose = scene.pose(plane).unwrap();
                 let fwd = pose.rotation * DVec3::X;
                 let air = scene.linvel(plane).dot(fwd);

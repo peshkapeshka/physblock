@@ -153,6 +153,11 @@ pub(crate) fn of(state: &str) -> Option<&'static Copycat> {
 }
 
 #[cfg(test)]
+pub(crate) fn declare(block: &str) {
+    BLOCKS.set(block, Copycat::new(|_, _| {}));
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use Direction::*;

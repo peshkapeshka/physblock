@@ -3,6 +3,7 @@
 //! SchematicAndQuillItem.clampGlueBoxes) and what each block costs (ItemRequirement).
 //! Files of the original mods name some settings differently: `native` and `original` translate.
 use crate::kinetics::{Belt, Part, Slope, block_of, prop};
+use crate::api::schematics as api;
 use crate::{create::GlueBox, schematic_io as io, schematics::Placement};
 use mod_api::{Compound, Host, Tag};
 use rapier3d_f64::glamx::IVec3;
@@ -36,9 +37,7 @@ fn part<'a>(c: &'a Compound, k: &str) -> Option<&'a Compound> {
 fn compound<const N: usize>(rows: [(&str, Tag); N]) -> Tag {
     Tag::Compound(Compound::from_iter(rows.map(|(k, v)| (k.into(), v))))
 }
-fn is_copycat(id: &str) -> bool {
-    matches!(id, "create:copycat_panel" | "create:copycat_step")
-}
+use crate::copycats::is_copycat;
 /// A slot of a filter as `filters::slot_save` keeps it.
 fn slot(c: Option<&Compound>) -> Tag {
     Tag::List(c.filter(|c| string(c, "id").is_some()).cloned().map(Tag::Compound).into_iter().collect())
@@ -225,7 +224,8 @@ pub(crate) fn safe(h: &dyn Host, id: &str, c: &Compound) -> Option<Compound> {
         if matches!(name.as_str(), "front_text" | "back_text") && clicks(v) {
             continue;
         }
-        if WHOLE.contains(&name.as_str()) || FILTERS.contains(&name.as_str()) && ghost(v) {
+        let filter = FILTERS.contains(&name.as_str()) || api::filters(id, &name);
+        if WHOLE.contains(&name.as_str()) || api::keeps(id, &name) || filter && ghost(v) {
             out.insert(k.clone(), v.clone());
         } else if name == "Material" && !is_copycat(id) {
             // Water wheels.
@@ -339,6 +339,7 @@ pub(crate) fn cost(state: &str, item: Option<String>, data: Option<&Compound>) -
     let one = |s: &str| vec![(s.to_owned(), 1)];
     let number = |k: &str| prop(state, k).and_then(|v| v.parse::<u32>().ok()).unwrap_or(1);
     let mut out = match (space, name) {
+        _ if let Some(rows) = api::cost(state) => rows,
         ("create", "metal_girder_encased_shaft") => vec![("create:shaft".into(), 1), ("create:metal_girder".into(), 1)],
         ("create", n) if n.ends_with("_encased_shaft") => one("create:shaft"),
         ("create", n) if n.ends_with("_encased_large_cogwheel") => one("create:large_cogwheel"),
@@ -525,6 +526,25 @@ mod tests {
         let out = safe(&h, "create:analog_lever", &lever).unwrap();
         assert_eq!((out.len(), get(&out, "State")), (1, get(&lever, "State")));
         assert!(safe(&h, "minecraft:chest", &lever).is_none());
+    }
+    #[test]
+    fn addon_blocks_have_their_own_settings_and_price() {
+        api::Rules::new().keep("Steps").filter("Left").cost(|s| vec![("t:tile".into(), if s.is("up") { 2 } else { 1 })]).register("schemtest:tile");
+        let h = mod_api::testing::FakeHost::new();
+        let slot = |id: &str| compound([("id", text(id)), ("count", Tag::Int(1))]);
+        let c = Compound::from_iter([("Steps".into(), Tag::Int(1)), ("Left".into(), slot("minecraft:stone")), ("Items".into(), Tag::Int(2))]);
+        let out = safe(&h, "schemtest:tile", &c).unwrap();
+        assert!(out.len() == 2 && get(&out, "Items").is_none());
+        let c = Compound::from_iter([("Left".into(), slot("create:filter"))]);
+        assert!(safe(&h, "schemtest:tile", &c).is_none());
+        assert_eq!(cost("schemtest:tile[up=true]", None, None), Some(vec![("t:tile".into(), 2)]));
+    }
+    /// Иначе пушка ставила бы материал копикета аддона даром.
+    #[test]
+    fn material_of_an_addon_copycat_is_paid_for() {
+        crate::api::copycats::declare("schemtest:cat");
+        let d = Compound::from_iter([(COPYCAT.into(), text("minecraft:gold_block"))]);
+        assert_eq!(cost("schemtest:cat", Some("schemtest:cat".into()), Some(&d)), Some(vec![("schemtest:cat".into(), 1), ("minecraft:gold_block".into(), 1)]));
     }
     #[test]
     fn a_sign_from_a_file_runs_no_commands() {

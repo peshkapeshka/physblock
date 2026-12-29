@@ -350,6 +350,19 @@ filters::attribute("mymod:max_damage", filters::Attribute {
 `schematics::folders(5)` — стол видит чертежи в папках внутри `schematics` до пятого уровня, а перо сохраняет туда по
 имени с `/`. Папка `uploaded` и ссылки не читаются.
 
+## Блок аддона в чертеже — `schematics::Rules`
+
+```rust
+schematics::Rules::new()
+    .keep("Instructions")                  // настройка под этим ключом данных
+    .filter("PositiveFilter")              // окошко фильтра
+    .cost(|s| vec![("mymod:board".into(), if s.is("up") { 2 } else { 1 })])
+    .register("mymod:board");
+```
+
+Чертёж хранит только настройки. Частоты связи, материал копикета и `ScrollValue` хранятся сами, материал пушка берёт
+со склада. Без `cost` блок стоит один свой предмет, а блок без предмета пушка пропускает.
+
 ## Дополнительные шаги секвенсора — `api::sequencer`
 
 `sequencer::allow(Step::Sustain)` добавляет в окно секвенсорной передачи шаг «крутить до импульса», `Step::Time` — «крутить

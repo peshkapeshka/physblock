@@ -4,8 +4,10 @@ fn physblock_carry(game: &mut Game<'_>) {
     for (state, c) in mod_physblock::client::take_break_fx() {
         use horizon_client::particles::{ParticleOptions, ParticleType};
         let Some(id) = horizon_client::block_sprites::parse_state(game.pack.assets.registry, &state) else { continue };
-        let Some(sprite) = game.pack.render.model_catalog.particle(id).and_then(|l| game.pack.layer_names.get(&l).cloned()) else { continue };
-        let options = ParticleOptions::block(ParticleType::Block, sprite, 0xFF_FFFF);
+        // Спрайт и оттенок выбирает игра, как у блока в мире: у моделей модов часто нет текстуры
+        // `particle`, а мод может подменить крошку своим хуком.
+        let Some((sprite, tint)) = game.debris_material(id, c.map(|x| x.floor() as i32), None) else { continue };
+        let options = ParticleOptions::block(ParticleType::Block, sprite, tint);
         for i in 0..64 {
             let d = [((i & 3) as f64 + 0.5) / 4.0, (((i >> 2) & 3) as f64 + 0.5) / 4.0, (((i >> 4) & 3) as f64 + 0.5) / 4.0];
             let p = [c[0] - 0.5 + d[0], c[1] - 0.5 + d[1], c[2] - 0.5 + d[2]];

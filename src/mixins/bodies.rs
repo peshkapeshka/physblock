@@ -5,7 +5,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
     // Неподвижные модели тела собраны в сетку в его координатах: пока блоки те же, кадру
     // остаётся повернуть её и осветить. Механизмы с настоящей блок-сущностью на участке
     // отдают свои модели видеокарте. По блоку за кадр рисуется только остальное.
-    use mod_physblock::client as body;
+    use mod_physblock::{client as body, joined};
 
     /// Клетка, в которой что-то рисуется каждый кадр.
     #[derive(Clone, Copy)]
@@ -62,6 +62,209 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         }
     }
 
+    /// Блоки тела вокруг грани — для модов, которые сами выбирают её спрайт. Вокруг тела пусто и
+    /// светло: сетка собирается один раз, а мир вокруг летящей постройки всё время другой.
+    struct Around<'a> {
+        cells: &'a std::collections::HashMap<[i32; 3], BlockStateId>,
+        air: mod_api::BlockState,
+    }
+    impl mod_api::BlockAndTintGetter for Around<'_> {
+        fn block_state(&self, pos: [i32; 3]) -> mod_api::BlockState {
+            self.cells.get(&pos).and_then(|&id| api_state(id)).unwrap_or(self.air)
+        }
+        fn fluid_state(&self, _: [i32; 3]) -> Option<mod_api::FluidState> {
+            None
+        }
+        fn brightness(&self, layer: mod_api::LightLayer, _: [i32; 3]) -> i32 {
+            if matches!(layer, mod_api::LightLayer::Sky) { 15 } else { 0 }
+        }
+        fn raw_brightness(&self, _: [i32; 3], sky_darken: i32) -> i32 {
+            (15 - sky_darken).max(0)
+        }
+        fn can_see_sky(&self, _: [i32; 3]) -> bool {
+            true
+        }
+        fn shade(&self, face: mod_api::Direction) -> f32 {
+            match face {
+                mod_api::Direction::Down => 0.5,
+                mod_api::Direction::Up => 1.0,
+                mod_api::Direction::North | mod_api::Direction::South => 0.8,
+                _ => 0.6,
+            }
+        }
+        fn block_tint(&self, _: [i32; 3], _: mod_api::ColorResolver) -> u32 {
+            u32::MAX
+        }
+        fn min_y(&self) -> i32 {
+            -4096
+        }
+        fn height(&self) -> i32 {
+            8192
+        }
+    }
+    fn api_state(id: BlockStateId) -> Option<mod_api::BlockState> {
+        horizon_gameplay::api_values::block_state::current().ok()?.to_api(id).ok()
+    }
+
+    type Picker = &'static mod_api::__private::render_registrations::RegisteredPicker;
+
+    /// Кто выбирает спрайты граней блока: из модов, назвавших его, — последний, как в сетке мира.
+    fn picker_of(name: &str) -> Option<Picker> {
+        mod_api::__private::render_registrations::face_sprite_pickers()?
+            .iter()
+            .rev()
+            .find(|p| p.blocks.iter().any(|b| b == name))
+    }
+
+    /// Слой и часть его спрайта, которые мод выбрал для грани.
+    fn picked(game: &Game<'_>, picker: Picker, id: BlockStateId, face: &horizon_client::models::catalog::BakedFace, at: [i32; 3], cells: &std::collections::HashMap<[i32; 3], BlockStateId>) -> Option<(u32, joined::Area)> {
+        let layers = &game.pack.render.sprite_layers;
+        let own = picker.sprites.iter().position(|s| layers.get(s) == Some(&face.layer))?;
+        if picker.failed() {
+            return None;
+        }
+        let state = api_state(id)?;
+        let around = Around { cells, air: api_state(BlockStateId(0))? };
+        let metadata = horizon_gameplay::api_values::block_metadata_table().ok()?;
+        let side = [
+            mod_api::Direction::Down, mod_api::Direction::Up, mod_api::Direction::North,
+            mod_api::Direction::South, mod_api::Direction::West, mod_api::Direction::East,
+        ][face.quad.facing as usize];
+        let asked = mod_api::PickedFace::new(&state, metadata, at, side, own as u32);
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picker.callback().pick(&asked, &around))) {
+            Ok(mod_api::SpritePick::Sprite { sprite, uv }) if uv.iter().all(|c| (0.0..=1.0).contains(c)) => {
+                Some((*layers.get(picker.sprites.get(sprite as usize)?)?, uv))
+            }
+            Ok(_) => None,
+            Err(_) => {
+                picker.mark_failed();
+                None
+            }
+        }
+    }
+
+    /// Место слоя атласа блоков в общем атласе, которым рисуется тело. `None` — его там нет
+    /// (плитки OptiFine вне `textures/`): грань остаётся со своим спрайтом.
+    fn area(game: &Game<'_>, layer: u32) -> Option<joined::Area> {
+        let atlas = &game.gui.atlas;
+        let name = game.pack.layer_names.get(&layer)?;
+        if let Some(r) = atlas.sprites.get(name) {
+            return Some([r.u0, r.v0, r.u1, r.v1]);
+        }
+        let (sheet, tile) = joined::sheet_tile(name)?;
+        let r = atlas.sprites.get(&sheet)?;
+        let grid = joined::sheet_grid(r.texels((atlas.width, atlas.height)))?;
+        joined::sheet_area([r.u0, r.v0, r.u1, r.v1], grid, tile)
+    }
+
+    /// Грань `drawn` блока `id` в клетке `at` с соединёнными текстурами — тем же порядком, что
+    /// сетка мира: мод блока, Fusion, OptiFine; потом накладки поверх.
+    fn join(game: &Game<'_>, id: BlockStateId, pane: bool, picker: Option<Picker>, at: [i32; 3], cells: &std::collections::HashMap<[i32; 3], BlockStateId>, face: &horizon_client::models::catalog::BakedFace, drawn: &[Vertex], out: &mut Vec<Vertex>) {
+        use horizon_client_render::connected::{Pick, TileLayer};
+        use horizon_optifine::ctm::connect::{Axes, Face};
+        let q = &face.quad;
+        let render = &game.pack.render;
+        let tables = &game.pack.context.tables;
+        let side = Face::ALL[q.facing as usize];
+        let neighbour = |d: [i32; 3]| cells.get(&std::array::from_fn(|i| at[i] + d[i])).map_or(0, |id| id.0);
+        let quad = |piece: &joined::Piece, uv: &[joined::Uv; 4], area: joined::Area, color: u32, out: &mut Vec<Vertex>| {
+            let pos: [[f32; 3]; 4] = std::array::from_fn(|k| drawn[k].pos);
+            out.extend(piece.map(|w| Vertex { pos: joined::mix(&pos, w), uv: joined::within(joined::mix(uv, w), area), color, ..drawn[0] }));
+        };
+        if let Some((layer, rect)) = picker.and_then(|p| picked(game, p, id, face, at, cells)) {
+            match area(game, layer) {
+                Some(area) => quad(&joined::WHOLE, &q.uv.map(|uv| joined::within(uv, rect)), area, drawn[0].color, out),
+                None => out.extend_from_slice(drawn),
+            }
+            return;
+        }
+        let mut overlays = Vec::new();
+        let mut push = |overlay| {
+            if overlays.len() < 8 {
+                overlays.push(overlay);
+            }
+        };
+        let fused = face.fusion.and_then(|rule| {
+            render.fusion.pick(rule, id.0, side, q.tint_index, neighbour, |s| tables.opaque_cube(BlockStateId(s)), &mut push)
+        });
+        let pick = match fused {
+            Some(pick) => pick,
+            None if render.connected.is_empty() => Pick::Keep,
+            None => render.connected.pick(
+                id.0,
+                face.layer as u16,
+                side,
+                at,
+                neighbour,
+                || None::<&str>,
+                || if pane { Some(Axes::cube(side)) } else { Axes::texture(&q.positions, &q.uv) },
+                &mut push,
+            ),
+        };
+        let standard = q.positions.map(|p| joined::standard_uv(q.facing as usize, p));
+        // У панелей модель зеркалит часть граней, а плитки ложатся как на обычном кубе.
+        let uv = if pane { standard } else { q.uv };
+        let tile = |tile: TileLayer| match tile {
+            TileLayer::Layer { layer, .. } => area(game, u32::from(layer)),
+            TileLayer::Skip | TileLayer::Default => area(game, face.layer),
+        };
+        let mut pieces = vec![(joined::WHOLE, 0)];
+        match pick {
+            Pick::Keep => out.extend_from_slice(drawn),
+            Pick::Tile(t) => match tile(t) {
+                Some(area) => quad(&joined::WHOLE, &uv, area, drawn[0].color, out),
+                None => out.extend_from_slice(drawn),
+            },
+            Pick::Quarters(tiles) => {
+                let found = tiles.map(tile);
+                if found.iter().all(Option::is_some) {
+                    pieces = joined::quarters(&uv);
+                    for (piece, quarter) in &pieces {
+                        if let Some(area) = found[*quarter] {
+                            quad(piece, &uv, area, drawn[0].color, out);
+                        }
+                    }
+                } else {
+                    out.extend_from_slice(drawn);
+                }
+            }
+            Pick::Nothing => {}
+        }
+        for overlay in overlays {
+            let Some(area) = area(game, u32::from(overlay.layer)) else { continue };
+            let color = overlay.tint
+                .and_then(|(index, block)| game.default_block_tint(block.map_or(id, BlockStateId), index))
+                .map_or(u32::MAX, horizon_client::mobs::render::abgr);
+            for (piece, _) in &pieces {
+                quad(piece, &standard, area, color, out);
+            }
+        }
+    }
+
+    /// Грань между двумя одинаковыми прозрачными блоками (стекло к стеклу) в мире не рисуется;
+    /// у панелей с соединёнными текстурами — и торцы между стоящими друг на друге.
+    fn inner(game: &Game<'_>, id: BlockStateId, pane: bool, at: [i32; 3], cells: &std::collections::HashMap<[i32; 3], BlockStateId>, q: &horizon_assets::bake::ModelQuad) -> bool {
+        use horizon_core::geometry::Direction;
+        let beside = |d: Direction| {
+            let n = d.normal();
+            cells.get(&std::array::from_fn(|i| at[i] + n[i])).copied()
+        };
+        if let Some(d) = q.cull.map(|d| Direction::ALL[d as usize])
+            && let Some(other) = beside(d)
+            && game.pack.context.tables.visibility.skip_rendering(id, other, d, true).unwrap_or(false)
+        {
+            return true;
+        }
+        let connected = &game.pack.render.connected;
+        let plane = [0.0f32, 1.0].get(q.facing as usize).copied();
+        pane && !connected.is_empty()
+            && plane.is_some_and(|plane| q.positions.iter().all(|p| (p[1] - plane).abs() < 1e-4))
+            && beside(Direction::ALL[q.facing as usize]).is_some_and(|other| {
+                let centre = [0, 2].map(|k| q.positions.iter().map(|p| p[k]).sum::<f32>() / 4.0);
+                connected.stacked_pane_hides(id.0, other.0, centre)
+            })
+    }
+
     fn build(game: &Game<'_>, b: &body::DrawBody, plot: Option<[i32; 3]>, generation: u64) -> Mesh {
         let ids: Vec<Option<BlockStateId>> = b.cells.iter().map(|c| state_id(game, &c.state)).collect();
         let tables = &game.pack.context.tables;
@@ -70,6 +273,13 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             .filter(|(c, id)| !c.sliding && id.is_some_and(|id| tables.opaque_cube(id)))
             .map(|(c, _)| c.cell)
             .collect();
+        // Соседи для соединяющихся текстур: блоки, которые стоят в своих клетках.
+        let cells: std::collections::HashMap<[i32; 3], BlockStateId> = b.cells.iter().zip(&ids)
+            .filter(|(c, _)| !c.sliding)
+            .filter_map(|(c, id)| Some((c.cell, (*id)?)))
+            .collect();
+        let mut pickers: std::collections::HashMap<BlockStateId, Option<Picker>> = std::collections::HashMap::new();
+        let mut joined: Vec<Vertex> = Vec::new();
         let mut mesh = Mesh { version: b.version, generation, vertices: Vec::new(), live: Vec::new(), present: Vec::new() };
         let mut drawn: Vec<Vertex> = Vec::new();
         for (index, (c, id)) in b.cells.iter().zip(&ids).enumerate() {
@@ -92,7 +302,20 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             // BlockModelResolver.update: seed модели 42 (как у block display).
             game.tinted_block_model_vertices(id, 42, glam::Mat4::IDENTITY, |_| 0, true, |i| game.default_block_tint(id, i), &mut drawn);
             let own = u32::from(facts.emission.min(15));
-            for face in drawn.chunks(4) {
+            // Те же грани, из которых получены вершины, — в том же порядке.
+            let mut faces: Vec<Option<&horizon_client::models::catalog::BakedFace>> = game.pack.render.model_catalog.collect_seeded(id, 42)
+                .into_iter()
+                .flatten()
+                .flat_map(|(_, model)| &model.faces)
+                .filter(|f| game.pack.layer_names.get(&f.layer).is_some_and(|n| game.gui.atlas.sprites.contains_key(n)))
+                .map(Some)
+                .collect();
+            if faces.len() * 4 != drawn.len() {
+                faces = vec![None; drawn.len().div_ceil(4)];
+            }
+            let pane = facts.has_class("IronBarsBlock");
+            let picker = *pickers.entry(id).or_insert_with(|| picker_of(&facts.name));
+            for (face, baked) in drawn.chunks(4).zip(faces) {
                 let hidden = face.len() == 4 && (0..3).any(|axis| {
                     [(0.0f32, -1), (1.0, 1)].into_iter().any(|(plane, step)| {
                         let mut to = c.cell;
@@ -102,10 +325,15 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
                             && solid.contains(&to)
                     })
                 });
-                if hidden {
+                if hidden || baked.is_some_and(|f| inner(game, id, pane, c.cell, &cells, &f.quad)) {
                     continue;
                 }
-                mesh.vertices.extend(face.iter().map(|v| Vertex {
+                joined.clear();
+                match baked {
+                    Some(baked) if face.len() == 4 => join(game, id, pane, picker, c.cell, &cells, baked, face, &mut joined),
+                    _ => joined.extend_from_slice(face),
+                }
+                mesh.vertices.extend(joined.iter().map(|v| Vertex {
                     pos: std::array::from_fn(|i| v.pos[i] + c.cell[i] as f32),
                     light: own,
                     // Задние стороны граней не рисуются, как у блоков мира: иначе у пыли редстоуна

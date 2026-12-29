@@ -933,6 +933,13 @@ pub(crate) fn finish_mine(host: &mut dyn ServerHost, st: &mut State, player: Pla
 /// Задержка между сломанными блоками (`destroyDelay`), тиков.
 const DESTROY_DELAY: u64 = 5;
 
+/// Показал ли клиент сам, что блок сломан в творческом режиме. Блок другого мода он не
+/// предсказывает (`client_mine_action`: удар может забрать его мод), поэтому звук и частицы
+/// ломающему, как и остальным, шлёт сервер.
+fn creative_break_shown(block: &str) -> bool {
+    !crate::native_use::foreign(block)
+}
+
 /// Удар по блоку тела (ЛКМ нажата или держится): копит прогресс, показывает трещину,
 /// стучит и сыплет крошкой.
 /// Удар ЛКМ по клетке тела. Some — блок ломается сейчас (истина — клиент игрока предсказал
@@ -965,7 +972,7 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
     let breaker = breaker_of(player);
     if creative(&*host, Some(player)) {
         st.mine_wait.insert(player, tick + DESTROY_DELAY);
-        return Some(true);
+        return Some(creative_break_shown(&block_id(&*host, state)));
     }
     // Новый блок — новый прогресс (старая трещина гаснет).
     let same = st.mining.get(&player).is_some_and(|m| m.dim == dim && m.body == id && m.local == local && m.state == state && m.last + 2 >= tick);
@@ -1125,6 +1132,17 @@ pub(crate) fn send_lids(host: &mut dyn ServerHost, st: &State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Сломанный блок показывает ровно одна сторона: свои блоки предсказывает клиент, чужие — нет.
+    #[test]
+    fn creative_breaks_of_other_mods_blocks_are_shown_by_the_server() {
+        for own in ["minecraft:stone", "create:andesite_casing", "physblock:glue", "aeronautics:levitite", "simulated:sail", "offroad:tire"] {
+            assert!(creative_break_shown(own), "{own}");
+        }
+        for foreign in ["rechiseled:oak_planks", "storagedrawers:oak_full_drawers_1"] {
+            assert!(!creative_break_shown(foreign), "{foreign}");
+        }
+    }
 
     #[test]
     fn ambient_particles_follow_the_block() {

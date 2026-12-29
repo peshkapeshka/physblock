@@ -54,6 +54,7 @@ pub mod client;
 pub mod look;
 pub mod mobs;
 mod jei;
+pub mod joined;
 pub mod kinetics;
 mod worldshaper;
 mod worldshaper_ui;

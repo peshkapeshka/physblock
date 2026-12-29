@@ -637,6 +637,12 @@ pub fn seen_center(p: IVec3) -> DVec3 {
     shown_point(c.to_array(), [0.0; 3]).map_or(c, |(at, _)| DVec3::from_array(at))
 }
 
+/// The middle of block `p` where the camera of the current drawing sees it: while the blocks of a
+/// structure are drawn, `host.camera()` is in the plot as well.
+pub fn drawn_center(p: IVec3) -> DVec3 {
+    if plot_camera().is_some() { p.as_dvec3() + 0.5 } else { seen_center(p) }
+}
+
 /// Сообщение для измерения `dim` относится к текущему уровню клиента.
 pub fn in_dim(dim: &str) -> bool {
     with(|st| st.dim.is_empty() || st.dim == dim)
@@ -1354,6 +1360,17 @@ fn back_off_bodies(feet: DVec3, m: DVec3, step: f64) -> DVec3 {
 
 pub fn after_move(before: [f64; 3], before_on_ground: bool, after: [f64; 3], velocity: [f64; 3], on_ground: bool, max_step: f64) -> Option<MoveFix> {
     after_move_sneak(before, before_on_ground, after, velocity, on_ground, max_step, false)
+}
+
+/// То же для летящего в творческом режиме: он упирается в тела, как в блоки мира, но ни на чём не
+/// стоит и на ступеньки не поднимается. Вертикальную скорость полёта ваниль уже погасила (×0.6), и
+/// вычитать из неё ход тика нельзя: игрока, спускающегося на палубу, подбрасывало бы.
+pub fn after_move_flying(before: [f64; 3], after: [f64; 3], velocity: [f64; 3]) -> Option<MoveFix> {
+    let mut fix = after_move_sneak(before, false, after, velocity, false, 0.0, false)?;
+    let (went, wanted) = (fix.position[1] - before[1], after[1] - before[1]);
+    fix.velocity[1] = if (went - wanted).abs() > 1e-5 { 0.0 } else { velocity[1] };
+    with(|st| st.push = DVec3::ZERO);
+    Some(fix)
 }
 
 /// То же; `sneaking` — игрок на Shift. Ваниль на Shift не даёт сойти с края, но тел не
@@ -2306,6 +2323,26 @@ mod tests {
         }
         // В воздухе над телом — ничего не меняется.
         assert!(after_move([2.0, 68.0, 2.0], false, [2.0, 67.9, 2.0], [0.0, -0.2, 0.0], false, 0.6).is_none());
+        clear();
+    }
+
+    /// Летящий в творческом режиме упирается в палубу и в борт, но не подпрыгивает на ней и не стоит.
+    #[test]
+    fn a_flying_player_stops_at_a_body_without_bouncing() {
+        let _g = super::tests_lock();
+        clear();
+        on_shape(slab_msg());
+        on_sync(SyncMsg { seat: None, dim: "test".into(), train_control: None, reset: false, removed: vec![], poses: vec![pose_msg(0.0, 64.0)] });
+        // Снижается на 0.4 за тик; ваниль уже оставила от скорости 0.6.
+        let f = after_move_flying([2.0, 65.1, 2.0], [2.3, 64.7, 2.0], [0.27, -0.24, 0.0]).unwrap();
+        assert!((f.position[1] - 65.0).abs() < 1e-6 && (f.position[0] - 2.3).abs() < 1e-6, "{f:?}");
+        assert_eq!((f.velocity[0], f.velocity[1]), (0.27, 0.0));
+        // Вбок в торец плиты: стоит у него, высота и вертикальная скорость прежние.
+        let f = after_move_flying([-0.5, 64.2, 2.0], [0.3, 64.2, 2.0], [0.7, 0.1, 0.0]).unwrap();
+        assert!((f.position[0] + 0.3).abs() < 1e-6 && f.position[1] == 64.2, "{f:?}");
+        assert_eq!((f.velocity[0], f.velocity[1]), (0.0, 0.1));
+        // Мимо тела — ничего не меняется.
+        assert!(after_move_flying([2.0, 70.0, 2.0], [2.5, 70.0, 2.0], [0.4, 0.0, 0.0]).is_none());
         clear();
     }
 

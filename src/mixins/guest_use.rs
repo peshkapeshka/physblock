@@ -31,5 +31,9 @@ fn physblock_guest_use(game: &mut Game<'_>, gi: usize, hit: &Hit) {
     if let Some(epoch) = epoch {
         opened(uuid, mod_api::EntityRef::new(epoch, id), &dim, hit.pos);
     }
+    // A seat on a moving structure teleports its player all the time. The game refuses clicks while
+    // a teleport is not accepted yet, so nothing could be used from the seat of a flying plane.
+    // The reach is checked above.
+    host.hub.guests.update(gi, |g| g.use_on_waiting = Some(false));
     begin(gi, old, new, hit.pos, hit.face);
 }

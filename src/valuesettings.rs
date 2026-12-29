@@ -378,7 +378,7 @@ fn give(host: &mut dyn ServerHost, player: PlayerRef, s: ItemStack) {
 
 pub(crate) fn deny(host: &mut dyn ServerHost, level: LevelRef, player: PlayerRef) {
     let at = player.entity().position(&*host).unwrap_or_default();
-    let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Players, 1.0, 1.0);
+    crate::sounds::play(host, level, "create:deny", at, mod_api::SoundSource::Players, 1.0, 1.0);
 }
 
 #[allow(clippy::too_many_arguments)]

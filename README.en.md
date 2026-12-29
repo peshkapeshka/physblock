@@ -24,7 +24,7 @@ leave the world and become a rigid body with mass, friction and buoyancy.
 
 ## Install
 
-You need the Horizon launcher and the game version `nightly-2026-12-27-050b304` (Minecraft 26.4.1). Native mods are tied to
+You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and the game version `nightly-2026-12-28-a397cae` (Minecraft 26.4.1). Native mods are tied to
 one exact build.
 
 * **Launcher**: Mods → Add from GitHub → this repository's address.
@@ -51,7 +51,9 @@ An addon is a native Horizon mod that depends on physblock. Start from the examp
 
 ## Credits and licences
 
-physblock's code is [MIT](LICENSE). It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad (MIT).
+physblock's code is licensed under the [GNU GPL v3.0](LICENSE). Earlier versions were released under MIT; that notice is kept in
+[LICENSE-physblock.txt](LICENSE-physblock.txt). Some of the fixes come from the Create Rustified branch by skrdew (GPL-3.0).
+The parts ported from other projects stay under their own licences. It ports code from Create, Ponder/Catnip, Create Simulated, Aeronautics and Offroad (MIT).
 Some of the physics come from [Sable](https://github.com/ryanhcode/sable) (RyanHCode); they run on
 [Rapier](https://rapier.rs) (Apache-2.0). Details are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

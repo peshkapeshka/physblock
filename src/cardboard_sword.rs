@@ -179,14 +179,7 @@ pub(crate) fn left_click(h: &mut dyn ServerHost, e: &mod_api::LeftClickBlockEven
         return;
     }
     if let Some(level) = p.level(&*h) {
-        let _ = level.play_sound(
-            h,
-            BONK,
-            e.pos.map(|i| f64::from(i) + 0.5),
-            SoundSource::Players,
-            0.5,
-            1.85,
-        );
+        crate::sounds::play(h, level, BONK, e.pos.map(|i| f64::from(i) + 0.5), SoundSource::Players, 0.5, 1.85);
     }
 }
 

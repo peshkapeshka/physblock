@@ -6,7 +6,14 @@ fn physblock_after_move(game: &mut Game<'_>) {
         || game.replay.playing();
     if let (Some((before, before_on_ground)), false) = (before, skip) {
         if let Some(player) = game.player.as_mut() {
-            if !player.spectator && !player.flying {
+            if !player.spectator && player.flying {
+                let p = player.position;
+                let v = player.velocity;
+                if let Some(f) = mod_physblock::client::after_move_flying(before, [p.x, p.y, p.z], [v.x, v.y, v.z]) {
+                    player.position = horizon_core::geometry::Vec3::new(f.position[0], f.position[1], f.position[2]);
+                    player.velocity = horizon_core::geometry::Vec3::new(f.velocity[0], f.velocity[1], f.velocity[2]);
+                }
+            } else if !player.spectator {
                 let max_step = match player.attribute("minecraft:step_height") {
                     Ok(v) => v,
                     Err(_) => 0.6,

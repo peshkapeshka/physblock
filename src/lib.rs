@@ -77,6 +77,7 @@ pub fn toolbox_radial_has_view() -> bool {
     toolbelt::ui::has_view()
 }
 mod item_tips;
+mod schematic_data;
 mod schematic_io;
 mod ponder;
 pub mod ponder_hover;
@@ -154,6 +155,7 @@ mod suggest;
 mod threshold_ui;
 mod sequencer;
 mod sequencer_ui;
+mod sounds;
 mod fluids;
 mod pipes;
 mod hose;
@@ -389,6 +391,8 @@ struct LevelWorld {
     ghosts: Vec<Ghost>,
     /// Секции мира, прочитанные, пока их чанк не был загружен (считаются сплошными).
     provisional: HashSet<IVec3>,
+    /// Тела из сохранения стоят, пока не готовы их участки и шарниры: тик загрузки, скорость, вращение.
+    waking: HashMap<u64, (u64, DVec3, DVec3)>,
     /// Последний толчок рукой каждого игрока (тик).
     punches: HashMap<PlayerRef, u64>,
     /// Звуки ударов: (тело или мир, клетка) → тик последнего звука.
@@ -411,6 +415,7 @@ impl LevelWorld {
             bumps: HashMap::new(),
             punches: HashMap::new(),
             provisional: HashSet::new(),
+            waking: HashMap::new(),
             top_y: 320.0,
         }
     }
@@ -473,7 +478,7 @@ fn material_for(id: &str) -> Material {
         || has("fence") || has("trapdoor") || has("door") || has("ladder") || has("_bars") || path == "iron_bars"
         || (wooden && (has("slab") || has("stairs")))
         || is(&["cocoa", "lily_pad", "big_dripleaf", "turtle_egg", "snow", "bamboo", "sea_pickle", "chain", "lightning_rod", "flower_pot", "end_rod", "lantern", "soul_lantern", "repeater", "comparator", "clipboard", "redstone_link", "copycat_step", "copycat_panel"])
-        || has("sail") || has("table_cloth");
+        || has("sail") || has("table_cloth") || path == "rope_connector";
     let weightless = is(&["rope", "pulley_magnet"]);
     let normal_slab = is(&["stone_slab", "cobblestone_slab", "mossy_cobblestone_slab", "granite_slab", "diorite_slab", "andesite_slab", "cobbled_deepslate_slab", "tuff_slab", "blackstone_slab"]);
     let light = has("planks") || has("_log") || has("_wood") || has("stem") || has("hyphae") || has("slab") || has("stairs")
@@ -552,6 +557,23 @@ fn quat_f32(q: DQuat) -> [f32; 4] {
 
 fn block_id(host: &dyn Host, state: BlockState) -> String {
     state.block().id(host)
+}
+
+/// The block a player is breaking and its data: the game has already removed it when the drops are rolled.
+static BROKEN: Mutex<Option<(String, [i32; 3], mod_api::Compound)>> = Mutex::new(None);
+
+fn remember_broken(host: &dyn ServerHost, pos: [i32; 3]) {
+    let dim = host.dimension().to_owned();
+    let data = level_of(host, &dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host));
+    *BROKEN.lock().unwrap_or_else(|e| e.into_inner()) = data.map(|d| (dim, pos, d));
+}
+
+/// The data of the block whose drops are rolled (`LootContextParams.BLOCK_ENTITY`).
+pub(crate) fn dropped_data(host: &dyn Host, dim: &str, pos: [i32; 3]) -> Option<mod_api::Compound> {
+    if let Some(d) = level_of(host, dim).and_then(|l| host.block_entity(l, pos)).and_then(|b| b.data(host)) {
+        return Some(d);
+    }
+    BROKEN.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|(d, p, _)| d == dim && *p == pos).map(|(_, _, c)| c.clone())
 }
 
 pub(crate) fn level_of(host: &dyn Host, dim: &str) -> Option<LevelRef> {
@@ -876,7 +898,9 @@ impl State {
         let mut data: HashMap<IVec3, mod_api::Compound> = HashMap::new();
         for &p in cells {
             let Some(state) = level.block_state(&*host, arr_i(p)) else { continue };
-            if !movable(&*host, state) {
+            // The physics assembler takes glued water and lava along (`SimAssemblyContraption`).
+            let liquid = one_body && is_fluid_block(&block_id(&*host, state));
+            if !liquid && !movable(&*host, state) {
                 continue;
             }
             let boxes = block_boxes(&*host, level, p);
@@ -956,6 +980,13 @@ impl State {
             let tick = world.tick;
             for v in &visuals {
                 world.pending.insert(v.uid, (id, tick));
+            }
+            if on_body.is_none() {
+                for v in &visuals {
+                    if seat::is_seat(&block_id(&*host, v.state)) {
+                        seat::board(host, dim, level, v.uid, min + v.local);
+                    }
+                }
             }
             let mut sub = SubLevel::new(visuals, pose.com_local);
             sub.plot = base;
@@ -1080,6 +1111,9 @@ enum Settle {
     Force,
     /// Поверх стоящих блоков (`disassembleSubLevel`).
     Overwrite,
+    /// Как постройки Create (`Contraption.addBlocksToWorld`): стоящий блок ломается с добычей;
+    /// неразрушимый остаётся, а блок постройки выпадает предметом.
+    Create,
 }
 
 impl Settle {
@@ -1091,10 +1125,11 @@ impl Settle {
 /// Вернуть тело в мир блоками вместе с его клеем. Возвращает false, если тело осталось телом.
 fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id: u64, how: Settle) -> bool {
     let force = how == Settle::Force;
+    let create = how == Settle::Create;
     let Some(level) = level_of(&*host, dim) else { return false };
     let Some(pose) = world.scene.pose(id) else { return false };
     let (_, angle) = Scene::snapped_rotation(pose.rotation);
-    if !force && angle > 0.2 {
+    if !force && !create && angle > 0.2 {
         return false;
     }
     let Some(targets) = world.scene.settle_targets(id) else { return false };
@@ -1128,14 +1163,24 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     let plot_base = sub.plot;
     let glue = create::body_glue(&*host, dim, sub);
     let mut moves: HashMap<IVec3, IVec3> = HashMap::new();
+    let mut lost: Vec<(IVec3, IVec3)> = Vec::new();
     for (local, mut cell, turns) in targets {
         let Some(&state) = states.get(&local) else { continue };
         if Some(cell) == skip {
             continue;
         }
-        let open = if how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
+        if create && !taken.contains(&cell) && !free(&*host, cell) {
+            let Some(there) = level.block_state(&*host, arr_i(cell)) else { return false };
+            let empty = |p: IVec3| mech::cell_boxes(&*host, level, p).is_some_and(|b| b.is_empty());
+            let unbreakable = host.block_states().destroy_speed(there).is_none_or(|s| s < 0.0);
+            if unbreakable || (plot_base.is_some_and(|pb| empty(pb + local)) && !empty(cell)) {
+                lost.push((local, cell));
+                continue;
+            }
+        }
+        let open = if create || how == Settle::Overwrite { level.block_state(&*host, arr_i(cell)).is_some() } else { free(&*host, cell) };
         if !open || taken.contains(&cell) {
-            if !force {
+            if !force && !create {
                 return false;
             }
             match (1..=6).map(|dy| cell + IVec3::new(0, dy, 0)).find(|c| free(&*host, *c) && !taken.contains(c)) {
@@ -1157,6 +1202,18 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     // Хрупкое — после опор (`Contraption.addBlocksToWorld`).
     plan.sort_by_key(|(c, s, _)| (contraption::brittle_state(&*host, *s), c.y));
     let drop = !cfg::NO_DROP_WHEN_CONTRAPTION_REPLACE_BLOCKS.get();
+    // Сиденья постройки и клетки, куда они встали (`addPassengersToWorld`).
+    let seats: Vec<(u64, IVec3)> = plot_base
+        .map(|pb| sub.visuals.iter().filter(|v| seat::is_seat(&block_id(&*host, v.state))).filter_map(|v| Some((v.uid, *moves.get(&(pb + v.local))?))).collect())
+        .unwrap_or_default();
+    for (local, cell) in lost {
+        if let (true, Some(pb)) = (drop, plot_base) {
+            for stack in level.block_drops(host, arr_i(pb + local), None, None).ok().flatten().unwrap_or_default() {
+                let at = cell.as_dvec3() + 0.5;
+                let _ = level.spawn_item(host, at.x, at.y, at.z, stack, 10);
+            }
+        }
+    }
     for (cell, state, _) in &plan {
         // Трава, снег и подобное уступают место с добычей (`destroyBlock`); жидкость — молча.
         if how != Settle::Overwrite
@@ -1173,6 +1230,9 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
         if let (Some(d), Some(be)) = (d, host.block_entity(level, arr_i(cell))) {
             let _ = be.merge_data(host, d);
         }
+    }
+    for (uid, cell) in seats {
+        seat::leave(host, dim, uid, cell);
     }
     remove_visuals(host, dim, world, id);
     world.scene.remove_body(id);
@@ -1309,21 +1369,42 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     prof("tw: жидкости", tp);
     tp = std::time::Instant::now();
     let top = world.top_y;
+    // Сама сила — в каждом подшаге, по скорости и позе этого подшага: посчитанная раз в тик, она
+    // раскачивала лёгкие постройки.
+    let mut wings: Vec<(u64, u64, Vec<physics::Wing>)> = Vec::new();
+    let mut light: Vec<(u64, Vec<(IVec3, f64)>)> = Vec::new();
     for id in world.scene.body_ids() {
         let Some(sub) = world.subs.get(&id) else { continue };
         let sails = sail_cells(&*host, sub);
         if !sails.is_empty() {
-            world.scene.apply_lift(id, &sails, DT, |p| air_pressure(p.y, top));
+            // `KinematicContraption`: a part on a bearing is a contraption of the structure that carries it,
+            // so its wings push that structure. An addon's bearing holds a structure of its own.
+            let on = sub.bearing.map(|(p, _)| (p, bearing::block_at(&*host, level, p)));
+            let carrier = match &on {
+                Some((_, b)) if api::bearings::swivel(b).is_none() && api::bearings::of(b).is_none() => world.scene.root_carrier(id),
+                _ => id,
+            };
+            // Состав ведёт путь: силы копятся для него раз в тик, до шага.
+            if world.scene.on_rails(id) || world.scene.on_rails(carrier) {
+                world.scene.apply_lift_to(id, carrier, &sails, DT, |p| air_pressure(p.y, top));
+            } else {
+                wings.push((id, carrier, sails));
+            }
         }
         let drags = drag_cells(&*host, sub);
         if !drags.is_empty() {
-            world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+            if world.scene.on_rails(id) {
+                world.scene.apply_air_drag(id, &drags, DT, |p| air_pressure(p.y, top));
+            } else {
+                light.push((id, drags));
+            }
         }
     }
 
     let floating: HashMap<u64, Vec<(levitation::Floating, Vec<IVec3>)>> =
         world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
 
+    wake_saved(world);
     // 3a. Шаг физики.
     prof("tw: паруса", tp);
     tp = std::time::Instant::now();
@@ -1331,6 +1412,12 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
 
     let ts = std::time::Instant::now();
     let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_with(DT, SUBSTEPS, |scene, dt| {
+        for (id, carrier, sails) in &wings {
+            scene.apply_lift_to(*id, *carrier, sails, dt, |p| air_pressure(p.y, top));
+        }
+        for (id, drags) in &light {
+            scene.apply_air_drag(*id, drags, dt, |p| air_pressure(p.y, top));
+        }
         for id in scene.body_ids() {
             scene.apply_fluids(id, dt, |p| {
                 let cell = p.floor().as_ivec3();
@@ -1390,6 +1477,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     // где тела.
     prof("tw: мобы", tp);
     tp = std::time::Instant::now();
+    plotsrv::separate(host, dim, level, world);
     plotsrv::run_jobs(host, dim, level, world);
     prof("tw: задачи участков", tp);
     tp = std::time::Instant::now();
@@ -1443,7 +1531,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let ids = world.scene.body_ids();
     for id in &ids {
         let Some(pose) = world.scene.pose(*id) else { continue };
-        let asleep = world.scene.is_sleeping(*id);
+        let waking = world.waking.get(id).map(|(_, lin, ang)| (*lin, *ang));
+        let asleep = waking.is_none() && world.scene.is_sleeping(*id);
+        // Части одной постройки — в один тик: записанные порознь, на ходу они разошлись бы, и угол
+        // створки после загрузки был бы другим.
+        let whole = world.scene.chain_root(*id);
         let Some(sub) = world.subs.get_mut(id) else { continue };
         for v in &mut sub.visuals {
             // Доехал поршнем: ещё один тик считается едущим (клиент дорисует), потом сдвиг забыт.
@@ -1451,11 +1543,11 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
                 v.slide = None;
             }
         }
-        let due = sub.last_pose.is_none() || asleep || tick.wrapping_add(*id) % 20 == 0;
+        let due = sub.last_pose.is_none() || asleep || tick.wrapping_add(whole) % 20 == 0;
         if !due {
             continue;
         }
-        let motion = if asleep { None } else { motion_tag(world.scene.linvel(*id), world.scene.angvel(*id)) };
+        let motion = if asleep { None } else { waking.map_or_else(|| motion_tag(world.scene.linvel(*id), world.scene.angvel(*id)), |(lin, ang)| motion_tag(lin, ang)) };
         if motion != sub.motion_tag {
             if let Some(d) = sub.visuals.iter().find_map(|v| v.display) {
                 if let Some(old) = &sub.motion_tag {
@@ -1581,7 +1673,7 @@ fn sail_cells(host: &dyn Host, sub: &SubLevel) -> Vec<physics::Wing> {
         let n = *cache.entry(v.state).or_insert_with(|| {
             let text = host.block_state_string(v.state)?;
             if let Some(s) = api::sails::of(&text) {
-                return Some(physics::Wing { cell: IVec3::ZERO, normal: api::vec_of(s.normal), lift: s.lift, drag: s.drag });
+                return Some(physics::Wing { cell: IVec3::ZERO, normal: api::vec_of(s.normal), lift: s.lift, spun_lift: s.lift, drag: s.drag });
             }
             let block = kinetics::block_of(&text);
             if !(block.starts_with("create:") && (block.ends_with("_sail") || block == "create:sail_frame")) {
@@ -1662,7 +1754,7 @@ fn handle_impacts(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mu
             if let Some(snd) = host.block_states().sound(state) {
                 let vol = snd.volume * (0.15 + 0.1 * i.speed).min(0.8) as f32;
                 let pitch = snd.pitch * (0.75 + 0.1 * hash01(tick ^ (cell.x as u64) << 20 ^ cell.z as u64) as f32);
-                let _ = level.play_sound(host, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
+                crate::sounds::play(host, level, &snd.hit, i.point.to_array(), mod_api::SoundSource::Blocks, vol, pitch);
             }
             plotsrv::run_logged(
                 host,
@@ -1925,6 +2017,55 @@ fn parse_shape_tag(tag: &str) -> Option<Vec<Box6>> {
         .collect()
 }
 
+/// Отпустить загруженные тела, у которых готовы участки и шарниры. Без шарнира створка и её постройка
+/// падали бы порознь и расталкивали друг друга, и угол створки сбивался при каждом входе в мир.
+fn wake_saved(world: &mut LevelWorld) {
+    /// Столько тиков ждать самое большее.
+    const PATIENCE: u64 = 100;
+    if world.waking.is_empty() {
+        return;
+    }
+    let LevelWorld { waking, subs, scene, tick, .. } = world;
+    waking.retain(|id, _| subs.contains_key(id));
+    let late = |id: &u64, since: u64| {
+        let sub = &subs[id];
+        *tick < since + PATIENCE
+            && (!sub.plot_ready || sub.bearing.is_some_and(|(at, _)| {
+                let key = bearing::joint_key(at, sub.bearing_x.x);
+                !scene.hinge_alive(key) || scene.hinge_child(key) != Some(*id)
+            }))
+    };
+    // Вместе ждут те, кто связан подшипником или касается друг друга; остальных они не держат.
+    let boxes: HashMap<u64, (DVec3, DVec3)> = waking.keys().filter_map(|id| Some((*id, scene.body_aabb(*id)?))).collect();
+    let near = |a: &u64, b: &u64| {
+        let (Some(a), Some(b)) = (boxes.get(a), boxes.get(b)) else { return false };
+        a.0.cmple(b.1 + 1.0).all() && b.0.cmple(a.1 + 1.0).all()
+    };
+    let holds = |a: &u64, b: &u64| {
+        let (Some(base), Some((at, _))) = (subs[a].plot, subs[b].bearing) else { return false };
+        subs[a].visuals.iter().any(|v| base + v.local == at)
+    };
+    let mut held: Vec<u64> = waking.iter().filter(|(id, w)| late(id, w.0)).map(|(id, _)| *id).collect();
+    let mut free: Vec<u64> = waking.keys().filter(|id| !held.contains(id)).copied().collect();
+    while let Some(at) = held.pop() {
+        free.retain(|id| {
+            let tied = near(&at, id) || holds(&at, id) || holds(id, &at);
+            if tied {
+                held.push(*id);
+            }
+            !tied
+        });
+    }
+    for id in free {
+        let Some((_, lin, ang)) = waking.remove(&id) else { continue };
+        // Тем временем тело могла забрать вагонетка: она ведёт его сама.
+        if subs[&id].cart.is_none() {
+            scene.set_carried(id, false);
+            scene.set_velocity(id, lin, ang);
+        }
+    }
+}
+
 /// Восстановить тела из display-сущностей, сохранённых вместе с миром.
 ///
 /// Все display-сущности одного тела стоят в его центре масс с одинаковым поворотом, а
@@ -2157,6 +2298,11 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             }
         }
         let Some(world) = st.worlds.get_mut(dim) else { break };
+        if sub.plot.is_some() && sub.cart.is_none() {
+            world.scene.set_velocity(id, DVec3::ZERO, DVec3::ZERO);
+            world.scene.set_carried(id, true);
+            world.waking.insert(id, (tick, lin0, ang0));
+        }
         world.subs.insert(id, sub);
         made += 1;
     }
@@ -2257,11 +2403,12 @@ impl State {
             let _ = d.set_block_state(host, state);
         }
         let Some(body) = world.scene.body(id) else { return };
-        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes) {
+        let material = material_for(&block_id(&*host, state));
+        if body.specs.get(&local).is_some_and(|s| s.boxes != boxes || s.material != material) {
             let mut specs: Vec<BlockSpec> = body.specs.values().cloned().collect();
             if let Some(s) = specs.iter_mut().find(|s| s.local == local) {
                 s.boxes = boxes;
-                s.material = material_for(&block_id(&*host, state));
+                s.material = material;
             }
             world.scene.set_blocks(id, &specs);
             sub.rev = next_rev();
@@ -2373,9 +2520,14 @@ fn punch(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str
         return;
     }
     let (Some(pose), Some(sub)) = (world.scene.pose(id), world.subs.get(&id)) else { return };
-    if let Some((_, shape)) = &sub.shape
-        && walk::rests_on(shape, &pose, feet, 0.1)
-    {
+    // Часть на подшипнике или поршне — часть постройки: удар получает вся постройка, а не лёгкая
+    // створка, которую он срывал с места.
+    let whole = world.scene.root_carrier(id);
+    let stands = |part: u64| {
+        let (Some(pose), Some((_, shape))) = (world.scene.pose(part), world.subs.get(&part).and_then(|s| s.shape.as_ref())) else { return false };
+        walk::rests_on(shape, &pose, feet, 0.1)
+    };
+    if world.subs.keys().any(|part| world.scene.root_carrier(*part) == whole && stands(*part)) {
         return;
     }
     world.punches.insert(player, tick);
@@ -2383,14 +2535,14 @@ fn punch(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef, dim: &str
     if dir.y < 0.0 {
         dir.y *= 0.175;
     }
-    let inv = world.scene.inverse_normal_mass(id, at, dir);
+    let inv = world.scene.inverse_normal_mass(whole, at, dir);
     if inv <= 0.0 {
         return;
     }
     let mass = 1.0 / inv / physics::SABLE_MASS;
     let strength = punch_curve(mass) * 2.1 * physics::SABLE_MASS;
-    world.scene.apply_impulse(id, dir * strength, at);
-    world.scene.wake(id);
+    world.scene.apply_impulse(whole, dir * strength, at);
+    world.scene.wake(whole);
     // Крошка от удара.
     let state = sub.visuals.iter().find(|v| v.local == pose.to_local(at - look * 0.01).floor().as_ivec3()).and_then(|v| host.block_state_string(v.state));
     if let Some(text) = state {
@@ -3620,7 +3772,7 @@ impl Hooks for Mod {
         update_aim(host);
         createui::tick(host, client::aimed());
         create_jei::tick(host);
-        wheel::client_tick();
+        wheel::client_tick(&*host);
         redstone::client_tick();
         filterui::tick(host);
         worldshaper::preview_tick(host);
@@ -4482,6 +4634,7 @@ impl Hooks for Mod {
 
     fn break_block(&self, host: &mut dyn ServerHost, event: &mut mod_api::BreakBlockEvent<'_>) -> Flow {
         if railway::train::journal::guarded(host.dimension(),IVec3::from_array(event.pos)){return Flow::Cancel}
+        remember_broken(&*host, event.pos);
         extendo::block_broken(host);
         Flow::Continue
     }
@@ -4505,7 +4658,7 @@ impl Hooks for Mod {
         // Звуки участков — у тел.
         for echo in plot::take_echoes(host.dimension()) {
             if let Some(level) = level_of(&*host, &echo.dim) {
-                let _ = level.play_sound(host, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
+                crate::sounds::play(host, level, &echo.sound, arr(echo.at), echo.source, echo.volume, echo.pitch);
             }
         }
         let mut st = state();
@@ -4705,7 +4858,26 @@ impl Hooks for Mod {
         backtank::loot(host, e);
     }
 
+    fn enchanted_entity_loot(&self, _host: &mut dyn ServerHost, event: &mut mod_api::EnchantedEntityLootEvent<'_>) {
+        crushing::enchanted_loot(event);
+    }
+
+    /// `WrenchItem.wrenchInstaKillsMinecarts`.
+    fn attack_entity(&self, host: &mut dyn ServerHost, event: &mut mod_api::AttackEntityEvent<'_>) -> Flow {
+        if !event.kind.ends_with("minecart") {
+            return Flow::Continue;
+        }
+        let Some(p) = host.acting_player() else { return Flow::Continue };
+        let wrench = mod_api::LivingRef::new(p.entity()).hand_item(&*host, Hand::Main).is_some_and(|s| s.item().id(&*host) == "create:wrench");
+        if wrench && p.is_creative(&*host) == Some(false) && let Some(cart) = host.entity(event.entity as u32) {
+            let by = Some(p.entity());
+            let _ = cart.hurt(host, "minecraft:player_attack", 100.0, by, by);
+        }
+        Flow::Continue
+    }
+
     fn living_drops(&self, _host: &mut dyn ServerHost, event: &mut mod_api::LivingDropsEvent<'_>) -> Flow {
+        crushing::mob_drops(event);
         pkgentity::living_drops(event)
     }
 
@@ -5072,6 +5244,83 @@ fn _types(_: EntityRef) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Постройка из сохранения: корпус со створкой на его подшипнике, рядом ящик и вдали ещё тело.
+    fn loaded_world() -> (LevelWorld, [u64; 4]) {
+        let mut world = LevelWorld::new();
+        let state: BlockState = mod_api::BlockStateRecord::new(mod_api::__private::parts_installation::block_key(703), 0).into();
+        let plot = |i: i32| IVec3::new(1_000_000 + 512 * i, 64, 0);
+        let mut add = |i: i32, at: DVec3, q: DQuat, bearing: Option<(IVec3, IVec3)>| {
+            let spec = BlockSpec { local: IVec3::ZERO, boxes: vec![[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]], material: material_for("minecraft:stone") };
+            let id = world.scene.add_body(&[spec], at, q, DVec3::ZERO, DVec3::ZERO).unwrap();
+            let mut sub = SubLevel::new(vec![Visual { local: IVec3::ZERO, state, uid: 0, display: None, slide: None, light: None }], DVec3::ZERO);
+            sub.plot = Some(plot(i));
+            sub.bearing = bearing;
+            world.scene.set_carried(id, true);
+            world.waking.insert(id, (0, DVec3::X, DVec3::ZERO));
+            world.subs.insert(id, sub);
+            id
+        };
+        let q = DQuat::from_rotation_y(0.5);
+        // Створка стоит на корпусе, повёрнутая на полрадиана вокруг вертикали, и чуть заходит в него.
+        let flap_at = DVec3::new(0.5, 100.98, 0.5) - q * DVec3::new(0.5, 0.0, 0.5);
+        let ids = [
+            add(0, DVec3::new(0.0, 100.0, 0.0), DQuat::IDENTITY, None),
+            add(1, flap_at, q, Some((plot(0), IVec3::ZERO))),
+            add(2, DVec3::new(1.5, 100.0, 0.0), DQuat::IDENTITY, None),
+            add(3, DVec3::new(500.0, 100.0, 0.0), DQuat::IDENTITY, None),
+        ];
+        (world, ids)
+    }
+
+    #[test]
+    fn a_loaded_structure_waits_for_its_bearing_and_keeps_the_angle() {
+        let (mut world, [hull, flap, crate_, far]) = loaded_world();
+        let start = [hull, flap, crate_].map(|id| world.scene.pose(id).unwrap());
+        for sub in world.subs.values_mut() {
+            sub.plot_ready = true;
+        }
+        for _ in 0..10 {
+            world.tick += 1;
+            wake_saved(&mut world);
+            world.scene.step(DT, SUBSTEPS);
+        }
+        // Шарнира ещё нет: корпус, створка и ящик рядом стоят, далёкое тело их не ждёт.
+        for (id, was) in [hull, flap, crate_].into_iter().zip(start) {
+            let now = world.scene.pose(id).unwrap();
+            assert!((now.origin - was.origin).length() < 1e-9 && now.rotation.angle_between(was.rotation) < 1e-6, "{now:?}");
+        }
+        assert!(world.scene.pose(far).unwrap().origin.y < 99.5 && !world.waking.contains_key(&far));
+        let key = bearing::joint_key(world.subs[&flap].bearing.unwrap().0, 0);
+        assert!(world.scene.add_hinge(key, Some(hull), flap, DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.5, 0.0, 0.5), DVec3::Y));
+        wake_saved(&mut world);
+        assert!(world.waking.is_empty());
+        assert!((world.scene.linvel(hull) - DVec3::X).length() < 1e-9, "скорость из сохранения");
+        for _ in 0..20 {
+            world.scene.step(DT, SUBSTEPS);
+        }
+        assert!((world.scene.hinge_angle(key).unwrap() - 0.5).abs() < 1e-3, "{:?}", world.scene.hinge_angle(key));
+        assert!(world.scene.pose(hull).unwrap().origin.y < 99.0);
+    }
+
+    #[test]
+    fn a_loaded_body_is_not_held_forever() {
+        let (mut world, [hull, flap, crate_, far]) = loaded_world();
+        for id in [hull, crate_] {
+            world.subs.get_mut(&id).unwrap().plot_ready = true;
+        }
+        // Участок створки не грузится, а далёкое тело успели убрать.
+        world.subs.remove(&far);
+        world.scene.remove_body(far);
+        world.tick = 99;
+        wake_saved(&mut world);
+        assert_eq!(world.waking.len(), 3);
+        world.tick = 100;
+        wake_saved(&mut world);
+        assert!(world.waking.is_empty());
+        world.scene.step(DT, SUBSTEPS);
+        assert!(world.scene.linvel(flap).y < 0.0);
+    }
 
     #[test]
     fn nbt_from_state_string() {

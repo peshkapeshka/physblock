@@ -40,5 +40,12 @@ fn physblock_special_block_model(game: &Game<'_>, state: BlockStateId, m: glam::
         dynamic_visible: None,
         simple_from: 0,
     };
-    game.res.block_entity_render().render_state(&scene, state.0, m, light, out);
+    let render = game.res.block_entity_render();
+    if lid > 0.0 {
+        // `render_state` always draws a chest shut; at a place in the world the lid is asked for. Nothing
+        // stands below the world, so no neighbour is taken for the other half.
+        render.render_block(&scene, [0, -10_000, 0], state.0, m, light, out);
+    } else {
+        render.render_state(&scene, state.0, m, light, out);
+    }
 }

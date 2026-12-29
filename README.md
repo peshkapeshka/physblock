@@ -30,7 +30,7 @@
 ## Установка
 
 Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры
-`nightly-2026-12-27-050b304` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
+`nightly-2026-12-28-a397cae` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
 
 **Из лаунчера.** Страница «Моды» → «Добавить из GitHub» → адрес этого репозитория.
 
@@ -152,7 +152,7 @@ impl Hooks for Mod {
 ## Сборка из исходников
 
 ```bash
-cargo install --locked --git https://github.com/horizon-rust/horizon --rev 050b30414bdb49c022cc73e0bcdee6af25f6ea6a cargo-horizon-mod
+cargo install --locked --git https://github.com/horizon-rust/horizon --rev a397caeaceaf33013856fcc42e439022effa5edb cargo-horizon-mod
 cargo horizon-mod check          # скачивает SDK в .horizon/sdk и проверяет мод
 cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod
@@ -165,13 +165,15 @@ tools/addon.sh pack . physblock.hmod
 
 ## Благодарности и лицензии
 
-Код physblock — [MIT](LICENSE). Он опирается на чужую работу:
+Код physblock — [GNU GPL v3.0](LICENSE). Версии, которые вышли раньше, были под MIT; то уведомление сохранено в
+[LICENSE-physblock.txt](LICENSE-physblock.txt). Код опирается на чужую работу, и она остаётся под своими лицензиями:
 
 * **[Create](https://github.com/Creators-of-Create/Create)** (simibubi и авторы Create) и
   **[Ponder/Catnip](https://github.com/Creators-of-Create/Ponder)** — код MIT.
 * **[Create Simulated, Aeronautics](https://github.com/Creators-of-Aeronautics/Simulated-Project)** и Offroad — код MIT.
 * Часть физики — из [Sable](https://github.com/ryanhcode/sable) (RyanHCode).
 * **[Rapier](https://rapier.rs)** — физический решатель, Apache-2.0.
+* Часть исправлений — из ветки Create Rustified (skrdew), GPL-3.0.
 
 Что именно и куда перенесено — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

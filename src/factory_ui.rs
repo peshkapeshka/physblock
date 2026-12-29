@@ -84,8 +84,7 @@ fn status(at: IVec3, key: &str, args: &[String], color: i32) {
 
 fn play(host: &dyn ClientHost, sound: &str, volume: f32, pitch: f32) {
     let Some(at) = host.local_player().and_then(|p| p.entity().position(host)) else { return };
-    let s = mod_api::SoundPlay::at(sound, mod_api::SoundSource::Blocks, at).with_volume(volume).with_pitch(pitch);
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, sound, at, mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 fn level(host: &dyn ClientHost) -> Option<LevelRef> {

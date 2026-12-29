@@ -467,8 +467,7 @@ fn disassemble(host: &mut dyn ServerHost, world: &mut LevelWorld, dim: &str, id:
         return false;
     }
     let parts = crate::stabil::plan(world, id);
-    // Принудительная укладка может потерять занятые клетки и их инвентари.
-    if !settle_body(host, dim, world, id, Settle::Strict) {
+    if !settle_body(host, dim, world, id, Settle::Create) {
         world.scene.set_pose(id, pose.origin, pose.rotation);
         return false;
     }

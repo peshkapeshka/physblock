@@ -474,17 +474,15 @@ pub(crate) fn launch(host: &mut dyn ServerHost, dim: &str, at: DVec3, motion: DV
     }
 }
 
-/// `PotatoCannonItem.use` на сервере.
-fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
-    let ent = player.entity();
-    let living = LivingRef::new(ent);
+/// `ShootableGadgetItemMethods.shouldSwap`: is it the other hand's turn, where there are two of `gun`.
+pub(crate) fn should_swap(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack, gun: &str) -> bool {
+    let living = LivingRef::new(player.entity());
     let mut held = held.clone();
-    // `ShootableGadgetItemMethods.shouldSwap`.
     let main = hand == Hand::Main;
     let is_swap = crate::package::own(&held, SHAPER_SWAP).is_some();
-    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    let gun_in_other = living.hand_item(&*host, other(hand)).is_some_and(|s| s.item().id(&*host).as_str() == gun);
     if main && is_swap && gun_in_other {
-        return Some(InteractionResult::Fail);
+        return true;
     }
     if main && !is_swap && gun_in_other {
         crate::package::set_component(&mut held, SHAPER_SWAP, Some(Tag::Compound(Compound::new())));
@@ -498,8 +496,20 @@ fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemSta
             let _ = living.set_hand_item(host, Hand::Main, Some(m));
         }
     }
-    let _ = living.set_hand_item(host, hand, Some(held.clone()));
+    let _ = living.set_hand_item(host, hand, Some(held));
+    false
+}
 
+/// `PotatoCannonItem.use` на сервере.
+fn fire(host: &mut dyn ServerHost, player: PlayerRef, hand: Hand, held: &ItemStack) -> Option<InteractionResult> {
+    let ent = player.entity();
+    let living = LivingRef::new(ent);
+    let gun_in_other = is_cannon(&*host, living.hand_item(&*host, other(hand)).as_ref());
+    if should_swap(host, player, hand, held, CANNON) {
+        return Some(InteractionResult::Fail);
+    }
+    let main = hand == Hand::Main;
+    let held = living.hand_item(&*host, hand)?;
     let Some((ammo_stack, ti, from)) = ammo(&*host, player) else { return None };
     let ty = TYPES[ti];
     let level = ent.level(&*host)?;
@@ -630,8 +640,7 @@ fn pop(host: &mut dyn ServerHost, dim: &str, hit: DVec3, stack: &ItemStack, pos:
 fn hit_sound(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
     let Some(level) = level_of(&*host, dim) else { return };
     let c = at.floor() + 0.5;
-    let _ = level.play_sound(host, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 0.75, 0.75);
-    let _ = level.play_sound(host, "create:potato_hit_compounded_1", c.to_array(), mod_api::SoundSource::Players, 0.75, 1.25);
+    crate::sounds::play(host, level, "create:potato_hit", c.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
 }
 
 fn discard(host: &mut dyn ServerHost, id: u32) {
@@ -803,7 +812,7 @@ fn run_entity_hit(host: &mut dyn ServerHost, action: EntityHit, stack: &ItemStac
                 if l.random_teleport(host, [x, y, z], None) {
                     let _ = target.stop_riding(host);
                     let sound = if kind == "minecraft:fox" { "minecraft:entity.fox.teleport" } else { "minecraft:item.chorus_fruit.teleport" };
-                    let _ = level.play_sound(host, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
+                    crate::sounds::play(host, level, sound, pos.to_array(), mod_api::SoundSource::Players, 1.0, 1.0);
                     let _ = target.play_sound(host, sound, 1.0, 1.0);
                     let _ = target.set_velocity(host, [0.0; 3]);
                     return true;

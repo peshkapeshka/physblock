@@ -120,25 +120,27 @@ pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> b
     let sneaking = player.entity().is_shift_key_down(host).unwrap_or(false);
     let ours = (create_click(&state, &held_id, train) || crate::api::clicks::needs_player(kinetics::block_of(&state))) && !(block && (sneaking || train));
     let target = foreign(&state) || ours;
-    if !target && !foreign(&held_id) && !crate::api::clicks::acts(&held_id) {
+    // Пушки стреляют и вплотную к постройке: сначала клик по её блоку, как по блоку мира, потом выстрел.
+    let gun = held_id == crate::potato::CANNON;
+    if !target && !gun && !foreign(&held_id) && !crate::api::clicks::acts(&held_id) {
         return false;
     }
-    let Some(base) = kinetics::client_plot(hit.body) else { return false };
+    let Some(base) = kinetics::client_plot(hit.body) else { return gun };
     let pos = base + hit.cell;
     let Some(level) = player.entity().level(host) else { return false };
     let real = level.block_state(host, pos.to_array()).and_then(|b| host.block_state_string(b));
     if real.is_none_or(|s| kinetics::block_of(&s) != kinetics::block_of(&state)) {
-        return false;
+        return gun;
     }
     // Вагон растёт только своим путём (права, журнал): на него чужой клик — лишь открыть блок.
     if train {
         if !target || (block && (sneaking || host.block_entity(level, pos.to_array()).is_none())) {
-            return false;
+            return gun;
         }
     }
     let point = base.as_dvec3() + hit.local.clamp(hit.cell.as_dvec3(), hit.cell.as_dvec3() + 1.0);
     CLICK.with(|c| c.set(Some(PlotHit { pos: pos.to_array(), face: hit.normal.to_array(), point: point.to_array() })));
-    NO_AIR_USE.with(|c| c.set(!foreign(&held_id)));
+    NO_AIR_USE.with(|c| c.set(!foreign(&held_id) && !gun));
     true
 }
 

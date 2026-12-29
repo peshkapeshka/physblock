@@ -205,7 +205,7 @@ fn state_at(host: &dyn Host, level: LevelRef, p: IVec3) -> Option<String> {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, sound: &str, at: DVec3, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, sound, arr(at), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// Можно ли поставить на это место каркас (`BlockState.canBeReplaced`).
@@ -633,7 +633,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, dim: &str, level: LevelRef,
                         crate::advancements::machine_event(&*host, level, p.to_array(), crate::advancements::Builtin::Compacting);
                         let at = wpoint(bodies, *p, DVec3::new(0.5, -1.5, 0.5));
                         for s in inputs {
-                            fx::item_particles(host, level, at, &s, [0.175, 0.05, 0.175], 0.25, 20);
+                            fx::pressing(host, level, at, &s, 20, 0.175, 0.25);
                         }
                     }
                 } else if !pr.belt {
@@ -725,9 +725,7 @@ fn press_in_world(host: &mut dyn ServerHost, level: LevelRef, bodies: &Bodies, p
         let Some(stack) = item.stack(&*host) else { continue };
         if let Some(result) = pressed(&*host, &stack) {
             let tracks = crate::advancements::tracks_made(host, &result);
-            if let Some(pos) = ent.position(&*host) {
-                fx::item_burst(host, level, DVec3::new(pos[0], pos[1] + 0.15, pos[2]), &stack);
-            }
+            fx::pressing(host, level, wpoint(bodies, p, DVec3::new(0.5, -1.0, 0.5)), &stack, 15, 0.125, 0.125);
             let committed = if stack.count() == 1 {
                 item.set_stack(host, result) == Ok(true)
             } else if let Some(pos) = ent.position(&*host) {
@@ -908,6 +906,7 @@ impl Processor<ItemStack> for BeltPress<'_> {
                     let mut v = Vec::new();
                     for (i, o) in outs.into_iter().enumerate() {
                         let mut out = it.clone();
+                        out.angle = beltinv::angle_for(self.host, &o);
                         out.data = o;
                         out.locked = true;
                         if i > 0 {
@@ -938,14 +937,16 @@ impl Processor<ItemStack> for BeltPress<'_> {
         let Some(result) = pressed(self.host, &it.data) else { return Held::Pass };
         let tracks = crate::advancements::tracks_made(self.host, &result);
         crate::advancements::pressed_output(self.host, self.level, p.to_array(), tracks);
-        fx::press_hit(self.dim, p, DVec3::new(0.5, -1.15, 0.5), &it.data);
+        fx::press_hit(self.dim, p, DVec3::new(0.5, -1.25, 0.5), &it.data);
         let mut out = it.clone();
+        out.angle = beltinv::angle_for(self.host, &result);
         out.data = result;
         out.locked = true;
         if it.data.count() == 1 || cfg::BULK_PRESSING.get() {
             return Held::Convert(bulk_results(self.host, &it.data, out.data.clone()).into_iter().map(|data| {
                 let mut one = out.clone();
                 one.uid = beltinv::new_uid();
+                one.angle = beltinv::angle_for(self.host, &data);
                 one.data = data;
                 one
             }).collect());
@@ -1025,7 +1026,7 @@ pub(crate) fn depot_press(host: &dyn ServerHost, dim: &str, level: LevelRef, dep
     *done = true;
     let tracks = crate::advancements::tracks_made(host, &result);
     crate::advancements::pressed_output(host, level, p.to_array(), tracks);
-    fx::press_hit(dim, p, DVec3::new(0.5, -1.0, 0.5), stack);
+    fx::press_hit(dim, p, DVec3::new(0.5, -1.25, 0.5), stack);
     if cfg::BULK_PRESSING.get() {
         return DepotPress::Convert(bulk_results(host, stack, result), None);
     }

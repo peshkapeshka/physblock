@@ -130,7 +130,7 @@ fn set_state(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str) {
 }
 
 fn sound(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, s: &str, volume: f32, pitch: f32) {
-    let _ = level.play_sound(host, s, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
+    crate::sounds::play(host, level, s, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, volume, pitch);
 }
 
 /// `playSound`: выстрел всполоха.

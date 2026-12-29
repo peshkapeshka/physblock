@@ -70,6 +70,10 @@ pub struct Template {
     pub palette: Vec<String>,
     pub blocks: Vec<([i32; 3], usize)>,
     pub version: i32,
+    /// Settings of blocks by cell, under our own names.
+    pub data: std::collections::BTreeMap<[i32; 3], Compound>,
+    /// Glue areas in the cells of the schematic.
+    pub glue: Vec<crate::create::GlueBox>,
 }
 pub fn xyz(v: &Tag) -> Option<[i32; 3]> {
     match v {
@@ -287,13 +291,15 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
     if ps.is_empty() || ps.len() > 8192 {
         return None;
     }
-    let palette = ps.iter().map(state).collect::<Option<Vec<_>>>()?;
+    let mut palette = ps.iter().map(state).collect::<Option<Vec<_>>>()?;
+    let from_file = palette.len();
     let Tag::List(bs) = root.get("blocks")? else {
         return None;
     };
     if bs.len() > 65536 {
         return None;
     }
+    let mut data = std::collections::BTreeMap::new();
     let mut blocks = vec![];
     let mut visited = std::collections::HashSet::new();
     for b in bs.iter() {
@@ -301,21 +307,31 @@ fn decode_root(bytes: &[u8]) -> Option<(Template, Tag)> {
         let i = int(b.get("state"))?;
         if p.iter().zip(size).any(|(&n, max)| n < 0 || n >= max)
             || i < 0
-            || i as usize >= palette.len()
+            || i as usize >= from_file
             || !visited.insert(p)
         {
             return None;
         }
-        // Retain state only. No entity data is ever placed from a schematic.
-        blocks.push((p, i as usize));
+        let mut i = i as usize;
+        if let Some(Tag::Compound(c)) = b.get("nbt") {
+            data.insert(p, crate::schematic_data::native(crate::kinetics::block_of(&palette[i]), c.clone()));
+            if let Some(s) = crate::schematic_data::mode_state(&palette[i], int(c.get(&"ScrollValue".into()))) {
+                i = palette.iter().position(|o| *o == s).unwrap_or_else(|| {
+                    palette.push(s);
+                    palette.len() - 1
+                });
+            }
+        }
+        blocks.push((p, i));
     }
     let version = int(root.get("DataVersion")).unwrap_or(3955);
-    Some((Template { size, palette, blocks, version }, root))
+    let glue = crate::schematic_data::read_glue(&root);
+    Some((Template { size, palette, blocks, version, data, glue }, root))
 }
 pub fn list_xyz(p: [i32; 3]) -> Tag {
     Tag::List(p.into_iter().map(Tag::Int).collect())
 }
-fn palette_tag(s: &str) -> Tag {
+pub fn palette_tag(s: &str) -> Tag {
     let mut c = Compound::new();
     c.insert(
         "Name".into(),
@@ -338,7 +354,20 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
     let b: Vec<_> = t
         .blocks
         .iter()
-        .map(|&(p, i)| Tag::compound([("pos", list_xyz(p)), ("state", Tag::Int(i as i32))]))
+        .map(|&(p, i)| {
+            let (pos, state) = (("pos", list_xyz(p)), ("state", Tag::Int(i as i32)));
+            let mode = t.palette.get(i).and_then(|s| crate::schematic_data::mode_number(s));
+            match (t.data.get(&p).cloned().or(mode.map(|_| Compound::new())), t.palette.get(i)) {
+                (Some(c), Some(s)) => {
+                    let mut c = crate::schematic_data::original(crate::kinetics::block_of(s), c);
+                    if let Some(n) = mode {
+                        c.insert("ScrollValue".into(), Tag::Int(n));
+                    }
+                    Tag::compound([pos, state, ("nbt", Tag::Compound(c))])
+                }
+                _ => Tag::compound([pos, state]),
+            }
+        })
         .collect();
     let root = Tag::compound([
         ("size", list_xyz(t.size)),
@@ -347,6 +376,7 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
             Tag::List(t.palette.iter().map(|s| palette_tag(s)).collect()),
         ),
         ("blocks", Tag::List(b.into())),
+        ("entities", crate::schematic_data::write_glue(&t.glue)),
         ("DataVersion", Tag::Int(t.version)),
     ]);
     let encoded = Vec::<u8>::try_from(&root).ok()?;
@@ -362,6 +392,22 @@ pub fn encode(t: &Template) -> Option<Vec<u8>> {
     gz.write_all(&bytes).ok()?;
     let bytes = gz.finish().ok()?;
     (bytes.len() <= max()).then_some(bytes)
+}
+/// Natural order: `a2` before `a10`.
+fn sort_key(s: &str) -> Vec<(usize, String)> {
+    let mut k = vec![];
+    let mut start = 0;
+    let mut digit = false;
+    for (i, c) in s.char_indices() {
+        if i > 0 && digit != c.is_ascii_digit() {
+            let p = &s[start..i];
+            k.push((if digit { p.len() } else { 0 }, p.into()));
+            start = i;
+        }
+        digit = c.is_ascii_digit();
+    }
+    k.push((if digit { s.len() - start } else { 0 }, s[start..].into()));
+    k
 }
 // Pin each directory by descriptor; no path validated by canonicalization is subsequently
 // reopened by its former name. The remote value never controls a destination directory.
@@ -414,21 +460,6 @@ mod fs {
         }
         out.sort_by(|a, b| sort_key(a).cmp(&sort_key(b)));
         out
-    }
-    fn sort_key(s: &str) -> Vec<(usize, String)> {
-        let mut k = vec![];
-        let mut start = 0;
-        let mut digit = false;
-        for (i, c) in s.char_indices() {
-            if i > 0 && digit != c.is_ascii_digit() {
-                let p = &s[start..i];
-                k.push((if digit { p.len() } else { 0 }, p.into()));
-                start = i;
-            }
-            digit = c.is_ascii_digit();
-        }
-        k.push((if digit { s.len() - start } else { 0 }, s[start..].into()));
-        k
     }
     /// Папка файла `n` внутри `schematics` и само его имя: каждая папка открывается от предыдущей.
     fn folder_of(root: File, n: &str, mkdir: bool) -> Option<(File, &str)> {
@@ -605,36 +636,198 @@ mod fs {
         }
     }
 }
+/// Windows and macOS have no `/proc/self/fd`, so links are refused by looking at each folder and
+/// file itself. Folders are entered one by one (`folder_of`) and file names never contain a path
+/// (`file_name`), so nothing outside `schematics` is reached.
 #[cfg(not(target_os = "linux"))]
 mod fs {
+    use super::*;
+    use std::{
+        fs::{self, File, OpenOptions},
+        path::{Path, PathBuf},
+    };
+    fn dir(p: PathBuf) -> Option<PathBuf> {
+        match fs::create_dir(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return None,
+            _ => {}
+        }
+        opened(p)
+    }
+    /// Not followed: a link or junction is not a folder here.
+    fn opened(p: PathBuf) -> Option<PathBuf> {
+        fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()).then_some(p)
+    }
+    fn root() -> Option<PathBuf> {
+        dir(std::env::current_dir().ok()?.join("schematics"))
+    }
+    fn uploaded_dir(o: u128) -> Option<PathBuf> {
+        dir(dir(root()?.join("uploaded"))?.join(format!("{o:032x}")))
+    }
+    fn files(d: &Path) -> Vec<String> {
+        let mut out: Vec<String> = fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .take(4096)
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|s| file_name(s))
+            .collect();
+        out.sort_by_cached_key(|s| sort_key(s));
+        out
+    }
+    /// Папка файла `n` внутри `schematics` и само его имя.
+    fn folder_of(root: PathBuf, n: &str, mkdir: bool) -> Option<(PathBuf, &str)> {
+        if !name(n) {
+            return None;
+        }
+        let mut d = root;
+        let mut parts: Vec<&str> = n.split('/').collect();
+        let file = parts.pop()?;
+        for p in parts {
+            let next = d.join(p);
+            d = if mkdir { dir(next) } else { opened(next) }?;
+        }
+        Some((d, file))
+    }
+    fn walk(d: &Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
+        out.extend(files(d).into_iter().map(|f| format!("{prefix}{f}")));
+        if depth == 0 || out.len() > 4096 {
+            return;
+        }
+        let Ok(it) = fs::read_dir(d) else { return };
+        for ent in it.take(4096).flatten() {
+            let n = ent.file_name();
+            let Some(n) = n.to_str().filter(|n| plain(n) && !(prefix.is_empty() && *n == "uploaded")) else { continue };
+            if let Some(sub) = opened(d.join(n)) {
+                walk(&sub, &format!("{prefix}{n}/"), depth - 1, out);
+            }
+        }
+    }
+    fn list_in(root: &Path, depth: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        walk(root, "", depth, &mut out);
+        out.retain(|n| nested(n, depth));
+        out.sort_by_cached_key(|s| sort_key(s));
+        out
+    }
     pub fn list() -> Vec<String> {
-        vec![]
+        root().map_or_else(Vec::new, |d| list_in(&d, FOLDERS.load(std::sync::atomic::Ordering::Relaxed)))
     }
-    pub fn read(_: &str) -> Option<Vec<u8>> {
-        None
+    fn readfile(d: &Path, n: &str) -> Option<Vec<u8>> {
+        if !file_name(n) {
+            return None;
+        }
+        let p = d.join(n);
+        let m = fs::symlink_metadata(&p).ok()?;
+        if !m.is_file() || m.len() > max() as u64 {
+            return None;
+        }
+        let mut b = vec![];
+        File::open(p).ok()?.take((max() + 1) as u64).read_to_end(&mut b).ok()?;
+        (b.len() <= max()).then_some(b)
     }
-    pub fn uploaded(_: u128, _: &str) -> Option<Vec<u8>> {
-        None
+    pub fn read(n: &str) -> Option<Vec<u8>> {
+        let (d, file) = folder_of(root()?, n, false)?;
+        readfile(&d, file)
     }
-    pub fn write(_: u128, _: &str, _: &[u8]) -> bool {
-        false
+    pub fn uploaded(o: u128, key: &str) -> Option<Vec<u8>> {
+        let b = readfile(&uploaded_dir(o)?, &address(key)?)?;
+        (digest(&b) == key).then_some(b)
     }
-    pub fn export(_: &str, _: &[u8]) -> Option<String> {
-        None
+    fn write_new(d: &Path, n: &str, bytes: &[u8]) -> bool {
+        if !file_name(n) || bytes.len() > max() {
+            return false;
+        }
+        let tmp = d.join(format!(".upload-{:032x}.tmp", crate::stocklink::random_uuid()));
+        let Ok(mut f) = OpenOptions::new().write(true).create_new(true).open(&tmp) else {
+            return false;
+        };
+        let complete = f.write_all(bytes).is_ok() && f.sync_all().is_ok();
+        drop(f);
+        // Linking to a new name never replaces a schematic that is already there.
+        let ok = complete && fs::hard_link(&tmp, d.join(n)).is_ok();
+        let _ = fs::remove_file(tmp);
+        ok
     }
-    pub fn folder() {}
+    pub fn write(o: u128, key: &str, bytes: &[u8]) -> bool {
+        let Some(name) = address(key) else {
+            return false;
+        };
+        if bytes.len() > max() || digest(bytes) != key {
+            return false;
+        }
+        let Some(d) = uploaded_dir(o) else {
+            return false;
+        };
+        if let Some(old) = readfile(&d, &name) {
+            return old == bytes;
+        }
+        files(&d).len() < cfg::MAX_SCHEMATICS.get() as usize && write_new(&d, &name, bytes)
+    }
+    fn export_in(d: &Path, n: &str, b: &[u8]) -> Option<String> {
+        if !file_name(n) {
+            return None;
+        }
+        let stem = n.strip_suffix(".nbt")?;
+        let k = (0..1000)
+            .map(|i| if i == 0 { n.to_owned() } else { format!("{stem}_{i}.nbt") })
+            .find(|k| fs::symlink_metadata(d.join(k)).is_err())?;
+        write_new(d, &k, b).then_some(k)
+    }
+    pub fn export(n: &str, b: &[u8]) -> Option<String> {
+        let (d, file) = folder_of(root()?, n, true)?;
+        let saved = export_in(&d, file, b)?;
+        Some(format!("{}{saved}", &n[..n.len() - file.len()]))
+    }
+    pub fn folder() {
+        if let Some(d) = root() {
+            let _ = std::process::Command::new(if cfg!(windows) { "explorer" } else { "open" }).arg(d).spawn();
+        }
+    }
+    #[cfg(test)]
+    #[test]
+    fn exports_never_overwrite_and_files_are_listed_in_natural_order() {
+        let d = std::env::temp_dir().join(format!("physblock-{:032x}", crate::stocklink::random_uuid()));
+        let d = dir(d).unwrap();
+        assert_eq!(export_in(&d, "a.nbt", b"first").as_deref(), Some("a.nbt"));
+        assert_eq!(export_in(&d, "a.nbt", b"second").as_deref(), Some("a_1.nbt"));
+        assert_eq!(readfile(&d, "a.nbt").as_deref(), Some(b"first".as_slice()));
+        assert!(!write_new(&d, "a.nbt", b"third"));
+        assert!(write_new(&d, "b10.nbt", b"x") && write_new(&d, "b9.nbt", b"x"));
+        assert!(!write_new(&d, "../c.nbt", b"x") && readfile(&d, "..\\c.nbt").is_none());
+        assert_eq!(files(&d), ["a.nbt", "a_1.nbt", "b9.nbt", "b10.nbt"]);
+        let deep = opened(d.clone()).and_then(|d| dir(d.join("in"))).and_then(|d| dir(d.join("deep"))).unwrap();
+        assert!(write_new(&deep, "c.nbt", b"x"));
+        assert_eq!(list_in(&d, 1).len(), 4);
+        assert_eq!(list_in(&d, 2)[4], "in/deep/c.nbt");
+        fs::remove_dir_all(d.join("in")).unwrap();
+        for k in files(&d) {
+            fs::remove_file(d.join(k)).unwrap();
+        }
+        fs::remove_dir(d).unwrap();
+    }
 }
 pub use fs::{export, folder, list, read, uploaded, write};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Reads one schematic from outside: `SCHEMATIC=<file> … --ignored reads_a_file`.
+    #[test]
+    #[ignore]
+    fn reads_a_file() {
+        let t = super::decode(&std::fs::read(std::env::var("SCHEMATIC").unwrap()).unwrap()).expect("not readable");
+        println!("{:?}, {} blocks, {} states", t.size, t.blocks.len(), t.palette.len());
+    }
     fn fixture() -> Template {
         Template {
             size: [2, 1, 1],
             palette: vec!["minecraft:stone".into()],
             blocks: vec![([0, 0, 0], 0), ([1, 0, 0], 0)],
             version: 3955,
+            data: Default::default(),
+            glue: vec![],
         }
     }
     #[test]

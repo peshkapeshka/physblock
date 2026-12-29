@@ -745,6 +745,7 @@ impl BlockEntityPart for Kinetic {
                 b if crate::backtank::is_tank(b) => Some(crate::backtank::be_tick(host, &dim.to_owned(), level, pos, &s, &mut e.entity.nbt)),
                 crate::fluids::VALVE => Some(crate::valve::valve_tick(host, &dim.to_owned(), pos, &s, &mut e.entity.nbt)),
                 b if crate::valve::is_handle(b) => Some(crate::valve::handle_tick(host, &dim.to_owned(), pos, &mut e.entity.nbt)),
+                "aeronautics:wooden_propeller" | "aeronautics:andesite_propeller" => Some(crate::propellers::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::wheel::MOUNT => Some(crate::wheel::be_tick(dim, pos, &mut e.entity.nbt)),
                 crate::chainconv::CONVEYOR => Some(crate::chainconv::be_tick(host, &dim.to_owned(), level, pos, &mut e.entity.nbt)),
                 crate::crushing::WHEEL => {
@@ -1263,6 +1264,12 @@ impl BlockEntityPart for Kinetic {
                         draw_model(draw, "create:block/rope_pulley/rope", &[], None);
                         draw.pop();
                         y += 1.0;
+                    }
+                } else {
+                    // `offset == 0`: the magnet is half inside; let down, it is a block of its own.
+                    let below = host.local_player().and_then(|p| p.entity().level(host)).map(|l| crate::transport::state_at(host, l, pos - IVec3::Y));
+                    if !below.is_some_and(|b| matches!(kinetics::block_of(&b), crate::bearing::ROPE | crate::bearing::MAGNET)) {
+                        draw_model(draw, "create:block/rope_pulley/rope_half_magnet", &[], None);
                     }
                 }
             }
@@ -1990,7 +1997,9 @@ fn feedback(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
 
 fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: f32, pitch: f32) {
     let c = plot::plot_to_world(c.to_array()).map_or(c, |(_, w)| w);
-    plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    for (sound, volume, pitch) in crate::sounds::parts(sound, volume, pitch) {
+        plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));
+    }
 }
 
 /// Число блока аддона с окошка на грани `face` (`api::values::Amount`).

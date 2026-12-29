@@ -274,6 +274,13 @@ pub(crate) fn encase(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>,
     }
     s.push(']');
     crate::create::set_state_pub(host, &dim, click.pos, &s);
+    // `playEncaseSound`; `AxisPipeBlock` ставит корпус молча.
+    if block_of(state) == PIPE
+        && let Some(level) = level_of(&*host, &dim)
+    {
+        let at = IVec3::from_array(click.pos).as_dvec3() + 0.5;
+        let _ = level.play_sound(host, "minecraft:block.copper.place", at.to_array(), mod_api::SoundSource::Blocks, 1.0, 0.8);
+    }
     Some(InteractionResult::Success)
 }
 

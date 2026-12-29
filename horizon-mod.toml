@@ -3,7 +3,7 @@ name = "physblock"
 version = "0.1.4"
 description = "Create 6.0.10 for Minecraft Horizon: kinetics, logistics, contraptions, trains and Ponder, with block physics from Create Aeronautics."
 authors = []
-license = "MIT"
+license = "GPL-3.0-only"
 # A native mod: Rust in src/, compiled by the launcher against the game build [native] pins, beside data/ and assets/.
 api = "0.2"
 side = "both"
@@ -20,7 +20,7 @@ jei = { version = "=0.6.3", optional = true }
 
 [native]
 game = "26.4.1"
-horizon = "050b30414bdb49c022cc73e0bcdee6af25f6ea6a"
+horizon = "a397caeaceaf33013856fcc42e439022effa5edb"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
@@ -528,7 +528,8 @@ bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 
 [[native.mixin]]
 id = "ponder_hover_input"
-target = "horizon_client::game::window_handler::Game::handle_window_event_as"
+# Не handle_window_event_as: с 28 декабря в ней код под Android (cfg), миксин такую не принимает.
+target = "horizon_client::game::window_handler::Game::handle_window_event"
 kind = "HEAD"
 cancellable = true
 helper = "src/mixins/ponder_hover_input.rs"

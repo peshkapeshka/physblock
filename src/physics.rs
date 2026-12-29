@@ -67,6 +67,24 @@ pub struct Impact {
 #[derive(Default)]
 struct ImpactHooks {
     impacts: std::sync::Mutex<Vec<Impact>>,
+    kin: std::sync::RwLock<Kin>,
+}
+
+/// Which bodies never touch each other.
+#[derive(Default)]
+struct Kin {
+    /// Body and the structure it is a part of. A contraption on a bearing or a piston belongs to the structure
+    /// that carries it, as in the original: it touches neither that structure nor its other parts.
+    family: HashMap<u64, u64>,
+    /// Two structures joined to each other (swivel bearing, docking connector), smaller number first.
+    pairs: std::collections::HashSet<(u64, u64)>,
+}
+
+impl Kin {
+    fn apart(&self, a: u64, b: u64) -> bool {
+        let of = |id: u64| self.family.get(&id).copied().unwrap_or(id);
+        of(a) == of(b) || self.pairs.contains(&(a.min(b), a.max(b)))
+    }
 }
 
 /// Удары слабее не записываются (м/с).
@@ -90,6 +108,18 @@ fn seam(n: DVec3, points: impl Iterator<Item = DVec3>) -> bool {
 }
 
 impl PhysicsHooks for ImpactHooks {
+    /// The joints' own switch for contacts is not enough: the solver still got contacts between a turning
+    /// part and its structure, and threw them apart at hundreds of blocks a second.
+    fn filter_contact_pair(&self, ctx: &PairFilterContext) -> Option<SolverFlags> {
+        let id = |c: ColliderHandle| ctx.colliders.get(c).map(|c| c.user_data).filter(|u| *u != 0 && *u != u128::MAX).map(|u| u as u64);
+        if let (Some(a), Some(b)) = (id(ctx.collider1), id(ctx.collider2)) {
+            if self.kin.read().unwrap_or_else(|e| e.into_inner()).apart(a, b) {
+                return None;
+            }
+        }
+        Some(SolverFlags::default())
+    }
+
     fn modify_solver_contacts(&self, ctx: &mut ContactModificationContext) {
         let (Some(c1), Some(c2)) = (ctx.colliders.get(ctx.collider1), ctx.colliders.get(ctx.collider2)) else { return };
         let vel = |h: Option<RigidBodyHandle>, p: DVec3| h.and_then(|h| ctx.bodies.get(h)).map_or(DVec3::ZERO, |b| b.velocity_at_point(p));
@@ -411,6 +441,8 @@ struct Hold {
 /// Шарнир подшипника: тело `child` вращается вокруг оси относительно тела `parent`
 /// (или неподвижной точки мира — тогда `anchor`, его неподвижное тело без коллайдеров).
 struct Hinge {
+    /// Joins two structures; the child is not a part of the parent.
+    apart: bool,
     joint: ImpulseJointHandle,
     anchor: Option<RigidBodyHandle>,
     parent: Option<u64>,
@@ -424,6 +456,8 @@ struct Hinge {
     p2: DVec3,
     /// Наклон оси относительно родителя.
     tilt: DQuat,
+    /// Угол этого тика задан валом: от и до (рад).
+    fixed: Option<(f64, f64)>,
 }
 
 impl Default for Scene {
@@ -438,13 +472,15 @@ pub struct Wing {
     pub cell: IVec3,
     pub normal: IVec3,
     pub lift: f64,
+    /// То же на части, которая крутится (ротор, мельница).
+    pub spun_lift: f64,
     pub drag: f64,
 }
 
 impl Wing {
     /// Парус Create.
     pub fn create(cell: IVec3, normal: IVec3) -> Self {
-        Wing { cell, normal, lift: 0.475, drag: 0.75 }
+        Wing { cell, normal, lift: 0.475, spun_lift: 0.475, drag: 0.75 }
     }
 }
 
@@ -581,7 +617,7 @@ impl Scene {
                 .restitution(mat.restitution)
                 .restitution_combine_rule(CoefficientCombineRule::Max)
                 .user_data(body_user_data(id, mat))
-                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
                 .build();
             self.world.insert_collider(c, Some(handle));
         }
@@ -608,7 +644,7 @@ impl Scene {
                     .restitution(b.material.restitution)
                     .restitution_combine_rule(CoefficientCombineRule::Max)
                     .user_data(body_user_data(id, b.material))
-                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+                    .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
                     .build();
                 self.world.insert_collider(c, Some(handle));
             }
@@ -885,6 +921,11 @@ impl Scene {
                 col.set_collision_groups(groups);
             }
         }
+    }
+
+    /// Едет ли тело по рельсам.
+    pub fn on_rails(&self, id: u64) -> bool {
+        self.bodies.get(&id).is_some_and(|b| b.track.is_some())
     }
 
     /// Railway transforms are prescribed by wheel positions, not force-driven.
@@ -1414,7 +1455,7 @@ impl Scene {
                 self.world.insert_impulse_joint(h1, cb, joint)
             }
         };
-        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), p1, p2, tilt: DQuat::IDENTITY });
+        self.hinges.insert(key, Hinge { joint: jh, anchor, parent, child, axis, slider: slider.is_some(), p1, p2, apart: false, tilt: DQuat::IDENTITY, fixed: None });
         self.wake(child);
         true
     }
@@ -1504,6 +1545,11 @@ impl Scene {
         self.hinges.get(&key).map(|h| h.child)
     }
 
+    /// Тело, которое несёт шарнир (None — мир).
+    pub fn hinge_parent(&self, key: u64) -> Option<u64> {
+        self.hinges.get(&key).and_then(|h| h.parent)
+    }
+
     pub fn remove_hinge(&mut self, key: u64) {
         let Some(h) = self.hinges.remove(&key) else { return };
         self.world.remove_impulse_joint(h.joint);
@@ -1514,7 +1560,8 @@ impl Scene {
 
     /// Скорость мотора шарнира, рад/с.
     pub fn set_hinge_speed(&mut self, key: u64, w: f64) {
-        let Some(h) = self.hinges.get(&key) else { return };
+        let Some(h) = self.hinges.get_mut(&key) else { return };
+        h.fixed = None;
         let child = h.child;
         let axis = if h.slider { JointAxis::LinX } else { JointAxis::AngX };
         if let Some(j) = self.world.impulse_joints.get_mut(h.joint, true) {
@@ -1525,10 +1572,29 @@ impl Scene {
         }
     }
 
+    /// Угол шарнира на этот тик задаёт вал: от `from` до `to` (рад). Мотор ведёт часть со скоростью
+    /// `w` и передаёт нагрузку несущей постройке, а после каждого подшага часть ставится точно на
+    /// свой угол (`seat_hinges`), и ветер с манёврами её не сбивают.
+    pub fn set_hinge_fixed(&mut self, key: u64, from: f64, to: f64, w: f64) {
+        /// Медленнее — часть уже на месте, и будить постройку незачем (рад/с): за тик это `HELD_OFF`.
+        const STILL: f64 = 0.04;
+        let Some(h) = self.hinges.get_mut(&key).filter(|h| !h.slider) else { return };
+        h.fixed = Some((from, to));
+        let child = h.child;
+        let moving = w.abs() > STILL || from != to;
+        if let Some(j) = self.world.impulse_joints.get_mut(h.joint, moving) {
+            j.data.set_motor_velocity(JointAxis::AngX, w, HINGE_DAMPING);
+        }
+        if moving {
+            self.wake(child);
+        }
+    }
+
     /// Мотор шарнира держит угол `angle` (рад), который меняется со скоростью `w`. Пружина и
     /// вязкость — на единицу момента инерции.
     pub fn set_hinge_servo(&mut self, key: u64, angle: f64, w: f64, stiffness: f64, damping: f64) {
-        let Some(h) = self.hinges.get(&key).filter(|h| !h.slider) else { return };
+        let Some(h) = self.hinges.get_mut(&key).filter(|h| !h.slider) else { return };
+        h.fixed = None;
         let child = h.child;
         if let Some(j) = self.world.impulse_joints.get_mut(h.joint, w != 0.0) {
             j.data.set_motor_model(JointAxis::AngX, MotorModel::AccelerationBased);
@@ -1539,9 +1605,43 @@ impl Scene {
         }
     }
 
+    /// Постройка, частью которой `id` служит через подшипники, поршни и шкивы (или само тело).
+    pub fn root_carrier(&self, mut id: u64) -> u64 {
+        for _ in 0..16 {
+            let Some(parent) = self.hinges.values().find(|h| !h.apart && h.child == id).and_then(|h| h.parent) else { break };
+            id = parent;
+        }
+        id
+    }
+
+    /// Нижнее тело цепочки шарниров, на которой держится `id`, с любыми шарнирами (`root_carrier` на
+    /// подшипниках аддонов останавливается).
+    pub fn chain_root(&self, mut id: u64) -> u64 {
+        for _ in 0..16 {
+            let Some(parent) = self.hinges.values().find(|h| h.child == id).and_then(|h| h.parent) else { break };
+            id = parent;
+        }
+        id
+    }
+
+    /// Тело и всё, что держится на нём подшипниками, поршнями и шкивами.
+    pub fn carried(&self, id: u64) -> Vec<u64> {
+        let mut out = vec![id];
+        let mut i = 0;
+        while let Some(&at) = out.get(i) {
+            let mut next: Vec<u64> = self.hinges.values().filter(|h| h.parent == Some(at) && !out.contains(&h.child)).map(|h| h.child).collect();
+            next.sort_unstable();
+            next.dedup();
+            out.extend(next);
+            i += 1;
+        }
+        out
+    }
+
     /// Мотор шарнира только тормозит: `friction` — кпг·м²/с.
     pub fn set_hinge_friction(&mut self, key: u64, friction: f64) {
-        let Some(h) = self.hinges.get(&key).filter(|h| !h.slider) else { return };
+        let Some(h) = self.hinges.get_mut(&key).filter(|h| !h.slider) else { return };
+        h.fixed = None;
         let (child, parent) = (h.child, h.parent);
         let Some(j) = self.world.impulse_joints.get_mut(h.joint, false) else { return };
         // Уснувшее, пока его держали, само не упадёт.
@@ -1580,6 +1680,80 @@ impl Scene {
             j.data.local_frame1.rotation = change * j.data.local_frame1.rotation;
         }
         self.wake(child);
+    }
+
+    /// The solver leaves a small gap between a part and its bearing, which grows with speed and turning.
+    /// Puts each part back on the axis of its bearing, with the speed of that place; its own turn about
+    /// the axis stays. Only for parts lighter than what carries them. `share` of a tick of `dt` has passed:
+    /// a part turned by a shaft is put at its angle for that moment, unless something solid holds it back.
+    fn seat_hinges(&mut self, share: f64, dt: f64) {
+        type Seat = (u64, u64, DVec3, DVec3, DVec3, DQuat, Option<(f64, f64)>);
+        let mut list: Vec<Seat> = self
+            .hinges
+            .values()
+            .filter(|h| !h.slider)
+            .filter_map(|h| Some((h.parent?, h.child, h.p1, h.p2, h.axis, h.tilt, h.fixed)))
+            .collect();
+        // A part on a part: first the one that carries.
+        let up: HashMap<u64, u64> = list.iter().map(|l| (l.1, l.0)).collect();
+        let depth = |mut id: u64| {
+            let mut n = 0;
+            while let Some(p) = up.get(&id).filter(|_| n < 16) {
+                (id, n) = (*p, n + 1);
+            }
+            n
+        };
+        list.sort_by_key(|l| (depth(l.1), l.1));
+        for (parent, child, p1, p2, axis, tilt, fixed) in list {
+            let (Some(p), Some(c)) = (self.pose(parent), self.pose(child)) else { continue };
+            if self.is_sleeping(child) || self.mass(child) > self.mass(parent) {
+                continue;
+            }
+            let base = p.rotation * tilt;
+            let now = rel_angle(base, c.rotation, axis);
+            let exact = fixed.and_then(|(from, to)| {
+                let by = wrap_angle(to - from);
+                let angle = from + by * share;
+                let off = wrap_angle(angle - now).abs();
+                (off <= HELD_OFF || (off <= SNAP && !self.touches(child))).then_some((angle, by / dt))
+            });
+            let turn = base * DQuat::from_axis_angle(axis, exact.map_or(now, |e| e.0));
+            let at = p.to_world(p1);
+            let com = at + turn * (c.com_local - p2);
+            let along = base * axis;
+            let (wp, wc) = (self.angvel(parent), self.angvel(child));
+            let ang = wp + along * exact.map_or_else(|| (wc - wp).dot(along), |e| e.1);
+            let vel = self.point_velocity(parent, at) + ang.cross(com - at);
+            let Some(rb) = self.bodies.get(&child).map(|b| b.handle).and_then(|h| self.world.bodies.get_mut(h)) else { continue };
+            // The origin of the body from the wanted centre of mass.
+            let origin = com - turn * rb.local_center_of_mass();
+            rb.set_position(Pose::from_parts(origin, turn), false);
+            rb.set_linvel(vel, false);
+            rb.set_angvel(ang, false);
+        }
+    }
+
+    /// Касается ли тело чего-нибудь твёрдого (своя постройка и её части не в счёт).
+    fn touches(&self, id: u64) -> bool {
+        let Some(rb) = self.bodies.get(&id).and_then(|b| self.world.bodies.get(b.handle)) else { return false };
+        rb.colliders().iter().any(|c| self.world.narrow_phase.contact_pairs_with(*c).any(|p| p.has_any_active_contact()))
+    }
+
+    /// Крутится ли тело на своём подшипнике (ротор, мельница) или стоит на том, что крутится: лопасть
+    /// на подшипнике ротора. Крыло и створка не крутятся.
+    fn spins(&self, id: u64) -> bool {
+        const SPIN: f64 = 0.5;
+        let mut part = id;
+        for _ in 0..16 {
+            let Some(h) = self.hinges.values().find(|h| h.child == part) else { return false };
+            let carrier = h.parent.map_or(DVec3::ZERO, |p| self.angvel(p));
+            if !h.slider && (self.angvel(part) - carrier).length_squared() > SPIN * SPIN {
+                return true;
+            }
+            let Some(parent) = h.parent else { return false };
+            part = parent;
+        }
+        false
     }
 
     /// Насколько ползун уехал от положения сборки (блоки вдоль оси).
@@ -1702,7 +1876,7 @@ impl Scene {
             .mass(ROPE_MASS)
             .friction(ROPE_FRICTION)
             .friction_combine_rule(CoefficientCombineRule::Min)
-            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS)
+            .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS | ActiveHooks::FILTER_CONTACT_PAIRS)
             .restitution(0.0)
             .collision_groups(rope_groups())
             .user_data(u128::MAX)
@@ -1927,10 +2101,12 @@ impl Scene {
             n=n.max(((rail_speed+other_speed)*dt*4.).ceil().clamp(1.,32.) as u32);
         }
         let sub = dt / n as f64;
-        for _ in 0..n {
+        self.sort_kin();
+        for i in 1..=n {
             pre(self, sub);
             self.world.integration_parameters.dt = sub;
             self.world.step_with_events(&self.hooks, &());
+            self.seat_hinges(i as f64 / n as f64, dt);
         }
         let mut fell = Vec::new();
         let ids: Vec<u64> = self.bodies.keys().copied().collect();
@@ -1946,6 +2122,40 @@ impl Scene {
             }
         }
         fell
+    }
+
+    fn sort_kin(&mut self) {
+        let mut kin = Kin::default();
+        let mut up: HashMap<u64, u64> = HashMap::new();
+        for h in self.hinges.values() {
+            let Some(p) = h.parent else { continue };
+            if h.apart {
+                kin.pairs.insert((p.min(h.child), p.max(h.child)));
+            } else {
+                up.insert(h.child, p);
+            }
+        }
+        for id in up.keys() {
+            let mut top = *id;
+            for _ in 0..16 {
+                let Some(p) = up.get(&top) else { break };
+                top = *p;
+            }
+            kin.family.insert(*id, top);
+        }
+        for (child, _, parent) in self.holds.keys() {
+            if let Some(p) = parent {
+                kin.pairs.insert((*p.min(child), *p.max(child)));
+            }
+        }
+        *self.hooks.kin.write().unwrap_or_else(|e| e.into_inner()) = kin;
+    }
+
+    /// The hinge joins two structures (swivel bearing) and does not carry a part of one.
+    pub fn hinge_apart(&mut self, key: u64) {
+        if let Some(h) = self.hinges.get_mut(&key) {
+            h.apart = true;
+        }
     }
 
     /// Обобщённая обратная масса тела в мировой точке `point` по направлению `dir` (Sable
@@ -2008,7 +2218,16 @@ impl Scene {
     /// (паруса Create работают крыльями). `sails` — крылья тела в его сетке,
     /// `pressure` — давление воздуха в мировой точке. Импульс за `dt` секунд.
     pub fn apply_lift(&mut self, id: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
+        self.apply_lift_to(id, id, sails, dt, pressure);
+    }
+
+    /// The same for a part on a bearing: in the original it is a contraption fixed to the structure
+    /// `carrier`, not a body, so the air pushes the structure. A light body of its own is thrown off
+    /// its joint by the force of one tick.
+    pub fn apply_lift_to(&mut self, id: u64, carrier: u64, sails: &[Wing], dt: f64, pressure: impl Fn(DVec3) -> f64) {
         const DIRECTIONLESS: f64 = 0.068_882_022_61;
+        /// То же у паруса на вращающейся части.
+        const SPUN_DIRECTIONLESS: f64 = 0.068_882_022_61;
         let Some(pose) = self.pose(id) else { return };
         let (lin, ang) = self.bodies.get(&id).and_then(|b|b.track.as_ref()).filter(|t| !t.solving)
             .map(|t|(t.velocity,t.angular)).unwrap_or_else(||(self.linvel(id),self.angvel(id)));
@@ -2016,6 +2235,9 @@ impl Scene {
             return;
         }
         let com = pose.com_world();
+        // Ротор остаётся с формулой оригинала. По новой он в падении раскручивался бы сам, обгонял вал и
+        // крутил вертолёт в обратную сторону.
+        let spun = self.spins(id);
         let mut total = DVec3::ZERO;
         let mut torque = DVec3::ZERO;
         for wing in sails {
@@ -2028,9 +2250,18 @@ impl Scene {
             // Скорость центра паруса в сетке тела.
             let v = pose.rotation.inverse() * (lin + ang.cross(at - com));
             let n = wing.normal.as_dvec3();
-            let drag = n * (n.dot(v) * wing.drag * p * dt);
-            let free = v * (DIRECTIONLESS * p * dt);
-            let lift = n * ((v - drag).length() * wing.lift * p * dt);
+            let vn = n.dot(v);
+            let drag = n * (vn * wing.drag * p * dt);
+            let free = v * (if spun { SPUN_DIRECTIONLESS } else { DIRECTIONLESS } * p * dt);
+            // Lift acts along body normal -n proportional to tangential airflow |v_tan|
+            // (substep-invariant and naturally tilts back to bleed speed when pitching up,
+            // preventing runaway looping while preserving responsive W/S pitch authority).
+            let v_tan = v - n * vn;
+            let lift = if spun {
+                n * ((v - drag).length() * wing.spun_lift * p * dt)
+            } else {
+                n * (v_tan.length() * wing.lift * p * dt)
+            };
             // В Sable сумма вычитается из импульса тела.
             let f = -(pose.rotation * (drag + free + lift)) * SABLE_MASS;
             total += f;
@@ -2044,7 +2275,11 @@ impl Scene {
             track.impulse+=total;
             return;
         }
-        if let Some(rb) = self.world.bodies.get_mut(b.handle) {
+        let handle = b.handle;
+        if carrier != id && self.bodies.contains_key(&carrier) {
+            self.apply_impulse(carrier, total, com);
+            self.apply_angular_impulse(carrier, torque);
+        } else if let Some(rb) = self.world.bodies.get_mut(handle) {
             rb.apply_impulse(total, false);
             rb.apply_torque_impulse(torque, false);
         }
@@ -2154,6 +2389,16 @@ impl Scene {
 
 /// Сила мотора шарнира (чем больше, тем жёстче он держит заданную скорость).
 const HINGE_DAMPING: f64 = 1.0e4;
+
+/// Часть на валу, которая чего-то касается, доводится до своего угла только с такой малой
+/// ошибки (рад): дальше её держит препятствие, и ломиться сквозь него нельзя.
+const HELD_OFF: f64 = 0.002;
+/// Отставшую сильнее (рад) часть сначала догоняет мотор: рывка в новую позу нет.
+const SNAP: f64 = 0.35;
+
+fn wrap_angle(a: f64) -> f64 {
+    (a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI
+}
 
 /// Угол поворота `child` относительно `parent` вокруг оси `axis` (в системе родителя).
 pub fn rel_angle(parent: DQuat, child: DQuat, axis: DVec3) -> f64 {
@@ -2597,6 +2842,72 @@ mod tests {
         assert!((v - want).abs() < 0.6, "{v} вместо {want}");
     }
 
+    /// A fast plane with a light, tilted rudder and a turning propeller: both stay on their bearings.
+    #[test]
+    fn light_parts_stay_on_their_bearings_in_a_fast_turn() {
+        let mut scene = Scene::new();
+        let light = Material { mass: 0.15, ..Material::DEFAULT };
+        let hull: Vec<BlockSpec> = (0..10).flat_map(|x| (-2..3).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), Material::DEFAULT))).collect();
+        let speed = DVec3::X * 45.0;
+        let plane = scene.add_body(&hull, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        // Rudder: a standing sheet on a bearing with an upright axis, behind the hull and turned by 27 degrees.
+        let sheet: Vec<IVec3> = (-1..2).flat_map(|x| (0..3).map(move |y| IVec3::new(x, y, 0))).collect();
+        let specs: Vec<BlockSpec> = sheet.iter().map(|c| BlockSpec::full(*c, light)).collect();
+        let rudder = scene.add_body(&specs, DVec3::new(0.0, 501.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let (r1, r2) = (DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.5, 0.0, 0.5));
+        assert!(scene.add_hinge(1, Some(plane), rudder, r1, r2, DVec3::Y));
+        let wings: Vec<Wing> = sheet.iter().map(|c| Wing { cell: *c, normal: IVec3::Z, lift: 0.0, spun_lift: 0.0, drag: 1.75 }).collect();
+        // Propeller in front, 200 rpm.
+        let blades: Vec<BlockSpec> = [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)].iter().map(|(y, z)| BlockSpec::full(IVec3::new(0, *y, *z), light)).collect();
+        let prop = scene.add_body(&blades, DVec3::new(10.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let (q1, q2) = (DVec3::new(10.0, 0.5, 0.5), DVec3::new(0.0, 0.5, 0.5));
+        assert!(scene.add_hinge(2, Some(plane), prop, q1, q2, DVec3::X));
+        scene.set_hinge_speed(2, 21.0);
+        let (mut gap, mut lean, mut turn) = (0.0f64, 0.0f64, 0.0f64);
+        for t in 0..60 {
+            scene.set_hinge_speed(1, if t < 10 { 27f64.to_radians() * 2.0 } else { 0.0 });
+            let to = scene.hinge_parent(1).unwrap();
+            scene.apply_lift_to(rudder, to, &wings, 0.05, |_| 1.0);
+            scene.step(0.05, crate::SUBSTEPS);
+            let p = scene.pose(plane).unwrap();
+            for (id, a, b, axis) in [(rudder, r1, r2, DVec3::Y), (prop, q1, q2, DVec3::X)] {
+                let c = scene.pose(id).unwrap();
+                gap = gap.max(p.to_world(a).distance(c.to_world(b)));
+                lean = lean.max((p.rotation * axis).angle_between(c.rotation * axis).to_degrees());
+            }
+            turn = turn.max(scene.angvel(plane).length());
+        }
+        println!("gap {gap:.4} lean {lean:.3} turn {turn:.2} rudder {:.1}", scene.hinge_angle(1).unwrap().to_degrees());
+        assert!(gap < 1e-3 && lean < 0.1, "gap {gap}, lean {lean}");
+        assert!(turn > 0.05 && scene.angvel(plane).is_finite(), "{turn}");
+        assert!((scene.hinge_angle(1).unwrap().to_degrees() - 27.0).abs() < 4.0);
+    }
+
+    /// Flaps of a plane swing through their own hull and through each other without a jolt.
+    #[test]
+    fn parts_never_hit_their_own_structure() {
+        let mut scene = Scene::new();
+        let light = Material { mass: 0.15, ..Material::DEFAULT };
+        let hull: Vec<BlockSpec> = (0..10).flat_map(|x| (-3..4).flat_map(move |z| (0..2).map(move |y| BlockSpec::full(IVec3::new(x, y, z), Material::DEFAULT)))).collect();
+        let speed = DVec3::X * 20.0;
+        let plane = scene.add_body(&hull, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+        let sheet: Vec<BlockSpec> = (0..3).flat_map(|x| (0..3).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), light))).collect();
+        let (a, b) = (DVec3::new(-0.5, 0.5, 0.5), DVec3::new(0.5, 0.5, 0.5));
+        for (key, z) in [(1, 0.0), (2, 1.0)] {
+            let part = scene.add_body(&sheet, DVec3::new(-1.0, 500.0, z), DQuat::IDENTITY, speed, DVec3::ZERO).unwrap();
+            assert!(scene.add_hinge(key, Some(plane), part, a + DVec3::Z * z, b, DVec3::Z));
+        }
+        for t in 0..60 {
+            let way = if t % 20 < 10 { 3.0 } else { -3.0 };
+            scene.set_hinge_speed(1, way);
+            scene.set_hinge_speed(2, -way);
+            let before = scene.linvel(plane);
+            scene.step(0.05, crate::SUBSTEPS);
+            let jolt = scene.linvel(plane).distance(before);
+            assert!(jolt < 3.0, "tick {t}: {jolt}");
+        }
+    }
+
     #[test]
     fn sail_without_lift_only_brakes_along_its_normal() {
         let push = |normal: IVec3| {
@@ -2604,7 +2915,7 @@ mod tests {
             let block = BlockSpec::full(IVec3::ZERO, Material::DEFAULT);
             let id = scene.add_body(&[block], DVec3::new(0.0, 200.0, 0.0), DQuat::IDENTITY, DVec3::X * 10.0, DVec3::ZERO).unwrap();
             let before = scene.linvel(id);
-            scene.apply_lift(id, &[Wing { cell: IVec3::ZERO, normal, lift: 0.0, drag: 1.75 }], 0.05, |_| 1.0);
+            scene.apply_lift(id, &[Wing { cell: IVec3::ZERO, normal, lift: 0.0, spun_lift: 0.0, drag: 1.75 }], 0.05, |_| 1.0);
             scene.linvel(id) - before
         };
         let (along, across) = (push(IVec3::X), push(IVec3::Y));
@@ -2857,5 +3168,270 @@ mod tests {
         let diag: HashSet<IVec3> = [IVec3::ZERO, IVec3::new(1, 1, 0), IVec3::new(2, 2, 1)].into_iter().collect();
         assert_eq!(connected_components(&diag).len(), 1);
     }
-}
 
+    /// Корпус 7×3 на оси z и створка из трёх лёгких блоков у его края, ось подшипника — z.
+    fn hull_with_flap(scene: &mut Scene, at: DVec3, vel: DVec3, spin: DVec3, flap_mass: f64) -> (u64, u64) {
+        let hull: Vec<BlockSpec> = (-3..=3).flat_map(|x| (-1..=1).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), Material::DEFAULT))).collect();
+        let flap: Vec<BlockSpec> = (0..3).map(|x| BlockSpec::full(IVec3::new(-x, 0, 0), Material { mass: flap_mass, ..Material::DEFAULT })).collect();
+        let hull = scene.add_body(&hull, at, DQuat::IDENTITY, vel, spin).unwrap();
+        let flap = scene.add_body(&flap, at + DVec3::new(-4.0, 0.0, 2.0), DQuat::IDENTITY, vel, DVec3::ZERO).unwrap();
+        assert!(scene.add_hinge(7, Some(hull), flap, DVec3::new(-3.5, 0.5, 2.0), DVec3::new(0.5, 0.5, 0.0), DVec3::Z));
+        (hull, flap)
+    }
+
+    fn turn_of(a: f64) -> f64 {
+        wrap_angle(a)
+    }
+
+    /// Закрылок, который двадцать раз отклоняли в полёте туда и обратно, стоит ровно на нуле.
+    #[test]
+    fn a_flap_returns_to_its_exact_zero_in_flight() {
+        let mut scene = Scene::new();
+        let (hull, flap) = hull_with_flap(&mut scene, DVec3::Y * 2000.0, DVec3::X * 22.0, DVec3::new(0.3, -0.2, 0.4), 0.25);
+        let wings: Vec<Wing> = (0..3).map(|x| Wing::create(IVec3::new(-x, 0, 0), IVec3::Y)).collect();
+        let step = 10f64.to_radians();
+        let mut aim = 0.0;
+        for _ in 0..20 {
+            for by in [step, step, step, -step, -step, -step, -step, -step, -step, step, step, step] {
+                let to = aim + by;
+                scene.set_hinge_fixed(7, aim, to, by / 0.05);
+                scene.step_with(0.05, crate::SUBSTEPS, |s, dt| s.apply_lift_to(flap, hull, &wings, dt, |_| 1.0));
+                assert!((scene.hinge_angle(7).unwrap() - to).abs() < 1e-9, "{:?} {to}", scene.hinge_angle(7));
+                aim = to;
+            }
+        }
+        assert!(scene.hinge_angle(7).unwrap().abs() < 1e-9);
+    }
+
+    /// Точный угол не отрывает часть от постройки: толчок по концу створки поворачивает корпус.
+    #[test]
+    fn a_part_at_an_exact_angle_passes_its_load_to_the_structure() {
+        let mut scene = Scene::new();
+        scene.set_gravity(0.0);
+        let (hull, flap) = hull_with_flap(&mut scene, DVec3::Y * 100.0, DVec3::ZERO, DVec3::ZERO, 0.25);
+        let com = |s: &Scene| (s.pose(hull).unwrap().com_world() * s.mass(hull) + s.pose(flap).unwrap().com_world() * s.mass(flap)) / (s.mass(hull) + s.mass(flap));
+        let start = com(&scene);
+        for _ in 0..20 {
+            scene.set_hinge_fixed(7, 0.0, 0.0, 0.0);
+            let tip = scene.pose(flap).unwrap().to_world(DVec3::new(-2.0, 0.5, 0.5));
+            scene.apply_impulse(flap, DVec3::Y * 0.5 * SABLE_MASS, tip);
+            scene.step(0.05, crate::SUBSTEPS);
+        }
+        let moved = com(&scene) - start;
+        assert!(scene.hinge_angle(7).unwrap().abs() < 1e-9);
+        // Толчок вверх за левый конец крутит всю постройку по часовой стрелке вокруг z.
+        let w = scene.angvel(hull).z;
+        // Жёсткое тело той же массы: момент импульса / момент инерции.
+        let total = 20.0 * 0.5 * SABLE_MASS;
+        let mass = scene.mass(hull) + scene.mass(flap);
+        assert!(w < -0.05, "{w}");
+        assert!((scene.linvel(hull).y - total / mass).abs() < 0.6 * total / mass, "{} {}", scene.linvel(hull), total / mass);
+        assert!(moved.y > 0.0);
+    }
+
+    /// Часть тяжелее своей постройки ведёт мотор: она крутится с валом и не болтается.
+    #[test]
+    fn a_part_heavier_than_its_structure_follows_the_shaft() {
+        let mut scene = Scene::new();
+        scene.set_gravity(0.0);
+        let (hull, flap) = hull_with_flap(&mut scene, DVec3::Y * 100.0, DVec3::ZERO, DVec3::ZERO, 30.0);
+        assert!(scene.mass(flap) > scene.mass(hull));
+        let mut aim = 0.0;
+        for _ in 0..100 {
+            let to = turn_of(aim + 0.05);
+            let off = turn_of(to - scene.hinge_angle(7).unwrap());
+            scene.set_hinge_fixed(7, aim, to, off / 0.05);
+            scene.step(0.05, crate::SUBSTEPS);
+            aim = to;
+        }
+        let off = turn_of(scene.hinge_angle(7).unwrap() - aim);
+        assert!(off.abs() < 0.02, "{off}");
+    }
+
+    /// Створка упёрлась в мир: сквозь блок не лезет, постройку не швыряет, а освободившись, стоит
+    /// на своём угле.
+    #[test]
+    fn a_blocked_part_does_not_break_through_and_comes_back_to_its_angle() {
+        blocked_part(true);
+        blocked_part(false);
+    }
+
+    fn blocked_part(fixed: bool) {
+        let mut scene = Scene::new();
+        scene.set_section(IVec3::ZERO, &[[0.0, 0.0, 0.0, 16.0, 1.0, 16.0]]);
+        // Корпус лежит на полу, створка вращается над ним вокруг x и упирается в пол.
+        let hull: Vec<BlockSpec> = (0..5).flat_map(|x| (0..5).map(move |z| BlockSpec::full(IVec3::new(x, 0, z), Material { mass: 4.0, ..Material::DEFAULT }))).collect();
+        let hull = scene.add_body(&hull, DVec3::new(4.0, 1.0, 4.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        // Неподвижный корпус створка не приподнимет.
+        scene.set_carried(hull, fixed);
+        let arm: Vec<BlockSpec> = (0..3).map(|y| BlockSpec::full(IVec3::new(0, y, 0), Material { mass: 0.25, ..Material::DEFAULT })).collect();
+        let arm = scene.add_body(&arm, DVec3::new(9.0, 1.0, 6.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        assert!(scene.add_hinge(7, Some(hull), arm, DVec3::new(5.0, 0.5, 2.5), DVec3::new(0.0, 0.5, 0.5), DVec3::X));
+        let start = scene.pose(hull).unwrap();
+        let mut aim = 0.0;
+        let mut drive = |scene: &mut Scene, turn: f64| {
+            let to = turn_of(aim + turn * 0.05);
+            let most = turn.abs() + std::f64::consts::TAU;
+            let speed = (turn_of(to - scene.hinge_angle(7).unwrap()) / 0.05).clamp(-most, most);
+            scene.set_hinge_fixed(7, aim, to, speed);
+            scene.step(0.05, crate::SUBSTEPS);
+            aim = to;
+            aim
+        };
+        let mut fastest: f64 = 0.0;
+        // До упора в пол (~90°) и ещё 60° в него.
+        for _ in 0..52 {
+            drive(&mut scene, 1.0);
+            fastest = fastest.max(scene.linvel(hull).length());
+            let p = scene.pose(arm).unwrap();
+            let low = [[0.0, 3.0, 0.0], [0.0, 3.0, 1.0]].iter().map(|c| p.to_world(DVec3::from_array(*c)).y).fold(f64::MAX, f64::min);
+            assert!(low > 0.7, "{low}");
+        }
+        assert!(!fixed || scene.hinge_angle(7).unwrap() < 1.9, "{:?}", scene.hinge_angle(7));
+        assert!(fastest < 3.0, "{fastest}");
+        for _ in 0..52 {
+            drive(&mut scene, -1.0);
+        }
+        for _ in 0..40 {
+            drive(&mut scene, 0.0);
+        }
+        assert!(scene.hinge_angle(7).unwrap().abs() < 0.01, "{:?}", scene.hinge_angle(7));
+        let end = scene.pose(hull).unwrap();
+        assert!(end.origin.distance(start.origin) < 1.5, "{:?}", end.origin - start.origin);
+    }
+
+    /// Подшипник на подшипнике: обе части на своих углах, пока постройка кувыркается.
+    #[test]
+    fn a_bearing_on_a_bearing_keeps_both_angles() {
+        let mut scene = Scene::new();
+        let (_, flap) = hull_with_flap(&mut scene, DVec3::Y * 2000.0, DVec3::X * 15.0, DVec3::new(0.5, 0.7, -0.4), 1.0);
+        let tip = scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material { mass: 0.25, ..Material::DEFAULT })], DVec3::new(-7.0, 2000.0, 2.0), DQuat::IDENTITY, DVec3::X * 15.0, DVec3::ZERO).unwrap();
+        assert!(scene.add_hinge(8, Some(flap), tip, DVec3::new(-2.0, 0.5, 0.5), DVec3::new(1.0, 0.5, 0.5), DVec3::X));
+        assert_eq!(scene.root_carrier(tip), scene.root_carrier(flap));
+        let (mut a, mut b) = (0.0, 0.0);
+        for _ in 0..200 {
+            let (na, nb) = (turn_of(a + 0.1), turn_of(b - 0.2));
+            scene.set_hinge_fixed(7, a, na, 2.0);
+            scene.set_hinge_fixed(8, b, nb, -4.0);
+            scene.step(0.05, crate::SUBSTEPS);
+            (a, b) = (na, nb);
+            assert!(turn_of(scene.hinge_angle(7).unwrap() - a).abs() < 1e-9);
+            assert!(turn_of(scene.hinge_angle(8).unwrap() - b).abs() < 1e-9);
+        }
+    }
+
+    /// Lift acts along the sail normal proportional to tangential airflow.
+    #[test]
+    fn sail_lift_is_along_normal() {
+        let run = |lift: f64, v: DVec3| {
+            let mut scene = Scene::new();
+            scene.set_gravity(0.0);
+            let id = scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material::DEFAULT)], DVec3::Y * 100.0, DQuat::IDENTITY, v, DVec3::ZERO).unwrap();
+            scene.apply_lift(id, &[Wing { cell: IVec3::ZERO, normal: IVec3::NEG_Y, lift, spun_lift: lift, drag: 0.75 }], 0.001, |_| 1.0);
+            scene.linvel(id) - v
+        };
+        for v in [DVec3::X * 20.0, DVec3::new(15.0, -4.0, 3.0), DVec3::new(2.0, 9.0, 0.0), DVec3::Y * -8.0] {
+            let own = run(0.475, v) - run(0.0, v);
+            assert!(own.x.abs() < 1e-9 && own.z.abs() < 1e-9, "{v} {own}");
+            assert!((own.y - 0.475 * 0.001 * DVec3::new(v.x, 0.0, v.z).length()).abs() < 1e-9, "{own}");
+        }
+    }
+
+    #[test]
+    fn biplane_pitch_controls_and_level_cruise() {
+        let simulate = |elev_deg: f64| {
+            let mut scene = Scene::new();
+            let mut blocks = Vec::new();
+            let mut sails = Vec::new();
+            for x in -5..=5 {
+                for z in -5..=5 {
+                    let c = IVec3::new(x, 0, z);
+                    blocks.push(BlockSpec::full(c, Material { mass: 0.25, ..Material::DEFAULT }));
+                    sails.push(Wing::create(c, IVec3::NEG_Y));
+                }
+            }
+            for x in -3..=3 {
+                for z in -1..=1 {
+                    blocks.push(BlockSpec::full(IVec3::new(x, 1, z), Material { mass: 3.5, ..Material::DEFAULT }));
+                }
+            }
+            let plane = scene
+                .add_body(&blocks, DVec3::new(0.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::X * 20.0, DVec3::ZERO)
+                .unwrap();
+            let mut elev_blocks = Vec::new();
+            let mut elev_sails = Vec::new();
+            for x in 0..2 {
+                for z in -3..=3 {
+                    let c = IVec3::new(x, 0, z);
+                    elev_blocks.push(BlockSpec::full(c, Material { mass: 0.25, ..Material::DEFAULT }));
+                    elev_sails.push(Wing { cell: c, normal: IVec3::Y, lift: 0.0, spun_lift: 0.0, drag: 1.75 });
+                }
+            }
+            let elev = scene
+                .add_body(&elev_blocks, DVec3::new(-10.0, 500.0, 0.0), DQuat::IDENTITY, DVec3::X * 20.0, DVec3::ZERO)
+                .unwrap();
+            assert!(scene.add_hinge(9, Some(plane), elev, DVec3::new(-10.0, 0.5, 0.5), DVec3::new(1.0, 0.5, 0.5), DVec3::Z));
+            let rad = elev_deg.to_radians();
+            scene.set_hinge_fixed(9, rad, rad, 0.0);
+            let start_y = scene.pose(plane).unwrap().com_world().y;
+            for _ in 0..60 {
+                let pose = scene.pose(plane).unwrap();
+                let fwd = pose.rotation * DVec3::X;
+                let air = scene.linvel(plane).dot(fwd);
+                let fall = ((32.0 - air) / 32.0).clamp(0.0, 1.0);
+                scene.apply_impulse(plane, fwd * (1800.0 * fall * 0.05 * SABLE_MASS), pose.com_world());
+                scene.step_with(0.05, crate::SUBSTEPS, |s, dt| {
+                    s.apply_lift(plane, &sails, dt, |_| 1.0);
+                    s.apply_lift_to(elev, plane, &elev_sails, dt, |_| 1.0);
+                });
+            }
+            let pose = scene.pose(plane).unwrap();
+            let dy = pose.com_world().y - start_y;
+            let nose_y = (pose.rotation * DVec3::X).y;
+            (dy, nose_y)
+        };
+        let (dy_w, nose_w) = simulate(27.0);
+        let (dy_n, nose_n) = simulate(0.0);
+        let (dy_s, nose_s) = simulate(-27.0);
+        assert!(dy_w < -5.0 && nose_w < -0.2, "W must pitch nose down and descend: dy={dy_w:.2}, nose_y={nose_w:.2}");
+        assert!(dy_s > 5.0 && nose_s > 0.2, "S must pitch nose up and climb: dy={dy_s:.2}, nose_y={nose_s:.2}");
+        assert!(nose_n.abs() < 0.45, "Neutral cruise should not flip into vertical loops: dy={dy_n:.2}, nose_y={nose_n:.2}");
+    }
+
+    /// Вертолёт без хвостового винта: корпус крутится против ротора и в падении. Крыльевая формула
+    /// раскручивала ротор потоком, и корпус шёл за ним.
+    #[test]
+    fn a_hull_turns_against_its_rotor_in_a_fall() {
+        let mut scene = Scene::new();
+        let hull: Vec<BlockSpec> = (-1..=1).flat_map(|x| (0..5).flat_map(move |z| (0..2).map(move |y| BlockSpec::full(IVec3::new(x, y, z), Material::DEFAULT)))).collect();
+        let hull = scene.add_body(&hull, DVec3::Y * 1000.0, DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        let light = Material { mass: 0.25, ..Material::DEFAULT };
+        let arms: Vec<IVec3> = (1..=4).flat_map(|i| [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].map(|d| d * i)).collect();
+        let cells: Vec<BlockSpec> = std::iter::once(IVec3::ZERO).chain(arms.iter().copied()).map(|c| BlockSpec::full(c, light)).collect();
+        let rotor = scene.add_body(&cells, DVec3::new(0.0, 1003.0, 2.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        assert!(scene.add_hinge(1, Some(hull), rotor, DVec3::new(0.5, 3.0, 2.5), DVec3::new(0.5, 0.0, 0.5), DVec3::Y));
+        scene.hinge_apart(1);
+        let wings: Vec<Wing> = arms.iter().map(|c| Wing::create(*c, IVec3::NEG_Y)).collect();
+        for t in 0..200 {
+            scene.set_hinge_speed(1, 6.7);
+            scene.step_with(0.05, 2, |s, dt| s.apply_lift_to(rotor, rotor, &wings, dt, |_| 1.0));
+            if t > 20 {
+                assert!(scene.angvel(hull).y < -1.0 && scene.angvel(rotor).y > 1.0, "{t}: {} {}", scene.angvel(hull), scene.angvel(rotor));
+            }
+        }
+    }
+
+    #[test]
+    fn a_structure_carries_all_that_hangs_on_it() {
+        let mut scene = Scene::new();
+        let ids: Vec<u64> = (0..4)
+            .map(|i| scene.add_body(&[BlockSpec::full(IVec3::ZERO, Material::DEFAULT)], DVec3::new(0.0, 100.0 + 2.0 * i as f64, 0.0), DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap())
+            .collect();
+        for (k, (a, b)) in [(0, 1), (1, 2)].into_iter().enumerate() {
+            assert!(scene.add_hinge(k as u64 + 1, Some(ids[a]), ids[b], DVec3::new(0.5, 1.5, 0.5), DVec3::new(0.5, -0.5, 0.5), DVec3::Y));
+        }
+        assert_eq!(scene.carried(ids[0]), ids[..3]);
+        assert_eq!(scene.carried(ids[1]), ids[1..3]);
+        assert_eq!(scene.carried(ids[3]), [ids[3]]);
+    }
+}

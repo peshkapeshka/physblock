@@ -965,10 +965,7 @@ pub(crate) fn play_ui(host: &dyn ClientHost, id: &str, volume: f32, pitch: f32) 
 }
 
 fn play_at(host: &dyn ClientHost, id: &str, at: DVec3, source: mod_api::SoundSource, volume: f32, pitch: f32) {
-    let mut s = mod_api::SoundPlay::at(id, source, at.to_array());
-    s.volume = volume;
-    s.pitch = pitch;
-    let _ = host.play_local_sound(&s, 0);
+    crate::sounds::play_local(host, id, at.to_array(), source, volume, pitch);
 }
 
 /// Отрисовка увидела конвейер: запомнить для выбора цепей; новая вспышка — частицы.
@@ -1180,7 +1177,7 @@ pub(crate) fn client_interaction(host: &mut dyn ClientHost, e: &mut mod_api::Int
     let ok = validate_and_connect(&*host, first, pos, false);
     with_client(|c| c.first = None);
     if !ok {
-        play_at(&*host, "create:deny", pos.as_dvec3() + 0.5, mod_api::SoundSource::Players, 1.0, 0.5);
+        play_at(&*host, "create:deny", pos.as_dvec3() + 0.5, mod_api::SoundSource::Players, 1.0, 1.0);
         return Some(Flow::Cancel);
     }
     play_at(&*host, "minecraft:block.chain.place", pos.as_dvec3() + 0.5, mod_api::SoundSource::Blocks, 1.0, 0.8);

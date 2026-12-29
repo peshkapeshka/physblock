@@ -71,6 +71,12 @@ struct Bear {
     /// Шкив упёрся в блоки (`LinearActuatorBlockEntity.collided`): смещение, где встал, и
     /// направление хода, в котором упёрся.
     snap: HashMap<(String, IVec3), (f64, f64, u64)>,
+    /// Скорость на валу собранного механизма прошлым тиком и крутился ли он уже (после загрузки
+    /// мира сеть считается не сразу, и ноль ещё не значит, что вал остановили).
+    ran: HashMap<(String, IVec3), (f64, bool)>,
+    /// `MechanicalBearingBlockEntity.angle`: where the shaft has turned the structure to (radians around
+    /// the facing), and which structure. The hinge follows it, so a push from outside never adds up.
+    aim: HashMap<(String, IVec3), (u64, f64)>,
     /// Last real downward travel of the same assembled pulley body.
     pulley_offset: HashMap<(String, IVec3), (u64, f64)>,
 }
@@ -102,7 +108,7 @@ pub(crate) fn request(dim: &str, pos: IVec3, player: u128, reverse: bool) {
 }
 
 /// Ключ шарнира подшипника в клетке `pos`.
-fn hinge_key(pos: IVec3) -> u64 {
+pub(crate) fn hinge_key(pos: IVec3) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     ("bearing", pos.x, pos.y, pos.z).hash(&mut h);
     h.finish()
@@ -303,7 +309,7 @@ fn machine_at(host: &dyn Host, level: LevelRef, pos: IVec3) -> Option<(IVec3, Ma
     Some((kinetics::unit(axis) * dir, mach))
 }
 
-fn block_at(host: &dyn Host, level: LevelRef, p: IVec3) -> String {
+pub(crate) fn block_at(host: &dyn Host, level: LevelRef, p: IVec3) -> String {
     level.block_state(host, arr_i(p)).map(|b| block_id(host, b)).unwrap_or_default()
 }
 
@@ -408,6 +414,23 @@ fn limits(mach: Mach, x: IVec3) -> [f64; 2] {
         Mach::Gantry => [-x.z as f64, x.y as f64],
         _ => [0.0, x.y as f64],
     }
+}
+
+/// One tick of a shaft turning at `turn` rad/s: the new angle to be at, and the speed that brings a
+/// structure now at `angle` there. The shaft alone sets the angle: a structure held off by something solid
+/// comes back to it once free, so a flap keeps its zero. How hard it pulls back is limited.
+fn follow(aim: f64, angle: f64, turn: f64) -> (f64, f64) {
+    const TICK: f64 = 0.05;
+    /// Faster than the shaft by no more than this, rad/s.
+    const CATCH_UP: f64 = 2.0 * std::f64::consts::PI;
+    let to = wrap(aim + turn * TICK);
+    let most = turn.abs() + CATCH_UP;
+    (to, (wrap(to - angle) / TICK).clamp(-most, most))
+}
+
+/// `MechanicalBearingBlockEntity.isNearInitialAngle`
+fn near_start(angle: f64) -> bool {
+    wrap(angle).abs() < std::f64::consts::FRAC_PI_8
 }
 
 fn wrap(a: f64) -> f64 {
@@ -522,7 +545,9 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         };
         let prev = with(|b| b.last_speed.insert((dim.to_owned(), *p), speed));
         let start = match prev {
-            Some(old) if speed != 0.0 => (rotary && old == 0.0) || (linear && (old == 0.0 || old.signum() != speed.signum())),
+            // `onSpeedChanged`: every change of speed tries again, not just the start.
+            Some(old) if speed != 0.0 && matches!(n.kind, Kind::Gantry { .. }) => old == 0.0 || old.signum() != speed.signum(),
+            Some(old) if speed != 0.0 => (rotary || linear) && old != speed,
             _ => false,
         };
         if start {
@@ -598,6 +623,14 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             }
             continue;
         };
+        // `LinearActuatorBlockEntity.remove`: поршень с постройкой всегда «едет». Другое состояние —
+        // за один тик его сменил новый, а постройка осталась от прежнего.
+        if matches!(mach, Mach::Piston { .. }) && kinetics::prop(&state_at(&*host, level, bp), "state") != Some("moving") {
+            if !on_body || parent_of(st.world(dim), bp, child).is_some() {
+                disassemble(host, st, dim, level, child, true);
+            }
+            continue;
+        }
         if with(|b| b.facing.get(&key).is_some_and(|old| *old != f)) {
             // Механизм повернули ключом.
             if let Some(m) = minute {
@@ -732,6 +765,16 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             }
             _ => speeds.get(&bp).copied().unwrap_or(0.0),
         };
+        // `onSpeedChanged`: любая смена скорости снова пускает упёршийся поршень или шкив
+        // (`waitingForSpeedChange`), а остановка вала разбирает сразу.
+        let stopped = with(|b| {
+            let (last, turned) = b.ran.get(&key).copied().unwrap_or((rpm, false));
+            if last != rpm && rpm != 0.0 {
+                b.snap.remove(&key);
+            }
+            b.ran.insert(key.clone(), (rpm, turned || rpm != 0.0));
+            turned && rpm == 0.0
+        });
         // Интерфейс хранилища переносит предметы — постройка стоит (`MovementContext.stall`),
         // но не разбирается.
         // Обратный ход отпускает: постройка уходит от блока, который ломала.
@@ -747,13 +790,13 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         // Вращение пропало не на миг (после загрузки сеть считается не сразу).
         let still = with(|b| {
             let n = b.still.entry(key.clone()).or_insert(0);
-            *n = if stalled { *n } else if rpm == 0.0 { *n + 1 } else { 0 };
+            *n = if stalled && !stopped { *n } else if rpm == 0.0 { *n + 1 } else { 0 };
             *n
         });
         let windmill = mach == (Mach::Bearing { windmill: true });
         // Остановили кликом / вращение пропало.
         let clicked = with(|b| b.stop.contains(&key));
-        let idle = !windmill && still >= 10;
+        let idle = !windmill && still >= if stopped { 2 } else { 10 };
         let retry_wait = with(|b| b.retry.get(&key).is_some_and(|t| tick < *t));
 
         if mach == Mach::Elevator {
@@ -841,7 +884,6 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 snap = None;
             }
             if snap.is_none()
-                && mach == Mach::Pulley
                 && v != 0.0
                 && let Some(axis) = world.scene.slider_axis(hk)
                 && linear_blocked(&*host, world, level, child, axis * v.signum(), v.abs() * DT, bp)
@@ -851,14 +893,14 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 snap = Some((t, v.signum()));
             }
             if let Some((target, _)) = snap {
-                let err = target - off;
-                world.scene.set_hinge_speed(hk, (err * 6.0).clamp(-2.0, 2.0));
+                // `resetContraptionToOffset`
+                slide_by(world, hk, child, target - off);
                 let may_place = match mode.as_str() {
                     "never_place" => false,
                     "place_returned" => (target - init).abs() < 0.5,
                     _ => true,
                 };
-                if !may_place || err.abs() > 0.02 || retry_wait {
+                if !may_place || retry_wait {
                     continue;
                 }
                 if disassemble(host, st, dim, level, child, false) {
@@ -890,9 +932,8 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 continue;
             }
             let target = off.round().clamp(lo, ext);
-            let err = target - off;
-            world.scene.set_hinge_speed(hk, (err * 6.0).clamp(-2.0, 2.0));
-            if err.abs() > 0.02 || retry_wait {
+            slide_by(world, hk, child, target - off);
+            if retry_wait {
                 continue;
             }
             if disassemble(host, st, dim, level, child, false) {
@@ -910,34 +951,35 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
 
         if mach == Mach::Clock {
             let mk = joint_key(bp, 1);
-            let q = std::f64::consts::FRAC_PI_2;
             let Some(ha) = world.scene.hinge_angle(hk) else { continue };
             let ma = world.scene.hinge_angle(mk);
             let stopping = clicked || idle;
+            if stopping {
+                // `ClockworkBearingBlockEntity.disassemble`: обе стрелки — туда, где стояли.
+                if let Some(m) = minute {
+                    turn_by(world, hk, child, m, start, f, -ma.unwrap_or(0.0));
+                }
+                turn_by(world, hk, child, child, start, f, -ha);
+                world.scene.set_hinge_speed(mk, 0.0);
+            }
             let (ht, mt, hmax, mmax) = if stopping {
-                let ht = (ha / q).round() * q;
-                (ht, ma.map(|a| (a / q).round() * q), 1.5, 1.5)
+                (ha, ma, 0.0, 0.0)
             } else {
                 let (hours, minutes) = clock_time(&*host, level);
                 // `ClockHands`: какая стрелка первая (ближняя к подшипнику), 12 или 24 часа.
                 let hour = if mode == "hour_first_24" { -hours * 15f64.to_radians() } else { -(hours % 12.0) * 30f64.to_radians() };
                 let min = -minutes * 6f64.to_radians();
                 let per_s = rpm.abs() * 0.3 * 20.0 * std::f64::consts::PI / 180.0;
-                let (first, second, fmax, smax) = if mode == "minute_first" { (min, hour, per_s, per_s / 2.0) } else { (hour, min, per_s / 2.0, per_s) };
+                let (first, second) = if mode == "minute_first" { (min, hour) } else { (hour, min) };
                 // Вторая крепится к первой: её угол — относительно первой.
-                (first, Some(second - ha), fmax, smax)
+                (first, Some(second - ha), per_s / 2.0, per_s)
             };
             let herr = wrap(ht - ha);
             world.scene.set_hinge_speed(hk, (herr * 6.0).clamp(-hmax, hmax));
-            let merr = match (ma, mt) {
-                (Some(a), Some(t)) => {
-                    let e = wrap(t - a);
-                    world.scene.set_hinge_speed(mk, (e * 6.0).clamp(-mmax, mmax));
-                    e
-                }
-                _ => 0.0,
-            };
-            if !stopping || herr.abs() > 0.02 || merr.abs() > 0.02 || retry_wait {
+            if let (Some(a), Some(t)) = (ma, mt) {
+                world.scene.set_hinge_speed(mk, (wrap(t - a) * 6.0).clamp(-mmax, mmax));
+            }
+            if !stopping || retry_wait {
                 continue;
             }
             if let Some(m) = minute {
@@ -953,6 +995,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         }
 
         let angle = world.scene.hinge_angle(hk).unwrap_or(0.0);
+        let mut at_once = mach != Mach::Addon;
         let released = if mach == Mach::Addon {
             let state = state_at(&*host, level, bp);
             let Some(def) = crate::api::bearings::of(kinetics::block_of(&state)) else { continue };
@@ -987,7 +1030,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             && mach != Mach::Addon
             && match mode.as_str() {
                 "never_place" => false,
-                "place_returned" => wrap(angle).abs() < std::f64::consts::FRAC_PI_4,
+                "place_returned" => near_start(angle),
                 _ => true,
             };
         if place && !clicked {
@@ -997,19 +1040,74 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             // Угловая скорость вокруг положительного конца оси подшипника, как у вала.
             let sign = f.x + f.y + f.z;
             let rpm = if windmill { rpm } else { crate::sequencer::limit_angle(dim, bp, rpm) };
-            world.scene.set_hinge_speed(hk, rpm * std::f64::consts::TAU / 60.0 * sign as f64);
+            let turn = rpm * std::f64::consts::TAU / 60.0 * sign as f64;
+            if windmill {
+                world.scene.set_hinge_speed(hk, turn);
+                continue;
+            }
+            let (from, to, speed) = with(|b| {
+                let aim = b.aim.entry(key.clone()).or_insert((child, angle));
+                let from = if aim.0 == child { aim.1 } else { angle };
+                let (to, speed) = follow(from, angle, turn);
+                *aim = (child, to);
+                (from, to, speed)
+            });
+            world.scene.set_hinge_fixed(hk, from, to, speed);
             continue;
         }
-        // Остановка: довернуть до ближайших 90° и разобрать.
+        // Дальше постройку ставят на место: после неудачной разборки вал ведёт её оттуда, где она есть.
+        with(|b| b.aim.remove(&key));
+        // Остановка (`MechanicalBearingBlockEntity.disassemble`): мельница — в исходное
+        // положение, подшипник — в ближайшие 90°, и сразу блоками. Подшипник аддона доворачивает.
         let q = std::f64::consts::FRAC_PI_2;
-        let target = (angle / q).round() * q;
+        let target = if windmill { 0.0 } else { (angle / q).round() * q };
         let err = target - angle;
-        world.scene.set_hinge_speed(hk, (err * 4.0).clamp(-1.5, 1.5));
-        if err.abs() > 0.02 || retry_wait {
+        if !at_once {
+            world.scene.set_hinge_speed(hk, (err * 4.0).clamp(-1.5, 1.5));
+            if err.abs() > 0.02 {
+                continue;
+            }
+        } else {
+            turn_by(world, hk, child, child, start, f, err);
+        }
+        if retry_wait {
             continue;
         }
         if !disassemble(host, st, dim, level, child, false) {
             with(|b| b.retry.insert(key.clone(), tick + 20));
+        }
+    }
+}
+
+/// Поставить ползун `key` ровно, сдвинув постройку `child` на `by` вдоль оси, и держать.
+fn slide_by(world: &mut LevelWorld, key: u64, child: u64, by: f64) {
+    world.scene.set_hinge_speed(key, 0.0);
+    if by.abs() < 1e-6 {
+        return;
+    }
+    let Some(axis) = world.scene.slider_axis(key) else { return };
+    // Вместе с тем, что на постройке держится: иначе его рвануло бы за ней шарниром.
+    for id in world.scene.carried(child) {
+        if let Some(pose) = world.scene.pose(id) {
+            world.scene.set_pose(id, pose.origin + axis * by, pose.rotation);
+        }
+    }
+}
+
+/// Повернуть тело `body` и всё, что на нём держится, на `by` вокруг оси шарнира `key`, который
+/// держит `child` в клетке `start`, и держать.
+fn turn_by(world: &mut LevelWorld, key: u64, child: u64, body: u64, start: IVec3, f: IVec3, by: f64) {
+    world.scene.set_hinge_speed(key, 0.0);
+    if wrap(by).abs() < 1e-6 {
+        return;
+    }
+    if let (Some(axis), Some(hinge)) = (world.scene.slider_axis(key), world.scene.pose(child)) {
+        let pivot = hinge.to_world(start.as_dvec3() + 0.5 - f.as_dvec3() * 0.5);
+        let turn = DQuat::from_axis_angle(axis, by);
+        for id in world.scene.carried(body) {
+            if let Some(pose) = world.scene.pose(id) {
+                world.scene.set_pose(id, pivot + turn * (pose.origin - pivot), (turn * pose.rotation).normalize());
+            }
         }
     }
 }
@@ -1025,7 +1123,11 @@ fn add_joint(world: &mut LevelWorld, mach: Mach, key: u64, parent: Option<u64>, 
     } else {
         // Подшипник аддона может наклонять ось: точка наклона — внутри его клетки.
         let k = if mach == Mach::Addon { crate::api::bearings::PIVOT } else { 0.5 };
-        world.scene.add_hinge(key, parent, child, here + fv * k, start.as_dvec3() + 0.5 - fv * (1.0 - k), fv)
+        let done = world.scene.add_hinge(key, parent, child, here + fv * k, start.as_dvec3() + 0.5 - fv * (1.0 - k), fv);
+        if matches!(mach, Mach::Swivel | Mach::Addon) {
+            world.scene.hinge_apart(key);
+        }
+        done
     }
 }
 
@@ -1314,6 +1416,7 @@ fn reset_wait(dim: &str, pos: IVec3) {
         b.retry.remove(&key);
         b.facing.remove(&key);
         b.still.remove(&key);
+        b.ran.remove(&key);
     });
 }
 
@@ -1861,7 +1964,9 @@ pub(crate) fn disassemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
             None => false,
         }
     } else {
-        settle_body(host, dim, world, child, Settle::forced(force))
+        // Подшипники аддонов держат физические тела: их не вставить поверх блоков.
+        let addon = matches!(machine_at(&*host, level, bp), Some((_, Mach::Swivel | Mach::Addon)));
+        settle_body(host, dim, world, child, if addon { Settle::forced(force) } else { Settle::Create })
     };
     if !ok {
         return false;
@@ -1884,6 +1989,7 @@ pub(crate) fn disassemble(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
         b.facing.remove(&key);
         b.wind.remove(&key);
         b.still.remove(&key);
+        b.ran.remove(&key);
         b.elev.remove(&key);
     });
     let at = if plot::in_area(bp.x, bp.z) { cpose.to_world(DVec3::ZERO) } else { bp.as_dvec3() + 0.5 };
@@ -2235,15 +2341,20 @@ pub(crate) fn register(r: &mut dyn Registrar) {
 }
 
 /// Упрётся ли постройка `child`, двигаясь в мировом направлении `dir` на `step` за тик, в
-/// блоки мира (`ContraptionCollider.isCollidingWithWorld`): только передние клетки; бур и
-/// пила не упираются в то, что сломают; заменяемое (трава, вода) не мешает.
+/// блоки мира (`ContraptionCollider.isCollidingWithWorld`): только передние клетки со своей
+/// коробкой (`TranslatingContraption.createColliders`); бур, пила, плуг, каток и комбайн не
+/// упираются в то, что сломают; заменяемое (трава, вода) не мешает.
 fn linear_blocked(host: &dyn ServerHost, world: &LevelWorld, level: LevelRef, child: u64, dir: DVec3, step: f64, skip: IVec3) -> bool {
     let (Some(sub), Some(pose)) = (world.subs.get(&child), world.scene.pose(child)) else { return false };
     let ld = pose.rotation.inverse() * dir;
     let ld = IVec3::new(ld.x.round() as i32, ld.y.round() as i32, ld.z.round() as i32);
+    let solid = |local: IVec3| {
+        sub.plot.is_none_or(|base| crate::mech::cell_boxes(host, level, base + local).is_none_or(|b| !b.is_empty()))
+    };
     let own: HashSet<IVec3> = sub.visuals.iter().map(|v| v.local).collect();
     for v in &sub.visuals {
-        if own.contains(&(v.local + ld)) {
+        let next = v.local + ld;
+        if own.contains(&next) && solid(next) || !solid(v.local) {
             continue;
         }
         let probe = pose.to_world(v.local.as_dvec3() + 0.5) + dir * (0.5 + step + 0.02);
@@ -2256,13 +2367,24 @@ fn linear_blocked(host: &dyn ServerHost, world: &LevelWorld, level: LevelRef, ch
         if crate::machines::replaceable(&s) || crate::mech::cell_boxes(host, level, cell).is_none_or(|b| b.is_empty()) {
             continue;
         }
+        if kinetics::block_of(&s) == "minecraft:cocoa" || ld == IVec3::Y && kinetics::block_of(&s) == MAGNET {
+            continue;
+        }
         let mine = host.block_state_string(v.state).unwrap_or_default();
-        if crate::actors::breaks(host, kinetics::block_of(&mine), bs, &s) {
+        if crate::actors::clears(host, level, cell, kinetics::block_of(&mine), bs, &s) {
             continue;
         }
         return true;
     }
     false
+}
+
+#[cfg(test)]
+#[test]
+fn a_bearing_is_back_at_its_start_within_22_5_degrees() {
+    for (degrees, near) in [(0.0, true), (22.0, true), (-22.0, true), (23.0, false), (45.0, false), (338.0, true), (337.0, false)] {
+        assert_eq!(near_start(f64::to_radians(degrees)), near, "{degrees}");
+    }
 }
 
 #[cfg(test)]
@@ -2273,4 +2395,28 @@ fn pulley_milestone_is_actual_downward_crossing_of_same_body() {
     assert!(!pulley_crossed(Some((3, 200.0)), 3, 200.1));
     assert!(!pulley_crossed(Some((3, 200.01)), 3, 199.99));
     assert!(!pulley_crossed(Some((2, 199.99)), 3, 200.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rudder turned out and back many times against the wind ends where it began.
+    #[test]
+    fn a_pushed_bearing_does_not_drift() {
+        let (mut aim, mut angle) = (0.0f64, 0.0f64);
+        let step = 9f64.to_radians() / 0.05;
+        for _ in 0..50 {
+            for turn in [step, step, step, 0.0, 0.0, -step, -step, -step, 0.0] {
+                let (to, speed) = follow(aim, angle, turn);
+                aim = to;
+                // The wind takes a tenth of every move and pushes a little on top.
+                angle += speed * 0.05 * 0.9 - 0.002;
+            }
+        }
+        assert!(aim.abs() < 1e-9 && angle.abs() < 0.03, "{aim} {angle}");
+        // Сбитая с места створка своего нуля не теряет, а возвращают её не рывком.
+        let (to, speed) = follow(0.0, 2.0, 0.0);
+        assert!(to == 0.0 && speed < 0.0 && speed > -7.0, "{to} {speed}");
+    }
 }

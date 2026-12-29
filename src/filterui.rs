@@ -1068,11 +1068,13 @@ pub fn jei_view(host: &dyn ClientHost, size: [f32; 2], m: [f32; 2]) -> Option<cr
         k => (l.img_w, l.bg[3] + INV_H + if k == 5 { 0.0 } else { 4.0 }),
     };
     let (x, y) = (l.left, l.top);
+    // Its height without the inventory below.
+    let own = if v.kind == 4 { 228.0 - INV_H } else { l.bg[3] };
     let extra = match v.kind {
-        4 => [x + w, y + h - 50.0, 70.0, 60.0],
-        5 => [x + w, y + h - 30.0, 40.0, 20.0],
-        6 => [x + w + 4.0, y + h - 44.0, 64.0, 56.0],
-        _ => [x + w, y + h - 40.0, 80.0, 48.0],
+        4 => [x + w, y + own - 50.0, 70.0, 60.0],
+        5 => [x + w, y + own - 30.0, 40.0, 20.0],
+        6 => [x + w + 4.0, y + own - 44.0, 64.0, 56.0],
+        _ => [x + w, y + own - 40.0, 80.0, 48.0],
     };
     // «Only accept items in 1st slot» — у фильтра атрибутов.
     let ghosts = slots(v.kind)

@@ -1637,7 +1637,7 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
     }
     for (p, on) in sounds {
         let at = p.as_dvec3() + 0.5;
-        let _ = level.play_sound(host, if on { "minecraft:block.piston.extend" } else { "minecraft:block.piston.contract" }, arr(at), mod_api::SoundSource::Blocks, 0.3, 1.5);
+        crate::sounds::play(host, level, if on { "minecraft:block.piston.extend" } else { "minecraft:block.piston.contract" }, arr(at), mod_api::SoundSource::Blocks, 0.3, 1.5);
     }
 }
 
@@ -2076,8 +2076,7 @@ fn flap_value(host: &dyn ClientHost, pos: IVec3, counter: Option<(i32, bool)>, n
         *entry = (n, now, if inward { -1.0 } else { 1.0 });
         // `AllSoundEvents.FUNNEL_FLAP.playAt(level, pos, 1, 1, true)`.
         let at = pos.as_dvec3() + 0.5;
-        let s = mod_api::SoundPlay::at("create:funnel_flap", mod_api::SoundSource::Blocks, at.to_array()).with_volume(1.0).with_pitch(1.0);
-        let _ = host.play_local_sound(&s, 0);
+        crate::sounds::play_local(host, "create:funnel_flap", at.to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
     }
     let t = (now - entry.1).max(0.0);
     let v = entry.2 * 0.95f32.powf(t as f32);

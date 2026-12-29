@@ -495,7 +495,7 @@ fn dye_colors(host: &dyn Host, stack: &ItemStack) -> Vec<&'static str> {
 }
 
 /// Жидкость в предмете (`Capabilities.FluidHandler.ITEM`): у Horizon она есть только у вёдер.
-fn item_fluids(host: &dyn Host, stack: &ItemStack) -> Option<Vec<String>> {
+pub(crate) fn item_fluids(host: &dyn Host, stack: &ItemStack) -> Option<Vec<String>> {
     let id = id_of(host, stack);
     if id == "minecraft:bucket" {
         return Some(vec!["minecraft:empty".into()]);
@@ -1067,7 +1067,7 @@ fn close(host: &mut dyn ServerHost, p: PlayerRef, tell_client: bool) {
             if item.as_ref().is_some_and(|i| is_filter_item(&*host, i)) {
                 let _ = p.action_bar(host, mod_api::Text::translate("create.logistics.filter.invalid_item", Vec::new()));
                 if let Some(at) = p.entity().position(&*host) {
-                    let _ = level.play_sound(host, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
+                    crate::sounds::play(host, level, "create:deny", at, mod_api::SoundSource::Blocks, 1.0, 1.0);
                 }
             } else {
                 crate::factory::set_filter(host, level, *at, item);

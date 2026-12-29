@@ -110,7 +110,7 @@ fn in_range(host: &dyn Host, p: PlayerRef, pos: IVec3) -> bool {
 }
 
 fn play(host: &mut dyn ServerHost, level: LevelRef, pos: IVec3, sound: &str) {
-    let _ = level.play_sound(host, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
+    crate::sounds::play(host, level, sound, (pos.as_dvec3() + 0.5).to_array(), mod_api::SoundSource::Blocks, 1.0, 1.0);
 }
 
 /// `LecternControllerBlock.replaceLectern` + `setController`.

@@ -652,6 +652,19 @@ bindings = [
     { name = "sound", ty = "&LevelSound<'_>", value = "&sound" },
 ]
 
+# Нотка над нотным блоком летит из клетки участка мимо `add_particle`.
+[[native.mixin]]
+id = "body_note"
+target = "horizon_client::game::level_particles::Game::note_particle"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_note.rs"
+bindings = [
+    { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
+    { name = "pos", ty = "BlockPos", value = "pos" },
+    { name = "state", ty = "BlockStateId", value = "state" },
+]
+
 # Песня проигрывателя в игре стоит на месте блока; двигать её через SDK нельзя — номер звука знает только игра.
 [[native.mixin]]
 id = "body_song_start"
@@ -665,18 +678,20 @@ bindings = [
     { name = "out", ty = "()", value = "$value" },
 ]
 
+# `update_song_volumes` у клиента сервера зовётся только в начале песни, а этот метод каждый тик.
 [[native.mixin]]
 id = "body_songs"
-target = "horizon_client::game::jukebox::Game::update_song_volumes"
+target = "horizon_client::game::jukebox::Game::tick_remote_songs"
 kind = "HEAD"
 helper = "src/mixins/body_songs.rs"
 bindings = [
     { name = "game", ty = "&mut Game<'_>", value = "&mut *self" },
 ]
 
+# Сразу после этого метода `tick_lan` рассылает события блоков и звуки тика тем, кто рядом с участком.
 [[native.mixin]]
 id = "body_music"
-target = "horizon_client::game::lan_particles::Game::flush_lan_particles"
+target = "horizon_client::game::lan_entities::Game::lan_syncs_looked"
 kind = "HEAD"
 helper = "src/mixins/body_music.rs"
 bindings = [

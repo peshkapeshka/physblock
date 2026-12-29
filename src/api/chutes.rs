@@ -14,8 +14,12 @@ static BLOCKS: Table<Chute> = Table::new();
 /// воронки, ключ и установка на бок другого жёлоба. За раз он берёт из хранилища до `amount`
 /// предметов, а обшивает его блок `casing`. Свойства и формы блока — как в `create:chute`.
 pub fn register(r: &mut dyn Registrar, block: &str, amount: u32, casing: &'static str) {
-    BLOCKS.set(block, Chute { amount, casing });
+    declare(block, amount, casing);
     crate::chute::add(r, block);
+}
+
+pub(crate) fn declare(block: &str, amount: u32, casing: &'static str) {
+    BLOCKS.set(block, Chute { amount, casing });
 }
 
 pub(crate) fn of(block: &str) -> Option<&'static Chute> {

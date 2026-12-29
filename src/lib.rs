@@ -400,6 +400,8 @@ struct LevelWorld {
     bumps: HashMap<(Option<u64>, IVec3), u64>,
     /// Верх измерения (для давления воздуха).
     top_y: f64,
+    /// Силы аддонов на подшаги этого тика.
+    substeps: api::bodies::Substeps,
 }
 
 impl LevelWorld {
@@ -418,6 +420,7 @@ impl LevelWorld {
             provisional: HashSet::new(),
             waking: HashMap::new(),
             top_y: 320.0,
+            substeps: Default::default(),
         }
     }
 }
@@ -1327,6 +1330,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let Some(world) = st.worlds.get_mut(dim) else { return };
     if world.scene.body_count() == 0 && world.scene.rope_count() == 0 && !railway::train::halves::active(dim) {
         mobs::publish(dim, Vec::new());
+        world.substeps = Default::default();
         return;
     }
 
@@ -1411,6 +1415,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     tp = std::time::Instant::now();
     let before: HashMap<u64, BodyPose> = world.scene.body_ids().into_iter().filter_map(|id| world.scene.pose(id).map(|p| (id, p))).collect();
 
+    let (mut ordered, plots) = api::bodies::Substeps::take(world);
     let ts = std::time::Instant::now();
     let fell = railway::train::move_tick(host,level,dim,world, |host,scene| scene.step_with(DT, SUBSTEPS, |scene, dt| {
         for (id, carrier, sails) in &wings {
@@ -1440,6 +1445,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
             level.block_state(&*host, cell.to_array()).and_then(|b| host.block_state_string(b)).map_or(1.0, |s| material_for(kinetics::block_of(&s)).friction)
         };
         wheel::physics_substep(scene, dim, dt, &mut friction);
+        ordered.run(scene, &plots, dt);
     }));
     prof("физика (rapier)", ts);
     for id in fell {

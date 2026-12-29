@@ -2169,6 +2169,18 @@ impl Scene {
         lin + rn.dot(mp.effective_world_inv_inertia * rn)
     }
 
+    /// Обратная масса и строки обратного тензора инерции в осях мира; у ведомого тела — нули.
+    pub fn inverse_masses(&self, id: u64) -> (f64, [DVec3; 3]) {
+        let Some(rb) = self.bodies.get(&id).and_then(|b| self.world.bodies.get(b.handle)) else { return Default::default() };
+        // У тела, которое физика не двигает, эти величины rapier обнуляет только к следующему шагу.
+        if !rb.is_dynamic() || rb.mass() <= 0.0 {
+            return Default::default();
+        }
+        let i = rb.mass_properties().effective_world_inv_inertia;
+        // Матрица симметрична: столбцы — они же строки.
+        (1.0 / rb.mass(), [DVec3::X, DVec3::Y, DVec3::Z].map(|d| i * d))
+    }
+
     /// Обратный момент инерции тела вокруг направления `dir`.
     pub fn inverse_inertia(&self, id: u64, dir: DVec3) -> f64 {
         let Some(rb) = self.bodies.get(&id).and_then(|b| self.world.bodies.get(b.handle)) else { return 0.0 };

@@ -329,19 +329,23 @@ pub fn menu_eye(pos: [i32; 3], eye: [f64; 3]) -> Option<[f64; 3]> {
 // Игрок рядом с телом получает чанки его участка, как обычные чанки мира: у клиента есть
 // настоящие блоки и блок-сущности тела, и их рисуют и обслуживают их собственные моды.
 
-/// Ближе — чанки участка отправляются игроку, дальше второго — забираются.
+/// Ближе — чанки участка отправляются игроку, ещё на чанк дальше — забираются. Дальше этого, если
+/// игрок и мир видит дальше: иначе у ещё видимой постройки пропадали бы сундуки и глохла песня.
 const STREAM_NEAR: f64 = 128.0;
-const STREAM_FAR: f64 = 144.0;
+
+fn stream_near(view: i32) -> f64 {
+    STREAM_NEAR.max(view as f64 * 16.0)
+}
 
 /// Лежит ли чанк в области участков.
 pub fn chunk_in_area(x: i32, z: i32) -> bool {
     in_area(x.saturating_mul(16), z.saturating_mul(16))
 }
 
-/// Какие чанки участков нужны игроку в точке `at` измерения `dim`, если у него уже есть `has`:
-/// (отправить, забрать).
-pub fn stream_chunks(dim: &str, at: [f64; 3], has: &[(i32, i32)]) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
-    let at = DVec3::from_array(at);
+/// Какие чанки участков нужны игроку в точке `at` измерения `dim` с дальностью обзора `view` чанков,
+/// если у него уже есть `has`: (отправить, забрать).
+pub fn stream_chunks(dim: &str, at: [f64; 3], view: i32, has: &[(i32, i32)]) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
+    let (at, reach) = (DVec3::from_array(at), stream_near(view));
     let (mut near, mut keep) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
     {
         let r = REACH.lock().unwrap_or_else(|e| e.into_inner());
@@ -349,13 +353,13 @@ pub fn stream_chunks(dim: &str, at: [f64; 3], has: &[(i32, i32)]) -> (Vec<(i32, 
             let p = b.pose.to_local(at);
             let q = p.clamp((b.lo - b.base).as_dvec3(), (b.hi - b.base).as_dvec3() + 1.0);
             let d = p.distance(q);
-            if d > STREAM_FAR {
+            if d > reach + 16.0 {
                 continue;
             }
             for x in b.lo.x >> 4..=b.hi.x >> 4 {
                 for z in b.lo.z >> 4..=b.hi.z >> 4 {
                     keep.insert((x, z));
-                    if d <= STREAM_NEAR {
+                    if d <= reach {
                         near.insert((x, z));
                     }
                 }
@@ -391,15 +395,20 @@ mod tests {
         publish_reach("stream", vec![Reach { dim: "stream".into(), lo: base, hi: base + IVec3::splat(3), base, pose, rides: false }]);
         let (cx, cz) = (base.x >> 4, base.z >> 4);
         let both = vec![(cx, cz), (cx, cz + 1)];
-        assert_eq!(stream_chunks("stream", [90.0, 64.0, 0.0], &[]), (both.clone(), vec![]));
-        assert_eq!(stream_chunks("other", [90.0, 64.0, 0.0], &[]), (vec![], vec![]));
+        assert_eq!(stream_chunks("stream", [90.0, 64.0, 0.0], 8, &[]), (both.clone(), vec![]));
+        assert_eq!(stream_chunks("other", [90.0, 64.0, 0.0], 8, &[]), (vec![], vec![]));
         // Уже отправленные и чанки мира не трогаются.
         let has = [both[0], both[1], (3, 4)];
-        assert_eq!(stream_chunks("stream", [90.0, 64.0, 0.0], &has), (vec![], vec![]));
+        assert_eq!(stream_chunks("stream", [90.0, 64.0, 0.0], 8, &has), (vec![], vec![]));
         // Между двумя порогами — ни отправлять, ни забирать.
-        assert_eq!(stream_chunks("stream", [-36.0, 64.0, 0.0], &[]), (vec![], vec![]));
-        assert_eq!(stream_chunks("stream", [-36.0, 64.0, 0.0], &has), (vec![], vec![]));
-        assert_eq!(stream_chunks("stream", [-60.0, 64.0, 0.0], &has), (vec![], both));
+        assert_eq!(stream_chunks("stream", [-36.0, 64.0, 0.0], 8, &[]), (vec![], vec![]));
+        assert_eq!(stream_chunks("stream", [-36.0, 64.0, 0.0], 8, &has), (vec![], vec![]));
+        assert_eq!(stream_chunks("stream", [-60.0, 64.0, 0.0], 8, &has), (vec![], both.clone()));
+        // Мир виден на 12 чанков — и участок до них же: на 150 блоках песня с постройки ещё играет.
+        assert_eq!(stream_chunks("stream", [-60.0, 64.0, 0.0], 12, &[]), (both.clone(), vec![]));
+        assert_eq!(stream_chunks("stream", [-110.0, 64.0, 0.0], 12, &has), (vec![], both.clone()));
+        // Мир виден на 2 чанка: постройку всё равно надо успеть прислать.
+        assert_eq!(stream_chunks("stream", [90.0, 64.0, 0.0], 2, &[]), (both.clone(), vec![]));
         publish_reach("stream", vec![]);
         assert!(chunk_in_area(cx, cz) && !chunk_in_area(3, 4));
     }

@@ -13,7 +13,7 @@ fn physblock_plot_stream(game: &mut Game<'_>) {
             continue;
         }
         let mut has: Vec<(i32, i32)> = g.sent_chunks.iter().copied().filter(|&(x, z)| mod_physblock::plot::chunk_in_area(x, z)).collect();
-        let (add, drop) = mod_physblock::plot::stream_chunks(&dim, g.position, &has);
+        let (add, drop) = mod_physblock::plot::stream_chunks(&dim, g.position, g.view_distance, &has);
         if has.is_empty() && add.is_empty() {
             continue;
         }

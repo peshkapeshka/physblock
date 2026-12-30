@@ -5,9 +5,10 @@
 //! Aeronautics, импульсы — кпг·м/с: сила × время тика ([`TICK`]).
 
 use crate::LevelWorld;
-use crate::physics::SABLE_MASS;
+use crate::physics::{SABLE_MASS, Scene};
 use mod_api::{LevelRef, ServerHost};
 use rapier3d_f64::glamx::{DVec3, IVec3};
+use std::collections::HashMap;
 use std::sync::RwLock;
 
 /// Длина тика в секундах.
@@ -43,7 +44,100 @@ impl<'a> Bodies<'a> {
     }
 }
 
+type Inner = Box<dyn FnMut(&mut Substep<'_>) + Send>;
+
+/// Силы, заказанные на шаг физики этого тика.
+#[derive(Default)]
+pub(crate) struct Substeps(Vec<Inner>);
+
+impl Substeps {
+    /// Забрать заказанное вместе с углами участков тел.
+    pub(crate) fn take(world: &mut LevelWorld) -> (Self, HashMap<u64, DVec3>) {
+        let all = std::mem::take(&mut world.substeps);
+        let plots = if all.0.is_empty() {
+            HashMap::new()
+        } else {
+            world.subs.iter().filter_map(|(id, sub)| Some((*id, sub.plot?.as_dvec3()))).collect()
+        };
+        (all, plots)
+    }
+
+    pub(crate) fn run(&mut self, scene: &mut Scene, plots: &HashMap<u64, DVec3>, seconds: f64) {
+        for f in &mut self.0 {
+            f(&mut Substep { seconds, scene, plots });
+        }
+    }
+}
+
+/// Тела внутри шага физики, перед одним его подшагом. Единицы — те же, что у [`Bodies`].
+pub struct Substep<'a> {
+    /// Длина подшага: импульс — сила, умноженная на неё, а не на [`TICK`].
+    pub seconds: f64,
+    scene: &'a mut Scene,
+    plots: &'a HashMap<u64, DVec3>,
+}
+
+fn inverse(scene: &Scene, body: u64) -> (f64, [[f64; 3]; 3]) {
+    let (mass, inertia) = scene.inverse_masses(body);
+    (mass * SABLE_MASS, inertia.map(|row| (row * SABLE_MASS).to_array()))
+}
+
+impl Substep<'_> {
+    /// Точка участка → точка мира. `None` — тела уже нет.
+    pub fn to_world(&self, body: u64, point: [f64; 3]) -> Option<[f64; 3]> {
+        let local = DVec3::from_array(point) - *self.plots.get(&body)?;
+        Some(self.scene.pose(body)?.to_world(local).to_array())
+    }
+
+    /// Повернуть направление из сетки тела в мир.
+    pub fn direction(&self, body: u64, dir: [f64; 3]) -> Option<[f64; 3]> {
+        Some((self.scene.pose(body)?.rotation * DVec3::from_array(dir)).to_array())
+    }
+
+    /// Центр масс в мире.
+    pub fn center_of_mass(&self, body: u64) -> Option<[f64; 3]> {
+        Some(self.scene.pose(body)?.com_world().to_array())
+    }
+
+    /// Скорость точки тела, м/с.
+    pub fn velocity(&self, body: u64, point: [f64; 3]) -> [f64; 3] {
+        self.scene.point_velocity(body, DVec3::from_array(point)).to_array()
+    }
+
+    /// Угловая скорость, рад/с.
+    pub fn angular_velocity(&self, body: u64) -> [f64; 3] {
+        self.scene.angvel(body).to_array()
+    }
+
+    /// Обратная масса (1/кпг) и обратный тензор инерции в осях мира, по строкам. Нули — тело сейчас ведут,
+    /// и толчок его не сдвинет: вагонетка, причал.
+    pub fn inverse(&self, body: u64) -> (f64, [[f64; 3]; 3]) {
+        inverse(self.scene, body)
+    }
+
+    /// Толкнуть тело в точке мира.
+    pub fn push(&mut self, body: u64, impulse: [f64; 3], point: [f64; 3]) {
+        self.scene.apply_impulse(body, DVec3::from_array(impulse) * SABLE_MASS, DVec3::from_array(point));
+    }
+
+    /// Закрутить тело (момент импульса в осях мира).
+    pub fn twist(&mut self, body: u64, impulse: [f64; 3]) {
+        self.scene.apply_angular_impulse(body, DVec3::from_array(impulse) * SABLE_MASS);
+    }
+}
+
 impl Bodies<'_> {
+    /// Звать `f` перед каждым подшагом физики этого тика: для жёстких сил, которые за тик успевают
+    /// перемениться (пружины). Заказ действует один тик; порядок — порядок заказов.
+    pub fn each_substep(&mut self, f: impl FnMut(&mut Substep<'_>) + Send + 'static) {
+        self.world.substeps.0.push(Box::new(f));
+    }
+
+    /// Едет ли тело по рельсам. Такое ведёт путь: силы для него копятся раз в тик, через [`push`](Self::push).
+    pub fn on_rails(&self, body: u64) -> bool {
+        self.world.scene.on_rails(body)
+    }
+
     /// Тело, на участке которого лежит клетка.
     pub fn at(&self, pos: [i32; 3]) -> Option<u64> {
         let cell = IVec3::from_array(pos);
@@ -115,6 +209,11 @@ impl Bodies<'_> {
     /// То же для закрутки вокруг `dir`.
     pub fn inverse_inertia(&self, body: u64, dir: [f64; 3]) -> f64 {
         self.world.scene.inverse_inertia(body, DVec3::from_array(dir)) * SABLE_MASS
+    }
+
+    /// Обратная масса и обратный тензор инерции, как у [`Substep::inverse`].
+    pub fn inverse(&self, body: u64) -> (f64, [[f64; 3]; 3]) {
+        inverse(&self.world.scene, body)
     }
 
     /// Скорость точки тела, м/с.
@@ -264,4 +363,42 @@ pub fn standing_on(pos: [i32; 3]) -> bool {
 /// На клиенте: где в мире видна точка. Точку участка переводит к телу, остальные не меняет.
 pub fn shown(point: [f64; 3]) -> [f64; 3] {
     crate::client::shown_point(point, [0.0; 3]).map_or(point, |(p, _)| p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::physics::BlockSpec;
+    use rapier3d_f64::glamx::DQuat;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn ordered_forces_act_on_every_substep_of_one_tick() {
+        let mut world = LevelWorld::new();
+        world.scene.set_gravity(0.0);
+        let specs = [BlockSpec::full(IVec3::ZERO, crate::physics::Material::DEFAULT)];
+        let id = world.scene.add_body(&specs, DVec3::ZERO, DQuat::IDENTITY, DVec3::ZERO, DVec3::ZERO).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        world.substeps.0.push(Box::new(move |s| {
+            log.lock().unwrap().push((s.seconds, s.velocity(id, [0.5; 3])[0]));
+            let (light, inertia) = s.inverse(id);
+            assert!(light > 0.0 && inertia[0][0] > 0.0 && inertia[0][1].abs() < 1e-9);
+            s.push(id, [s.seconds / light, 0.0, 0.0], [0.5; 3]);
+            // Тела нет среди участков — нет и координат.
+            assert_eq!(s.to_world(id, [0.5; 3]), None);
+        }));
+        for _ in 0..2 {
+            let (mut ordered, plots) = Substeps::take(&mut world);
+            world.scene.step_with(TICK, crate::SUBSTEPS, |scene, dt| ordered.run(scene, &plots, dt));
+        }
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), crate::SUBSTEPS as usize, "заказ действует один тик");
+        assert!(seen.iter().all(|(dt, _)| (dt - TICK / f64::from(crate::SUBSTEPS)).abs() < 1e-12));
+        // Второй подшаг видит скорость от первого.
+        assert!(seen[0].1.abs() < 1e-9 && seen[1].1 > 0.02, "{seen:?}");
+        // Ведомое тело толчок не сдвинет.
+        world.scene.set_carried(id, true);
+        assert_eq!(world.scene.inverse_masses(id), Default::default());
+    }
 }

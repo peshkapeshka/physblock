@@ -41,12 +41,12 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/migz_airship.gif" alt="Steampunk Airship Flyaround" width="100%" /><br />
-      <sub><b>Steampunk Airship (19,758 blocks)</b> — mega-scale Create builds running on pure Physblock</sub>
+      <img src="docs/images/migz_airship.gif" alt="Hot-Air Steampunk Airship in Flight" width="100%" /><br />
+      <sub><b>Steampunk Airship in Flight</b> — hot-air burner buoyancy, spinning propellers, and live rigid-body flight</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/images/biplane_flyby.gif" alt="Physics Biplane Flyby" width="100%" /><br />
-      <sub><b>Physics Biplane</b> — 5 engines, propellers, and articulated flight control surfaces</sub>
+      <img src="docs/images/biplane_flyby.gif" alt="Physics Biplane in Live Flight" width="100%" /><br />
+      <sub><b>Physics Biplane in Flight</b> — 5 engines, propellers, and live aerodynamic flight</sub>
     </td>
   </tr>
 </table>
@@ -72,18 +72,10 @@
 
 ### Trains & Railways
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/images/train.png" alt="Train on viaduct approaching a Nether Portal" width="100%" /><br />
-      <sub>Viaduct train approaching a Nether Portal</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/images/whitepine_train.png" alt="Whitepine Train on stone viaduct at sunset" width="100%" /><br />
-      <sub><i>Whitepine Train</i> crossing a stone viaduct at sunset</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/train.png" alt="Train on viaduct approaching a Nether Portal" width="82%" /><br />
+  <sub>Viaduct train approaching a Nether Portal</sub>
+</p>
 
 ### Steam Power & Kinetics
 
@@ -306,7 +298,7 @@ This branch is licensed under [GNU GPL v3.0](LICENSE) and builds upon the work o
 | **[Sable](https://github.com/ryanhcode/sable)** (RyanHCode) | Rigid-body physics and flight aerodynamics foundations | MIT with attribution |
 | **[Rapier](https://rapier.rs)** | Rigid-body physics solver | Apache-2.0 |
 
-Showcase build schematics ([createmod.com](https://createmod.com)): *Airship by Migz* (Migz / Uberswe), *Windmill* & *Iron Factory* (Uberswe), *Whitepine Train Remake* (Lunaminal), *Self-Sufficient Level 9 Steam Engine*, and *5-Engine Biplane* — used solely for live showcase captures.
+Showcase build schematics ([createmod.com](https://createmod.com)): *Airship by Migz* (Migz / Uberswe), *Windmill* & *Iron Factory* (Uberswe), *Self-Sufficient Level 9 Steam Engine*, and *5-Engine Biplane* — used solely for live showcase captures.
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for a full breakdown of ported components.
 

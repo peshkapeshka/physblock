@@ -41,12 +41,12 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/images/migz_airship.gif" alt="Дирижабль в небе" width="100%" /><br />
-      <sub><b>Стимпанк-дирижабль (19 758 блоков)</b> — масштабные постройки на одном Physblock</sub>
+      <img src="docs/images/migz_airship.gif" alt="Полёт дирижабля на горячем воздухе" width="100%" /><br />
+      <sub><b>Стимпанк-дирижабль в полёте</b> — горелка горячего воздуха, винты и физический полёт</sub>
     </td>
     <td align="center" width="50%">
       <img src="docs/images/biplane_flyby.gif" alt="Полёт физического биплана" width="100%" /><br />
-      <sub><b>Физический биплан</b> — 5 двигателей, пропеллеры и управляемые плоскости</sub>
+      <sub><b>Физический биплан в полёте</b> — 5 двигателей, пропеллеры и аэродинамика в реальном времени</sub>
     </td>
   </tr>
 </table>
@@ -72,18 +72,10 @@
 
 ### Поезда и железные дороги
 
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <img src="docs/images/train.png" alt="Поезд на виадуке перед порталом Незера" width="100%" /><br />
-      <sub>Поезд на виадуке приближается к порталу Незера</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/images/whitepine_train.png" alt="Состав Whitepine на закате" width="100%" /><br />
-      <sub>Состав <i>Whitepine Train</i> на каменном виадуке на закате</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/train.png" alt="Поезд на виадуке перед порталом Незера" width="82%" /><br />
+  <sub>Поезд на виадуке приближается к порталу Незера</sub>
+</p>
 
 ### Паровая энергетика и кинетика
 
@@ -306,7 +298,7 @@ tools/addon.sh pack . physblock.hmod
 | **[Sable](https://github.com/ryanhcode/sable)** (RyanHCode) | Часть физики твёрдых тел и аэродинамики | MIT с атрибуцией |
 | **[Rapier](https://rapier.rs)** | Физический решатель | Apache-2.0 |
 
-Схемы построек на скриншотах ([createmod.com](https://createmod.com)): *Airship by Migz* (Migz / Uberswe), *Windmill* и *Iron Factory* (Uberswe), *Whitepine Train Remake* (Lunaminal), *Self-Sufficient Level 9 Steam Engine* и *5-Engine Biplane* — использованы исключительно для демонстрации возможностей Physblock.
+Схемы построек на скриншотах ([createmod.com](https://createmod.com)): *Airship by Migz* (Migz / Uberswe), *Windmill* и *Iron Factory* (Uberswe), *Self-Sufficient Level 9 Steam Engine* и *5-Engine Biplane* — использованы исключительно для демонстрации возможностей Physblock.
 
 Подробный перечень перенесённого кода — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

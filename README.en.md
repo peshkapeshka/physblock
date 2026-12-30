@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <a href="https://discord.gg/YOUR_INVITE_HERE"><img src="https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord" /></a>
+  <a href="https://discord.gg/pVBKAXUeXu"><img src="https://img.shields.io/badge/Discord-Join%20Server-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join Discord" /></a>
   <a href="https://github.com/peshkapeshka/physblock/issues"><img src="https://img.shields.io/badge/Issue%20Tracker-Report%20a%20Bug-ef4444?style=for-the-badge&logo=github&logoColor=white" alt="Issue Tracker" /></a>
 </p>
 

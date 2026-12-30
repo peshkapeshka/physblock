@@ -9,7 +9,7 @@
 </p>
 
 <p>
-  <a href="https://discord.gg/YOUR_INVITE_HERE"><img src="https://img.shields.io/badge/Discord-Присоединиться-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
+  <a href="https://discord.gg/pVBKAXUeXu"><img src="https://img.shields.io/badge/Discord-Присоединиться-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
   <a href="https://github.com/peshkapeshka/physblock/issues"><img src="https://img.shields.io/badge/Трекер%20ошибок-Сообщить%20о%20баге-ef4444?style=for-the-badge&logo=github&logoColor=white" alt="Трекер ошибок" /></a>
 </p>
 

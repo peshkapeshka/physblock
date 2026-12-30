@@ -98,6 +98,7 @@ mod super_glue;
 mod assembler;
 mod glue_removal;
 mod honey;
+mod keep;
 #[doc(hidden)]
 pub mod moving_pick;
 pub mod native_use;
@@ -322,6 +323,8 @@ struct SubLevel {
     train: Option<u128>,
     /// Вагон в портале: какая его часть видна в этом измерении.
     clip: Option<railway::train::halves::Clip>,
+    /// Тик, с которого у загруженного тела не хватает display-сущностей (`keep::heal`).
+    missing: Option<u64>,
 }
 
 static REV: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -349,6 +352,7 @@ impl SubLevel {
             cart: None,
             train: None,
             clip: None,
+            missing: None,
         }
     }
     /// Увезённый клей, обрезанный до блоков тела.
@@ -388,9 +392,11 @@ struct LevelWorld {
     older: HashMap<u64, BodyPose>,
     /// Участки, которые ждут загрузки чанков.
     jobs: Vec<plotsrv::Job>,
+    /// Компараторы, которые только что встали: (клетка, тик), когда ещё раз сверить их с соседями.
+    recheck: Vec<(IVec3, u64)>,
     /// Блоки, уезжающие с тел поршнем.
     ghosts: Vec<Ghost>,
-    /// Секции мира, прочитанные, пока их чанк не был загружен (считаются сплошными).
+    /// Секции мира у тел, чей чанк не загружен: их надо прочитать, когда загрузится.
     provisional: HashSet<IVec3>,
     /// Тела из сохранения стоят, пока не готовы их участки и шарниры: тик загрузки, скорость, вращение.
     waking: HashMap<u64, (u64, DVec3, DVec3)>,
@@ -403,6 +409,13 @@ struct LevelWorld {
 }
 
 impl LevelWorld {
+    /// Компаратор встал раньше, чем сосед показал своё содержимое (бак и хранилище собираются из
+    /// блоков за несколько тиков): сам он об этом не узнает, проверить ещё несколько раз.
+    fn recheck_later(&mut self, host: &dyn Host, at: IVec3, state: BlockState) {
+        if block_id(host, state) == "minecraft:comparator" {
+            self.recheck.extend([1, 5, 20, 40].map(|t| (at, self.tick + t)));
+        }
+    }
     fn new() -> Self {
         Self {
             scene: Scene::new(),
@@ -412,6 +425,7 @@ impl LevelWorld {
             tick: 0,
             older: HashMap::new(),
             jobs: Vec::new(),
+            recheck: Vec::new(),
             ghosts: Vec::new(),
             bumps: HashMap::new(),
             punches: HashMap::new(),
@@ -912,6 +926,8 @@ impl State {
                     continue;
                 }
                 data.insert(p, d);
+            } else if let Some(d) = plotsrv::comparator_data(&*host, level, p, state).filter(|_| with_plot) {
+                data.insert(p, d);
             }
             blocks.insert(p, (state, boxes, s));
         }
@@ -1053,9 +1069,17 @@ fn summon_visual_at(host: &mut dyn ServerHost, dim: &str, pose: &BodyPose, _anch
 /// Секции мира, где с прошлого тика менялись блоки: (измерение, секция).
 static DIRTY_SECTIONS: LazyLock<Mutex<HashSet<(String, IVec3)>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// Прочитать коллизию секции мира. Истина — секция (или её часть) не загружена и временно
-/// считается сплошной: её надо перечитать позже (загрузку чанка `block_changed` не сообщает).
+/// Прочитать коллизию секции мира. Истина — секция (или её часть) не загружена:
+/// её надо перечитать позже (загрузку чанка `block_changed` не сообщает).
 fn reload_section(host: &dyn Host, level: LevelRef, world: &mut LevelWorld, key: IVec3) -> bool {
+    // Выгруженный чанк игра отдаёт на сервере пустым, без отказа: прочитанная так земля исчезала из-под
+    // далёкой постройки, стоило собрать новую (сборка перечитывает мир вокруг всех тел), и старая
+    // падала под мир, где её удаляли вместе с участком. Пока места нет в игре, там ничего не меняется:
+    // прочитанное раньше остаётся, непрочитанного нет, и его ждут (`keep::ground_known`).
+    if host.chunk(level, [key.x, key.z]).is_none() {
+        world.scene.touch_section(key);
+        return true;
+    }
     let mut provisional = false;
     let base = (key * 16).as_dvec3();
     let e = 1e-4;
@@ -1137,6 +1161,10 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
     let (snap, _) = Scene::snapped_rotation(pose.rotation);
     let Some(sub) = world.subs.get(&id) else { return false };
     if sub.train.is_some(){return false}
+    // Мир вокруг не загружен — ставить некуда; участок не прочитан — содержимое блоков пропало бы.
+    if !keep::around_loaded(&world.scene, id, 0.0, &|c| host.chunk(level, c).is_some()) || plotsrv::unread(world, sub) {
+        return false;
+    }
     // Блоки берутся с участка (там они настоящие, с содержимым), иначе — по виду.
     let states: HashMap<IVec3, BlockState> = sub
         .visuals
@@ -1227,10 +1255,11 @@ fn settle_body(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, id:
         }
         let _ = level.set_block(host, arr_i(*cell), *state, BlockUpdateFlags::CLIENTS);
     }
-    for (cell, _, d) in plan {
-        if let (Some(d), Some(be)) = (d, host.block_entity(level, arr_i(cell))) {
-            let _ = be.merge_data(host, d);
+    for (cell, state, d) in plan {
+        if let Some(d) = d {
+            plotsrv::put_data(host, dim, level, cell, state, d);
         }
+        world.recheck_later(&*host, cell, state);
     }
     for (uid, cell) in seats {
         seat::leave(host, dim, uid, cell);
@@ -1259,9 +1288,13 @@ fn remove_visuals(host: &mut dyn ServerHost, dim: &str, world: &mut LevelWorld, 
     if let Some(sub) = world.subs.remove(&id) {
         for v in sub.visuals {
             // Ещё не найденную сущность уберёт поиск: забытая вернула бы тело вторым.
-            if let Some(d) = v.display {
-                world.pending.remove(&v.uid);
-                let _ = d.entity().discard(host);
+            match v.display {
+                Some(d) => {
+                    world.pending.remove(&v.uid);
+                    keep::drop_display(host, v.uid, d);
+                }
+                None if !world.pending.contains_key(&v.uid) => keep::forget(v.uid),
+                None => {}
             }
         }
     }
@@ -1284,6 +1317,7 @@ fn prof(name: &'static str, since: std::time::Instant) {
 fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut State) {
     let mut tp = std::time::Instant::now();
     plot::bind_world(host.world_dir());
+    keep::bind_world(host.world_dir());
     let Some(world) = st.worlds.get_mut(dim) else { return };
     world.tick += 1;
     let tick = world.tick;
@@ -1325,6 +1359,7 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
         adopt_saved_bodies(host, dim, level, st);
     }
     let Some(world) = st.worlds.get_mut(dim) else { return };
+    plotsrv::recheck(host, level, world);
     if world.scene.body_count() == 0 && world.scene.rope_count() == 0 && !railway::train::halves::active(dim) {
         mobs::publish(dim, Vec::new());
         return;
@@ -1405,7 +1440,9 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     let floating: HashMap<u64, Vec<(levitation::Floating, Vec<IVec3>)>> =
         world.subs.iter().map(|(id, sub)| (*id, floating_cells(&*host, sub))).filter(|(_, c)| !c.is_empty()).collect();
 
-    wake_saved(world);
+    let loaded = |c: [i32; 2]| host.chunk(level, c).is_some();
+    keep::hold_at_edge(world, &loaded);
+    wake_saved(world, &loaded);
     // 3a. Шаг физики.
     prof("tw: паруса", tp);
     tp = std::time::Instant::now();
@@ -1443,6 +1480,9 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
     }));
     prof("физика (rapier)", ts);
     for id in fell {
+        if let Some(sub) = world.subs.get(&id) {
+            eprintln!("physblock: постройка {id} ({} блоков) упала за нижнюю границу {dim} и удалена", sub.visuals.len());
+        }
         remove_visuals(host, dim, world, id);
     }
     prof("tw: шаг физики + упавшие", tp);
@@ -1520,7 +1560,15 @@ fn tick_world(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut St
                 }
             }
         }
-        world.pending.retain(|_, (_, t)| tick.saturating_sub(*t) < 100);
+        let subs = &world.subs;
+        world.pending.retain(|uid, (body, t)| {
+            let wait = tick.saturating_sub(*t) < 100;
+            // Блока уже нет, а сущность так и не нашлась: убрать её, когда появится.
+            if !wait && !subs.get(body).is_some_and(|s| s.visuals.iter().any(|v| v.uid == *uid)) {
+                keep::forget(*uid);
+            }
+            wait
+        });
     }
 
     // 5. Display-сущности тел. Тела клиент рисует сам (пакет looks, миксин `bodies`), а
@@ -2020,18 +2068,21 @@ fn parse_shape_tag(tag: &str) -> Option<Vec<Box6>> {
 
 /// Отпустить загруженные тела, у которых готовы участки и шарниры. Без шарнира створка и её постройка
 /// падали бы порознь и расталкивали друг друга, и угол створки сбивался при каждом входе в мир.
-fn wake_saved(world: &mut LevelWorld) {
+fn wake_saved(world: &mut LevelWorld, chunk: &dyn Fn([i32; 2]) -> bool) {
     /// Столько тиков ждать самое большее.
     const PATIENCE: u64 = 100;
     if world.waking.is_empty() {
         return;
     }
+    // Пока мир вокруг тела не загружен, оно стоит сколько угодно: опоры под ним ещё нет.
+    let blind: HashSet<u64> =
+        world.waking.keys().filter(|id| !keep::around_loaded(&world.scene, **id, 1.0, chunk) || !keep::ground_known(world, **id)).copied().collect();
     let LevelWorld { waking, subs, scene, tick, .. } = world;
     waking.retain(|id, _| subs.contains_key(id));
     let late = |id: &u64, since: u64| {
         let sub = &subs[id];
-        *tick < since + PATIENCE
-            && (!sub.plot_ready || sub.bearing.is_some_and(|(at, _)| {
+        blind.contains(id) || *tick < since + PATIENCE
+            && (sub.plot.is_some() && !sub.plot_ready || sub.bearing.is_some_and(|(at, _)| {
                 let key = bearing::joint_key(at, sub.bearing_x.x);
                 !scene.hinge_alive(key) || scene.hinge_child(key) != Some(*id)
             }))
@@ -2074,12 +2125,14 @@ fn wake_saved(world: &mut LevelWorld) {
 /// (скорость не сохраняется: после загрузки тело начинает с покоя).
 fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st: &mut State) -> usize {
     let Some(all) = level.all_entities(&*host) else { return 0 };
-    let Some(world) = st.worlds.get(dim) else { return 0 };
+    let Some(world) = st.worlds.get_mut(dim) else { return 0 };
+    let dropped = keep::relink(host, world, &all);
     let known: HashSet<u64> = world
         .subs
         .values()
         .flat_map(|s| s.visuals.iter().map(|v| v.uid))
         .chain(world.pending.keys().copied())
+        .chain(dropped)
         .collect();
     let train_plots_ready = railway::train::cells::load_claims(host, dim);
 
@@ -2100,8 +2153,10 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         /// Скорость тела при сохранении (тег pbm…).
         motion: Option<(DVec3, DVec3)>,
     }
-    let mut groups: HashMap<[i64; 7], (DVec3, DQuat, Vec<Orphan>)> = HashMap::new();
-    let mut loose: Vec<([i64; 7], DVec3, DQuat, Orphan)> = Vec::new();
+    // Поза и участок: у двух тел с одним центром масс (ротор в корпусе) поза одна, участки разные.
+    type Key = ([i64; 7], Option<IVec3>);
+    let mut groups: HashMap<Key, (DVec3, DQuat, Vec<Orphan>)> = HashMap::new();
+    let mut loose: Vec<(Key, DVec3, DQuat, Orphan)> = Vec::new();
     let mut legacy = railway::train::cells::LegacyClaims::new();
     for e in all {
         let Some(d) = host.display(e) else { continue };
@@ -2110,10 +2165,9 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             continue;
         }
         if !tags.iter().any(|t| t == TAG_V) {
-            let _ = e.discard(host); // от старой версии мода
-            continue;
+            continue; // не нашего вида: стирать чужую постройку нельзя
         }
-        let Some(uid) = tags.iter().find_map(|t| t.strip_prefix("pb").and_then(|s| s.parse::<u64>().ok())) else { continue };
+        let Some(uid) = keep::uid_of(&tags) else { continue };
         if known.contains(&uid) {
             continue;
         }
@@ -2131,13 +2185,20 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
                 continue;
             }
         }
-        let (Some(pos), Some(tr), Some(state)) = (e.position(&*host), d.transformation(&*host), d.block_state(&*host)) else {
+        let (Some(pos), Some(tr), Some(mut state)) = (e.position(&*host), d.transformation(&*host), d.block_state(&*host)) else {
             continue;
         };
-        // Невидимый блок, который не успели показать до выхода: без вида его не восстановить.
+        // Невидимый блок, который не успели показать до выхода: его вид — на участке.
         if is_air(&block_id(&*host, state)) {
-            let _ = e.discard(host);
-            continue;
+            if let Some(at) = plot.zip(local).and_then(|(base, local)| base.checked_add(local)) {
+                let Some(real) = level.block_state(&*host, arr_i(at)) else { continue }; // загрузится
+                state = real;
+            }
+            if is_air(&block_id(&*host, state)) {
+                let _ = e.discard(host);
+                continue;
+            }
+            let _ = d.set_block_state(host, state);
         }
         let pos = v3(pos);
         let r = tr.left_rotation;
@@ -2154,6 +2215,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             (q.z * 1000.0).round() as i64,
             (q.w * 1000.0).round() as i64,
         ];
+        let key = (key, plot);
         let t = DVec3::new(tr.translation[0] as f64, tr.translation[1] as f64, tr.translation[2] as f64);
         let boxes = tags.iter().find_map(|t| parse_shape_tag(t));
         let bearing = tags.iter().find_map(|t| parse_cell_tag("pbbr", t)).zip(tags.iter().find_map(|t| parse_cell_tag("pbbs", t)));
@@ -2233,7 +2295,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         // Как в Sable: после загрузки у тела остаётся 90 % скорости.
         let (lin0, ang0) = orphans.iter().find_map(|o| o.motion).map_or((DVec3::ZERO, DVec3::ZERO), |(l, a)| (l * 0.9, a * 0.9));
         let mut seen = HashSet::new();
-        let mut specs = Vec::new();
+        let mut specs: Vec<BlockSpec> = Vec::new();
         let mut visuals = Vec::new();
         for o in orphans {
             let local = match o.local {
@@ -2255,6 +2317,13 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             visuals.push(Visual { local, state: o.state, uid: o.uid, display: Some(o.display), slide: None, light: None });
         }
         let Some(world) = st.worlds.get_mut(dim) else { break };
+        if let Some(base) = plot
+            && let Some(id) = keep::part_of(world, base, origin, q, &specs)
+        {
+            // Остальное тело загрузилось раньше: это его же блоки, а не второе тело.
+            keep::attach(world, id, base, visuals, specs);
+            continue;
+        }
         let Some(id) = world.scene.add_body(&specs, origin, q, lin0, ang0) else { continue };
         // Барьеры прошлой игры внутри тела мешали бы ему: убрать.
         if let (Some(pose), Some(air)) = (world.scene.pose(id), air) {
@@ -2279,7 +2348,19 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
             Some(base) => {
                 plot::mark(dim, base);
                 sub.plot = Some(base);
-                world.jobs.push(plotsrv::Job::new(base, lo, hi, None, tick));
+                let job = match keep::unwritten(&*host, dim, base) {
+                    Some(mut cells) => {
+                        cells.retain(|c| sub.visuals.iter().any(|v| v.local == c.0));
+                        for v in &sub.visuals {
+                            if !cells.iter().any(|c| c.0 == v.local) {
+                                cells.push((v.local, v.state, None));
+                            }
+                        }
+                        plotsrv::Job::resumed(base, lo, hi, cells, tick)
+                    }
+                    None => plotsrv::Job::new(base, lo, hi, None, tick),
+                };
+                world.jobs.push(job);
             }
             // Тело без участка (обломок взрыва) так и остаётся без него.
             None if exact => {}
@@ -2307,6 +2388,7 @@ fn adopt_saved_bodies(host: &mut dyn ServerHost, dim: &str, level: LevelRef, st:
         world.subs.insert(id, sub);
         made += 1;
     }
+    keep::heal(host, dim, level, st, false);
     made
 }
 
@@ -2440,9 +2522,13 @@ impl State {
             let Some(idx) = sub.visuals.iter().position(|v| v.local == *local).filter(|_| specs.contains_key(local)) else { continue };
             specs.remove(local);
             let gone = sub.visuals.remove(idx);
-            if let Some(d) = gone.display {
-                world.pending.remove(&gone.uid);
-                let _ = d.entity().discard(host);
+            match gone.display {
+                Some(d) => {
+                    world.pending.remove(&gone.uid);
+                    keep::drop_display(host, gone.uid, d);
+                }
+                None if !world.pending.contains_key(&gone.uid) => keep::forget(gone.uid),
+                None => {}
             }
             last = Some((gone.state, pose.to_world(local.as_dvec3() + 0.5)));
         }
@@ -4218,6 +4304,7 @@ impl Hooks for Mod {
     fn level_save(&self,host:&mut dyn ServerHost,e:&mut mod_api::LevelSaveEvent<'_>){
        railway::train::journal::level_save(host,e.dimension);
        railway::train::transfer::level_saved(e.dimension);
+       if let Ok(st)=STATE.try_lock() { keep::save(&*host,&st); }
     }
 
     fn world_saved(&self,host:&mut dyn ServerHost,e:&mut mod_api::WorldSavedEvent){
@@ -5231,8 +5318,8 @@ impl Hooks for Mod {
         let _ = plot::take_changes();
         // Тела остаются телами: их display-сущности сохраняются с миром, и при следующем
         // заходе тела собираются по ним заново.
-        let _ = host;
         let mut st = state();
+        keep::before_exit(host, &mut st);
         st.worlds.clear();
         st.seen.clear();
     }
@@ -5283,7 +5370,7 @@ mod tests {
         }
         for _ in 0..10 {
             world.tick += 1;
-            wake_saved(&mut world);
+            wake_saved(&mut world, &|_| true);
             world.scene.step(DT, SUBSTEPS);
         }
         // Шарнира ещё нет: корпус, створка и ящик рядом стоят, далёкое тело их не ждёт.
@@ -5294,7 +5381,7 @@ mod tests {
         assert!(world.scene.pose(far).unwrap().origin.y < 99.5 && !world.waking.contains_key(&far));
         let key = bearing::joint_key(world.subs[&flap].bearing.unwrap().0, 0);
         assert!(world.scene.add_hinge(key, Some(hull), flap, DVec3::new(0.5, 1.0, 0.5), DVec3::new(0.5, 0.0, 0.5), DVec3::Y));
-        wake_saved(&mut world);
+        wake_saved(&mut world, &|_| true);
         assert!(world.waking.is_empty());
         assert!((world.scene.linvel(hull) - DVec3::X).length() < 1e-9, "скорость из сохранения");
         for _ in 0..20 {
@@ -5314,10 +5401,10 @@ mod tests {
         world.subs.remove(&far);
         world.scene.remove_body(far);
         world.tick = 99;
-        wake_saved(&mut world);
+        wake_saved(&mut world, &|_| true);
         assert_eq!(world.waking.len(), 3);
         world.tick = 100;
-        wake_saved(&mut world);
+        wake_saved(&mut world, &|_| true);
         assert!(world.waking.is_empty());
         world.scene.step(DT, SUBSTEPS);
         assert!(world.scene.linvel(flap).y < 0.0);

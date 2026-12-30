@@ -704,7 +704,7 @@ pub(crate) fn preferred_facing(shaft_toward: &impl Fn(IVec3) -> bool) -> Option<
 
 /// Блоки, которые крутит и снимает ключ (`IWrenchable` в Create).
 fn wrenchable(block: &str) -> bool {
-    if crate::girders::is_girder(block) || block==crate::rose_lamp::ID || crate::api::wrench::allowed(block) { return true; }
+    if crate::girders::is_girder(block) || block==crate::rose_lamp::ID || crate::fluids::is_tank(block) || crate::chute::plain(block) || crate::api::wrench::allowed(block) { return true; }
     crate::railway::operations::is_device(block) || matches!(block,crate::railway::ID | crate::railway::station::ID|"create:small_bogey"|"create:large_bogey") || crate::sliding_doors::is_door(block) || crate::valve::is_handle(block) || crate::nixie::is_nixie(block) || matches!(
         block,
         "create:framed_glass_trapdoor" | "create:train_trapdoor" | "create:railway_casing"
@@ -2733,4 +2733,22 @@ fn kinetic_placement_look_shift_and_shaft_priority() {
 #[cfg(test)]
 pub(super) fn seed_test_water_for_placement(){
     let _=PLACEMENT_WATER.set(mod_api::__private::parts_installation::fluid_key(1));
+}
+
+/// Окно жёлоба аддона: `api::chutes::register` обещает и ключ.
+#[cfg(test)]
+#[test]
+fn the_wrench_works_on_an_addon_chute() {
+    let chute = "qa_wrench:chute";
+    assert!(!wrenchable(chute));
+    crate::api::chutes::declare(chute, 16, "create:brass_block");
+    assert!(crate::chute::plain(chute) && wrenchable(chute));
+}
+
+#[cfg(test)]
+#[test]
+fn the_wrench_works_on_every_fluid_tank() {
+    for tank in [crate::fluids::TANK, crate::fluids::CREATIVE_TANK] {
+        assert!(crate::fluids::is_tank(tank) && wrenchable(tank), "{tank}");
+    }
 }

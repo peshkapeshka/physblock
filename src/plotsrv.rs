@@ -32,11 +32,29 @@ pub(crate) struct Job {
     /// Тик, когда участок последний раз просили загрузить.
     asked: u64,
     forced: bool,
+    /// Запись осталась от прошлой игры: если участок уже заполнен, она не нужна.
+    resumed: bool,
+    /// Тик, когда загруженный участок впервые оказался пустым.
+    empty: Option<u64>,
 }
+
+/// Столько тиков ждать, что пустой участок всё-таки прочитается с диска, прежде чем ставить блоки
+/// постройки заново.
+const EMPTY_WAIT: u64 = 60;
 
 impl Job {
     pub fn new(base: IVec3, lo: IVec3, hi: IVec3, write: Option<Vec<(IVec3, BlockState, Option<Compound>)>>, tick: u64) -> Self {
-        Job { base, lo, hi, write, asked: tick, forced: false }
+        Job { base, lo, hi, write, asked: tick, forced: false, resumed: false, empty: None }
+    }
+
+    /// Запись, которую прошлая игра не успела закончить.
+    pub fn resumed(base: IVec3, lo: IVec3, hi: IVec3, write: crate::keep::Cells, tick: u64) -> Self {
+        Job { resumed: true, ..Job::new(base, lo, hi, Some(write), tick) }
+    }
+
+    /// Блоки, которых на участке ещё нет: они есть только в памяти.
+    pub fn unwritten(&self) -> Option<(IVec3, &crate::keep::Cells)> {
+        Some((self.base, self.write.as_ref()?))
     }
 }
 
@@ -88,6 +106,68 @@ fn quiet() -> BlockUpdateFlags {
     BlockUpdateFlags::CLIENTS | BlockUpdateFlags::KNOWN_SHAPE | BlockUpdateFlags::SUPPRESS_DROPS
 }
 
+/// Поставить блоки `write` на участок `base` с их содержимым, хрупкие — последними.
+pub(crate) fn put_blocks(host: &mut dyn ServerHost, dim: &str, level: LevelRef, base: IVec3, mut write: crate::keep::Cells) {
+    write.sort_by_key(|(_, s, _)| contraption::brittle_state(&*host, *s));
+    for (local, state, _) in &write {
+        let _ = level.set_block(host, arr_i(base + *local), *state, quiet());
+    }
+    for (local, state, data) in &write {
+        if let Some(data) = data.clone() {
+            put_data(host, dim, level, base + *local, *state, data);
+        }
+    }
+    // Всё стоит — теперь редстоун пересчитывается, как после обычной установки:
+    // провода, повторители, лампы и поршни приходят в верное состояние.
+    for (local, state, _) in &write {
+        let _ = level.update_neighbors(host, arr_i(base + *local), *state, mod_api::NeighbourUpdate::Neighbours);
+    }
+}
+
+/// Данные компаратора (его выход): игра держит их отдельно и блок-сущностью их не отдаёт. Без них
+/// он после сборки показывал 0.
+pub(crate) fn comparator_data(host: &dyn ServerHost, level: LevelRef, at: IVec3, state: BlockState) -> Option<Compound> {
+    if block_id(host, state) != "minecraft:comparator" {
+        return None;
+    }
+    use mod_api::Direction::*;
+    let out = [North, South, West, East].into_iter().filter_map(|d| level.signal(host, arr_i(at), d)).max()?;
+    let mut c = Compound::new();
+    c.insert("OutputSignal".into(), mod_api::Tag::Int(out));
+    Some(c)
+}
+
+/// Вернуть блоку его данные.
+pub(crate) fn put_data(host: &mut dyn ServerHost, dim: &str, level: LevelRef, at: IVec3, state: BlockState, data: Compound) {
+    if let Some(be) = host.block_entity(level, arr_i(at)) {
+        let _ = be.merge_data(host, data);
+    } else if block_id(&*host, state) == "minecraft:comparator"
+        && let Some(mod_api::Tag::Int(out)) = data.get(&"OutputSignal".into())
+    {
+        host.commands().run_command(&format!("execute in {dim} run data merge block {} {} {} {{OutputSignal:{out}}}", at.x, at.y, at.z));
+    }
+}
+
+/// Сверить недавно вставшие компараторы с соседями.
+pub(crate) fn recheck(host: &mut dyn ServerHost, level: LevelRef, world: &mut LevelWorld) {
+    let tick = world.tick;
+    let mut due: Vec<IVec3> = world.recheck.iter().filter(|r| r.1 <= tick).map(|r| r.0).collect();
+    world.recheck.retain(|r| r.1 > tick);
+    due.sort_unstable_by_key(|p| p.to_array());
+    due.dedup();
+    for at in due {
+        let Some(state) = level.block_state(&*host, arr_i(at)) else { continue };
+        if block_id(&*host, state) == "minecraft:comparator" {
+            let _ = level.neighbor_changed(host, arr_i(at), state);
+        }
+    }
+}
+
+/// Стоит ли на участке `base` хоть один блок из `cells`.
+fn holds_any(host: &dyn ServerHost, level: LevelRef, base: IVec3, mut cells: impl Iterator<Item = IVec3>) -> bool {
+    cells.any(|c| level.block_state(host, arr_i(base + c)).is_some_and(|s| !is_air(&block_id(host, s))))
+}
+
 /// Каждый тик: довести участки, ждущие загрузки.
 pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, world: &mut LevelWorld) {
     if world.jobs.is_empty() {
@@ -112,8 +192,18 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
         if !chunks_loaded(&*host, level, a, b) {
             return true;
         }
-        if let Some(mut write) = job.write.take() {
-            write.sort_by_key(|(_, s, _)| contraption::brittle_state(&*host, *s));
+        if job.write.is_none() {
+            // Тело из сохранения, а участок пуст. Не дошедшее до диска или ещё не прочитанное — не
+            // сломанное: подождать, потом поставить блоки по виду тела.
+            let cells = || world.subs.values().filter(|s| s.plot == Some(job.base) && s.train.is_none()).flat_map(|s| s.visuals.iter().map(|v| v.local));
+            if cells().next().is_some() && !holds_any(&*host, level, job.base, cells()) && tick < *job.empty.get_or_insert(tick) + EMPTY_WAIT {
+                return true;
+            }
+        }
+        if job.resumed && job.write.as_ref().is_some_and(|w| holds_any(&*host, level, job.base, w.iter().map(|c| c.0))) {
+            job.write = None; // успела записаться
+        }
+        if let Some(write) = job.write.take() {
             clear_area(host, dim, a, b);
             for old in create::glue_boxes(&*host, dim) {
                 if old.lo.cmpge(a).all() && old.lo.cmple(b).all() {
@@ -121,20 +211,11 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
                 }
             }
             for (local, state, _) in &write {
-                let _ = level.set_block(host, arr_i(job.base + *local), *state, quiet());
+                world.recheck_later(&*host, job.base + *local, *state);
             }
-            for (local, _, data) in &write {
-                let Some(data) = data.clone() else { continue };
-                if let Some(be) = host.block_entity(level, arr_i(job.base + *local)) {
-                    let _ = be.merge_data(host, data);
-                }
-            }
-            // Всё стоит — теперь редстоун пересчитывается, как после обычной установки:
-            // провода, повторители, лампы и поршни приходят в верное состояние.
-            for (local, state, _) in &write {
-                let _ = level.update_neighbors(host, arr_i(job.base + *local), *state, mod_api::NeighbourUpdate::Neighbours);
-            }
+            put_blocks(host, dim, level, job.base, write);
         }
+        crate::keep::restore_missing(host, dim, level, world, job.base);
         for (&child, sub) in &mut world.subs {
             if sub.plot == Some(job.base) {
                 sub.plot_ready = true;
@@ -146,8 +227,12 @@ pub(crate) fn run_jobs(host: &mut dyn ServerHost, dim: &str, level: LevelRef, wo
                 }
                 crate::advancements::bearing_ready(&*host, level, dim, child, &world.scene, sub);
                 // Сверить вид с участком: его блоки могли поменяться, пока тело не видело.
+                // Воздух здесь — не сломанный блок, а не вставший: тело его не теряет.
                 for v in &sub.visuals {
-                    plot::push_change(job.base + v.local);
+                    let at = job.base + v.local;
+                    if level.block_state(&*host, arr_i(at)).is_some_and(|s| !is_air(&block_id(&*host, s))) {
+                        plot::push_change(at);
+                    }
                 }
             }
         }
@@ -420,6 +505,9 @@ pub(crate) fn apply_changes(host: &mut dyn ServerHost, st: &mut State) {
             }
         }
         for (id, cells) in gone {
+            if cells.len() > 1 && st.worlds.get(&dim).and_then(|w| w.subs.get(&id)).is_some_and(|s| s.visuals.len() == cells.len()) {
+                eprintln!("physblock: постройка {id} разобрана: с её участка убраны все {} блоков", cells.len());
+            }
             let _ = st.break_cells(host, &dim, id, &cells);
         }
     }
@@ -513,7 +601,11 @@ pub(crate) fn release(host: &mut dyn ServerHost, dim: &str, world: &LevelWorld, 
 /// Данные блок-сущности клетки `local` тела с участка (для возврата тела в мир).
 pub(crate) fn cell_data(host: &dyn ServerHost, level: LevelRef, sub: &SubLevel, local: IVec3) -> Option<Compound> {
     let (Some(base), true) = (sub.plot, sub.plot_ready) else { return None };
-    host.block_entity(level, arr_i(base + local))?.data(host)
+    let at = base + local;
+    match host.block_entity(level, arr_i(at)) {
+        Some(be) => be.data(host),
+        None => comparator_data(host, level, at, level.block_state(host, arr_i(at))?),
+    }
 }
 
 /// То же для возврата в мир: пока участок не готов, данные клетки ждут в его задании.
@@ -523,6 +615,11 @@ pub(crate) fn kept_data(host: &dyn ServerHost, level: LevelRef, world: &LevelWor
     }
     let write = world.jobs.iter().find(|j| Some(j.base) == sub.plot)?.write.as_ref()?;
     write.iter().find(|w| w.0 == local)?.2.clone()
+}
+
+/// Участок тела из сохранения ещё не загружен: содержимое его блоков пока только на диске.
+pub(crate) fn unread(world: &LevelWorld, sub: &SubLevel) -> bool {
+    !sub.plot_ready && world.jobs.iter().any(|j| Some(j.base) == sub.plot && j.write.is_none())
 }
 
 /// Настоящий блок клетки `local` тела на участке (None — участок не готов).
@@ -666,6 +763,7 @@ pub(crate) fn break_at(host: &mut dyn ServerHost, st: &mut State, player: Player
     let tool = living.hand_item(&*host, Hand::Main);
     let at = pose.to_world(local.as_dvec3() + 0.5);
     let state = level.block_state(&*host, arr_i(base + local));
+    let crumbs = state.and_then(|s| crumbs_of(&*host, level, Some(arr_i(base + local)), s));
     if let Ok(Some(drops)) = level.destroy_block(host, arr_i(base + local), !creative, tool.as_ref(), true) {
         for s in drops {
             let _ = level.spawn_item(host, at.x, at.y, at.z, s, 10);
@@ -673,15 +771,27 @@ pub(crate) fn break_at(host: &mut dyn ServerHost, st: &mut State, player: Player
     }
     if let Some(state) = state {
         let except = if quiet { player.name(&*host) } else { None };
-        broken_effects(host, dim, level, state, at, except.as_deref());
+        broken_effects(host, dim, level, state, crumbs, at, except.as_deref());
     }
     let _ = living.swing(host, Hand::Main, false);
     true
 }
 
+/// Чьими крошками сыплется блок `state` из клетки участка `plot`: копикет — своим материалом.
+/// Спрашивать, пока блок стоит: вместе с ним пропадают и его данные.
+pub(crate) fn crumbs_of(host: &dyn Host, level: LevelRef, plot: Option<[i32; 3]>, state: BlockState) -> Option<String> {
+    let name = host.block_state_string(state)?;
+    if !crate::copycats::is_copycat(&name) {
+        return Some(name);
+    }
+    let data = plot.and_then(|p| host.block_entity(level, p)).and_then(|be| be.data(host));
+    crate::copycats::crumbs(&name, data.as_ref())
+}
+
 /// Частицы и звук сломанного блока у тела (на участке их некому увидеть и услышать).
+/// `crumbs` — ответ [`crumbs_of`], взятый до ломания.
 /// `except` — игрок, которому их не слать (его клиент уже показал их сам).
-pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef, state: BlockState, at: DVec3, except: Option<&str>) {
+pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelRef, state: BlockState, crumbs: Option<String>, at: DVec3, except: Option<&str>) {
     if is_air(&block_id(&*host, state)) {
         return;
     }
@@ -710,7 +820,7 @@ pub(crate) fn broken_effects(host: &mut dyn ServerHost, dim: &str, level: LevelR
             }
         }
     }
-    if let Some(text) = host.block_state_string(state) {
+    if let Some(text) = crumbs {
         let viewers = except.map(|n| format!(" normal @a[name=!{n}]")).unwrap_or_default();
         run_logged(host, &format!(
             "execute in {dim} run particle minecraft:block{{block_state:\"{}\"}} {:.3} {:.3} {:.3} 0.25 0.25 0.25 0 48{viewers}",
@@ -984,6 +1094,9 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
         }
         st.mining.insert(player, Mining { dim: dim.to_owned(), body: id, local, state, progress: 0.0, stage: -1, last: tick, ticks: 0 });
     }
+    if !same && let Some(p) = plot {
+        strike_note(host, level, p, state);
+    }
     let delta = dig_delta(&*host, player, level, plot, state);
     let center = pose.to_world(local.as_dvec3() + 0.5);
     let Some(m) = st.mining.get_mut(&player) else { return None };
@@ -1018,7 +1131,7 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
         send_crack(host, dim, breaker, id, local, stage, state, delta);
     }
     // Крошка от удара (`ParticleEngine.crack`): одна частица у грани.
-    if let Some(name) = host.block_state_string(state) {
+    if let Some(name) = crumbs_of(&*host, level, plot, state) {
         let n = pose.rotation * face.as_dvec3();
         let at = hit + n * 0.1;
         run_logged(host, &format!(
@@ -1030,6 +1143,23 @@ pub(crate) fn mine(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef,
         ));
     }
     None
+}
+
+/// Удар по нотному блоку играет его ноту (`NoteBlock.attack`, в творческом игра его не зовёт).
+fn strike_note(host: &mut dyn ServerHost, level: LevelRef, p: [i32; 3], state: BlockState) {
+    if block_id(&*host, state) != "minecraft:note_block" {
+        return;
+    }
+    let Some(name) = host.block_state_string(state) else { return };
+    let above = level.block_state(&*host, [p[0], p[1] + 1, p[2]]).is_none_or(|s| is_air(&block_id(&*host, s)));
+    if note_plays(kinetics::prop(&name, "instrument").unwrap_or("harp"), above) {
+        let _ = level.block_event(host, p, state.block(), 0, 0);
+    }
+}
+
+/// `NoteBlock.playNote`: сверху должно быть пусто, если это не голова на самом блоке.
+fn note_plays(instrument: &str, air_above: bool) -> bool {
+    air_above || matches!(instrument, "zombie" | "skeleton" | "creeper" | "dragon" | "wither_skeleton" | "piglin" | "custom_head")
 }
 
 /// Игроки, отпустившие ЛКМ или отвернувшиеся: их трещины гаснут.
@@ -1142,6 +1272,13 @@ mod tests {
         for foreign in ["rechiseled:oak_planks", "storagedrawers:oak_full_drawers_1"] {
             assert!(!creative_break_shown(foreign), "{foreign}");
         }
+    }
+
+    #[test]
+    fn a_struck_note_block_needs_air_above_unless_a_head_stands_on_it() {
+        assert!(note_plays("harp", true));
+        assert!(!note_plays("harp", false));
+        assert!(note_plays("skeleton", false));
     }
 
     #[test]

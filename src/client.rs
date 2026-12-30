@@ -398,7 +398,7 @@ struct ClientState {
     last_mined: Option<(u64, IVec3)>,
     /// Предсказанно сломанные блоки, ждущие частиц (состояние, центр в мире): частицы
     /// рисует миксин тика игрока.
-    break_fx: Vec<(Arc<str>, [f64; 3])>,
+    break_fx: Vec<BreakFx>,
 }
 
 /// Предсказанная правка клетки тела и то, что было в клетке до неё (для отката).
@@ -786,7 +786,8 @@ pub fn predict_break(id: u64, cell: IVec3) -> Option<(Arc<str>, DVec3)> {
         // predict the geometry here, so particles and sound play exactly once.
         let fx = state.zip(center).filter(|_| !st.bodies[&id].train);
         if let Some((s, c)) = &fx {
-            st.break_fx.push((s.clone(), c.to_array()));
+            let plot = crate::kinetics::client_plot(id).map(|base| (base + cell).to_array());
+            st.break_fx.push(BreakFx { state: s.clone(), at: c.to_array(), plot });
         }
         let tick = st.tick;
         st.predicted.insert((id, cell), Prediction { tick, placed: false, train_break: None, look: None, cell: None, outline: None });
@@ -797,8 +798,22 @@ pub fn predict_break(id: u64, cell: IVec3) -> Option<(Arc<str>, DVec3)> {
 }
 
 /// Частицы предсказанно сломанных блоков (для миксина тика игрока).
-pub fn take_break_fx() -> Vec<(Arc<str>, [f64; 3])> {
+pub fn take_break_fx() -> Vec<BreakFx> {
     with(|st| std::mem::take(&mut st.break_fx))
+}
+
+/// Сломанный блок тела, крошку которого ещё не показали.
+pub struct BreakFx {
+    pub state: Arc<str>,
+    /// Центр блока в мире.
+    pub at: [f64; 3],
+    /// Его клетка на участке: там лежат данные блока.
+    pub plot: Option<[i32; 3]>,
+}
+
+/// Чьими крошками сыплется блок вместо своих; `None` — своими. См. `copycats::crumbs`.
+pub fn crumbs(state: &str, data: Option<&mod_api::Compound>) -> Option<String> {
+    crate::copycats::crumbs(state, data)
 }
 
 /// ЛКМ зажата (`down`) в этом тике: сколько тиков подряд.

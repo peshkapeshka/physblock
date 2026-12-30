@@ -645,6 +645,12 @@ fn removed(h: &mut dyn ServerHost, l: LevelRef, pos: [i32; 3]) {
 
 thread_local! {static WRENCH_BREAK: Cell<bool>=const{Cell::new(false)};}
 thread_local! {static HARVEST: Cell<Option<(LevelRef,[i32;3],mod_api::BlockKey,BlockState)>>=const{Cell::new(None)};}
+/// Чьими крошками сыплется копикет с данными `data`: материала, а пустой — обшивки
+/// (`CopycatModel.getParticleIcon`): у его собственной модели нет ни граней, ни `particle`.
+/// `None` — блок не копикет.
+pub(crate) fn crumbs(state: &str, data: Option<&Compound>) -> Option<String> {
+    is_copycat(state).then(|| data.and_then(material).unwrap_or_else(|| BASE.to_owned()))
+}
 pub(crate) fn material_state(h: &dyn Host, l: LevelRef, pos: [i32; 3]) -> Option<BlockState> {
     h.block_state_id(&at(h, l, pos).unwrap_or_else(|| BASE.to_owned()))
 }
@@ -1266,6 +1272,22 @@ mod tests {
                 .unwrap();
             assert_eq!(place.stack(&mut h).as_ref(), Some(&stale));
         }
+    }
+
+    /// Пустой копикет ломался без частиц: своего спрайта у его пустой модели нет.
+    #[test]
+    fn a_copycat_sheds_the_crumbs_of_what_it_wears() {
+        crate::api::copycats::declare("t:crumbly");
+        let mut worn = Compound::new();
+        worn.insert(KEY.into(), Tag::String("minecraft:oak_log[axis=x]".into()));
+        let mut bare = Compound::new();
+        bare.insert(KEY.into(), Tag::String("".into()));
+        for copycat in ["create:copycat_panel[facing=up]", "create:copycat_step", "t:crumbly[full=true]"] {
+            assert_eq!(crumbs(copycat, Some(&worn)).as_deref(), Some("minecraft:oak_log[axis=x]"));
+            assert_eq!(crumbs(copycat, Some(&bare)).as_deref(), Some(BASE));
+            assert_eq!(crumbs(copycat, None).as_deref(), Some(BASE));
+        }
+        assert_eq!(crumbs("minecraft:stone", Some(&worn)), None);
     }
 
     #[test]

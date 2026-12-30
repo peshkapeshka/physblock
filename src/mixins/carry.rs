@@ -1,8 +1,14 @@
 fn physblock_carry(game: &mut Game<'_>) {
     // Сломанный клиентом блок тела (предсказание): крошка сразу, как у ванильного
     // `addDestroyBlockEffect` — 4×4×4 частицы со спрайтом частиц блока.
-    for (state, c) in mod_physblock::client::take_break_fx() {
+    for fx in mod_physblock::client::take_break_fx() {
         use horizon_client::particles::{ParticleOptions, ParticleType};
+        let data = fx.plot.and_then(|p| match game.world.block_entities.get(&(p[0], p[1], p[2])) {
+            Some(horizon_client::containers::BlockEntity::Mod(entity)) => Some(&entity.nbt),
+            _ => None,
+        });
+        let state = mod_physblock::client::crumbs(&fx.state, data).map_or(fx.state, Into::into);
+        let c = fx.at;
         let Some(id) = horizon_client::block_sprites::parse_state(game.pack.assets.registry, &state) else { continue };
         // Спрайт и оттенок выбирает игра, как у блока в мире: у моделей модов часто нет текстуры
         // `particle`, а мод может подменить крошку своим хуком.

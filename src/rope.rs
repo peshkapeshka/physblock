@@ -56,6 +56,12 @@ struct Rope {
 /// Сколько тиков ждать держатель после переезда блоков.
 const GRACE: u32 = 200;
 
+/// Связать клетки без игрока и мотка.
+#[cfg(test)]
+pub(crate) fn tie(dim: &str, owner: IVec3, other: IVec3, length: f64) {
+    with(|s| s.ropes.insert((dim.to_owned(), owner), Rope { other, length, stretched: false, next_sound: 0, save: false, grace: 0 }));
+}
+
 /// Запрос связать (выполняет тик: нужны позы тел).
 struct Link {
     player: PlayerRef,
@@ -384,7 +390,11 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, world: &mut LevelWorld, dim
     let mut alive = HashSet::new();
     for (owner, mut r) in ropes {
         let (Some(so), Some(sb)) = (state_at(&*host, level, owner), state_at(&*host, level, r.other)) else {
-            // Чанк не загружен — ждать.
+            // Чанк не загружен — ждать. Натянутая верёвка держит и без него: тело на ней не падает.
+            let key = rope_key(dim, owner);
+            if world.scene.rope_points(key).is_some() {
+                alive.insert(key);
+            }
             continue;
         };
         let ends = (end_of(world, owner, &so, false), end_of(world, r.other, &sb, false));

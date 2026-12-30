@@ -528,6 +528,11 @@ fn update_orientation(link: &mut CartLink, motion: DVec3, width: f64) {
     }
 }
 
+/// Загружены ли все чанки, где ищут вагонетку у точки `at`.
+fn loaded_around(host: &dyn ServerHost, level: LevelRef, at: DVec3) -> bool {
+    [-6.0, 6.0].iter().all(|x| [-6.0, 6.0].iter().all(|z| host.chunk(level, [((at.x + x) / 16.0).floor() as i32, ((at.z + z) / 16.0).floor() as i32]).is_some()))
+}
+
 fn follow(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef, tick: u64) {
     let world = st.world(dim);
     let ids: Vec<u64> = world.subs.iter().filter(|(_, s)| s.cart.is_some()).map(|(id, _)| *id).collect();
@@ -543,6 +548,11 @@ fn follow(host: &mut dyn ServerHost, st: &mut State, dim: &str, level: LevelRef,
             }
         }
         let Some(cart) = cart else {
+            // Место выгружено вместе с вагонеткой: она вернётся с ним.
+            let at = pose.to_world(link.anchor);
+            if !loaded_around(&*host, level, at) {
+                continue;
+            }
             link.missing += 1;
             if link.missing > 200 {
                 // Вагонетки нет: постройка остаётся свободным телом.

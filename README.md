@@ -1,36 +1,167 @@
-# physblock — Create для Minecraft Horizon
+<div align="center">
 
-[English](README.en.md)
+<img src="docs/images/title.png" alt="Physblock" width="580" />
 
-Порт мода **[Create](https://github.com/Creators-of-Create/Create) 6.0.10** на
-[Horizon](https://github.com/horizon-rust/horizon) — Minecraft, переписанный на Rust. К нему добавлена
-физика блоков: постройку можно оторвать от мира, и она станет твёрдым телом с массой, трением и плавучестью.
+<h3>Create 6.0.10 + физика твёрдых тел для Minecraft Horizon (Rust)</h3>
 
-![Поезд](docs/images/train.png)
+<p>
+  <strong>Русский</strong> · <a href="README.en.md">English</a>
+</p>
 
-> Неофициальный порт. Авторы Create, Create Aeronautics и Horizon к нему отношения не имеют:
-> об ошибках порта пишите сюда, а не им.
+<p>
+  <img src="https://img.shields.io/badge/Create-6.0.10-d49b35?style=for-the-badge" alt="Create 6.0.10" />
+  <img src="https://img.shields.io/badge/Platform-Minecraft%20Horizon%20(Rust)-b86b27?style=for-the-badge" alt="Horizon" />
+  <img src="https://img.shields.io/badge/Physics-Rapier%20Rigid%20Body-3b82f6?style=for-the-badge" alt="Rapier Physics" />
+  <img src="https://img.shields.io/badge/License-GPL--3.0-22c55e?style=for-the-badge" alt="GPL-3.0 License" />
+</p>
+
+</div>
+
+---
+
+**Physblock** — порт мода **[Create](https://github.com/Creators-of-Create/Create) 6.0.10** на **[Horizon](https://github.com/horizon-rust/horizon)** (Minecraft, переписанный на Rust) с полноценной физикой блоков: любую постройку можно оторвать от мира, и она станет твёрдым телом с массой, инерцией, трением, плавучестью и аэродинамикой.
+
+> [!NOTE]
+> Неофициальный порт. Авторы Create, Create Aeronautics и Horizon к нему отношения не имеют — об ошибках порта пишите сюда, а не им.
+
+---
+
+## В движении
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/steam_engine_loop.gif" alt="Работающий паровой двигатель 9 уровня" width="100%" /><br />
+      <sub><b>Паровой двигатель 9 уровня</b> — водяные колёса, шестерни, помпы и горелки всполохов в работе</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/kinetics_workshop_loop.gif" alt="Кинетическая мастерская в движении" width="100%" /><br />
+      <sub><b>Кинетическая мастерская</b> — большое водяное колесо, миксер, пресс и дробильные колёса</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/migz_airship.gif" alt="Дирижабль в небе" width="100%" /><br />
+      <sub><b>Стимпанк-дирижабль (19 758 блоков)</b> — масштабные постройки на одном Physblock</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/biplane_flyby.gif" alt="Полёт физического биплана" width="100%" /><br />
+      <sub><b>Физический биплан</b> — 5 двигателей, пропеллеры и управляемые плоскости</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Что внутри
 
-* **Механизмы Create** — вращение и нагрузка, ремни, вентиляторы, прессы, миксеры, дробилки, крафтеры, пар, жидкости.
-* **Логистика** — воронки, туннели, жёлоба, механические руки, посылки, складская сеть, фабричный контроллер.
-* **Постройки** — подшипники, поршни, шкивы, лифты, вагонетки. Блоки на них, в том числе чужих модов, работают на ходу.
-* **Поезда** — рельсы, станции, расписания, светофоры, проезд через порталы. Поезд сам держит чанки под собой и
-  доезжает, даже если рядом никого нет.
-* **Ponder** — 169 обучающих сцен: `/ponder` или удерживать W на предмете.
-* **Физика** — физический сборщик, верёвки, лебёдки, винты и колёса из Create Aeronautics, Simulated и Offroad.
-* **Настройки** — окно настроек Create, в котором можно менять и настройки других модов.
-* **API для аддонов** — свой блок крутится в одной сети с блоками Create после нескольких строк кода.
+* **Механизмы Create** — вращение и нагрузка (SU), валы, шестерни, ремни, вентиляторы, прессы, миксеры, дробилки, механические крафтеры, паровые котлы и жидкости.
+* **Логистика** — воронки, туннели, жёлоба, механические руки, посылки, складская сеть, лягушкопорты и фабричный контроллер.
+* **Постройки (Contraptions)** — подшипники, поршни, шкивы, лифты, вагонетки. Блоки на них, в том числе чужих модов, работают на ходу.
+* **Поезда** — рельсы, станции, расписания, светофоры, проезд через порталы Незера. Поезд сам держит чанки под собой и доезжает, даже если рядом никого нет.
+* **Ponder** — 169 интерактивных обучающих сцен: `/ponder` или удержание **W** на предмете.
+* **Физика твёрдых тел** — физический сборщик, верёвки, лебёдки, винты и колёса из Create Aeronautics, Simulated и Offroad на решателе Rapier.
+* **Настройки** — фирменное окно настроек Create, из которого можно менять и настройки других модов.
+* **API для аддонов** — собственный кинетический блок крутится в одной сети с блоками Create после нескольких строк на Rust.
 
-| | |
-|---|---|
-| ![Ponder](docs/images/ponder.png) | ![Настройки](docs/images/config.png) |
+---
+
+## Галерея
+
+> Все скриншоты и GIF ниже сняты исключительно на **чистом Physblock** без каких-либо сторонних аддонов.
+
+### Поезда и железные дороги
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/train.png" alt="Поезд на виадуке перед порталом Незера" width="100%" /><br />
+      <sub>Поезд на виадуке приближается к порталу Незера</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/whitepine_train.png" alt="Состав Whitepine на закате" width="100%" /><br />
+      <sub>Состав <i>Whitepine Train</i> на каменном виадуке на закате</sub>
+    </td>
+  </tr>
+</table>
+
+### Паровая энергетика и кинетика
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/steam_engine_lv9.png" alt="Автономный паровой двигатель 9 уровня" width="100%" /><br />
+      <sub>Автономный паровой двигатель 9 уровня с капельниковой фермой лавы</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/steam_engine_closeup.png" alt="Крупный план котла и шестерён" width="100%" /><br />
+      <sub>Медный котёл, водяные колёса, шестерни, помпы и горелки всполохов</sub>
+    </td>
+  </tr>
+</table>
+
+### Физика, дирижабли и авиация
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/migz_airship.png" alt="Стимпанк-дирижабль над океаном" width="100%" /><br />
+      <sub>Стимпанк-дирижабль (19 758 блоков) над океаном</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/migz_airship_sunset.png" alt="Дирижабль на закате" width="100%" /><br />
+      <sub>Силуэт дирижабля в лучах заката</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/images/biplane_flight.png" alt="Биплан с 5 двигателями в полёте" width="82%" /><br />
+      <sub>5-моторный биплан с винтами, подшипниками рулей и сборкой в физическое тело</sub>
+    </td>
+  </tr>
+</table>
+
+### Заводы, мельницы и автоматизация
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/windmill.png" alt="Ветряная мельница на прибрежном холме" width="100%" /><br />
+      <sub>Ветряная мельница на берегу залива</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/iron_factory.png" alt="Железный завод с дымящими трубами" width="100%" /><br />
+      <sub>Полноценный железный завод с дымящими трубами и переработкой руды</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <img src="docs/images/automation_workshop.png" alt="Мастерская автоматизации и логистики" width="82%" /><br />
+      <sub>Маховик, механические крафтеры 3×3, пресс, миксер, механическая рука, активатор, дробильные колёса, хранилище, схемапушка, биржевой тикер и лягушкопорт</sub>
+    </td>
+  </tr>
+</table>
+
+### Ponder и настройки
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/ponder.png" alt="Интерактивная сцена Ponder" width="100%" /><br />
+      <sub>169 встроенных интерактивных сцен Ponder</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/config.png" alt="Окно настроек Create" width="100%" /><br />
+      <sub>Экран настроек Create и других модов инстанса</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Установка
 
-Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры
-`nightly-2026-12-28-a397cae` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
+Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры `nightly-2026-12-28-a397cae` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
 
 **Из лаунчера.** Страница «Моды» → «Добавить из GitHub» → адрес этого репозитория.
 
@@ -40,22 +171,20 @@
 horizon-launcher mods add-github https://github.com/peshkapeshka/physblock --instance ИМЯ_ИНСТАНСА
 ```
 
-**Руками.** Скачайте `physblock.hmod` со страницы [Releases](../../releases), положите в папку
-`horizon-native-mods/` инстанса и включите мод в лаунчере.
+**Руками.** Скачайте `physblock.hmod` со страницы [Releases](../../releases), положите в папку `horizon-native-mods/` инстанса и включите мод в лаунчере.
 
 При первом запуске лаунчер спросит о двух вещах:
 
 1. **Разрешить нативный код.** Мод — программа на Rust, она выполняется с вашими правами. Исходники здесь, их можно прочитать.
-2. **Скачать исходные файлы модов.** Модели, текстуры и звуки Create и его аддонов в этот мод не входят.
-   Лаунчер берёт их у самих авторов: Create — с Modrinth, остальное — с их Maven.
+2. **Скачать исходные файлы модов.** Модели, текстуры и звуки Create и его аддонов в этот мод не входят. Лаунчер берёт их у самих авторов: Create — с Modrinth, остальное — с их Maven.
 
 Сборка идёт на вашем компьютере и занимает несколько минут, один раз для каждой версии мода.
 
-**Рецепты.** Мод работает и без просмотрщика рецептов. Чтобы видеть рецепты машин, поставьте `jei_horizon.hmod` из
-[Releases](../../releases) в папку `horizon-mods/`: это [JEI para Horizon](https://github.com/redere1234/jei-horizon)
-с категориями Create (исходники — ветка [jei_horizon](../../tree/jei_horizon)).
+**Рецепты.** Мод работает и без просмотрщика рецептов. Чтобы видеть рецепты машин, поставьте `jei_horizon.hmod` из [Releases](../../releases) в папку `horizon-mods/`: это [JEI para Horizon](https://github.com/redere1234/jei-horizon) с категориями Create (исходники — ветка [jei_horizon](../../tree/jei_horizon)).
 
 **Сервер.** Мод нужен и на сервере, и у каждого игрока, одной версии.
+
+---
 
 ## Как пользоваться
 
@@ -69,16 +198,14 @@ horizon-launcher mods add-github https://github.com/peshkapeshka/physblock --ins
 | **ПКМ ключом** | повернуть блок; с **Shift** — снять |
 | удерживать **ПКМ** на окошке значения | доска настройки |
 | **Alt** у ящика инструментов | пояс ящиков |
-| **физический сборщик** | превратить постройку в физическое тело и обратно |
+| **Физический сборщик** | превратить постройку в физическое тело и обратно |
 
 ### Настройки
 
 Кнопка с очками — в главном меню и в меню паузы. То же окно открывает команда `/catnip config`.
 
-* **Client / Common / Server** — настройки Create с теми же названиями и значениями по умолчанию.
-  Настройки сервера на чужом сервере меняет только оператор.
-* **Access Configs of other Mods** — настройки остальных модов инстанса. Значения с пометкой *restart* подействуют после
-  перезапуска игры.
+* **Client / Common / Server** — настройки Create с теми же названиями и значениями по умолчанию. Настройки сервера на чужом сервере меняет только оператор.
+* **Access Configs of other Mods** — настройки остальных модов инстанса. Значения с пометкой *restart* подействуют после перезапуска игры.
 
 Подсказку очков переставляет `/create overlay`, возвращает на место — `/create overlay reset`.
 
@@ -93,22 +220,23 @@ horizon-launcher mods add-github https://github.com/peshkapeshka/physblock --ins
 | `/physblock purge` | удалить все тела вместе с блоками |
 | `/physblock info`, `/physblock trains` | состояние тел и поездов |
 
+---
+
 ## Чем отличается от Create
 
 * Нет жезла симметрии и карты поездов; поддержаны порталы Незера, но не порталы других модов.
 * Связанные текстуры, аддитивное свечение и часть теней недоступны модам Horizon или выглядят проще.
 * Из Create Aeronautics, Simulated и Offroad перенесена только часть блоков.
 * Достижения Create выдаются, но критерии у них свои: движок не принимает чужие триггеры.
-* Окно настроек не ставит одиночную игру на паузу. Несколько настроек видны, но ничего не меняют: в Horizon нет того,
-  чем они управляют (`kineticValidationFrequency`, `fanBlockCheckRate`, `ejectorScanInterval`, `tickrateSyncTimer`,
-  `explainRenderErrors`, `ignoreFabulousWarning`).
+* Окно настроек не ставит одиночную игру на паузу. Несколько настроек видны, но ничего не меняют: в Horizon нет того, чем они управляют (`kineticValidationFrequency`, `fanBlockCheckRate`, `ejectorScanInterval`, `tickrateSyncTimer`, `explainRenderErrors`, `ignoreFabulousWarning`).
 
 Нашли другое расхождение — напишите в [Issues](../../issues): как в Create, как здесь и как повторить.
 
+---
+
 ## Свои дополнения
 
-Аддон — обычный нативный мод Horizon, который зависит от physblock (сначала выполните первые две команды из раздела
-«Сборка из исходников» — они скачают SDK):
+Аддон — обычный нативный мод Horizon, который зависит от `physblock` (сначала выполните первые две команды из раздела «Сборка из исходников» — они скачают SDK):
 
 ```toml
 # horizon-mod.toml
@@ -141,13 +269,15 @@ impl Hooks for Mod {
 2. Проверьте код: `tools/addon.sh check путь/к/аддону`.
 3. Соберите пакет: `tools/addon.sh pack путь/к/аддону mymod.hmod`.
 
-| Документация | |
+| Документация | Описание |
 |---|---|
 | [Быстрый старт](docs/addons/README.md) | первый блок и правила |
 | [Вращение](docs/addons/kinetics.md) | валы, зубья, источники, нагрузка |
 | [Блоки](docs/addons/blocks.md) | предметы, жидкости, рука, ключ, очки, окошки значений |
 | [Постройки](docs/addons/contraptions.md) | сборка и рабочие блоки на ходу |
 | [Ponder](docs/addons/ponder.md) | свои сцены без кода |
+
+---
 
 ## Сборка из исходников
 
@@ -158,22 +288,22 @@ cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod
 ```
 
-В конце `check` пробует ещё и сборку под wasm32. Без `rustup target add wasm32-unknown-unknown` этот шаг закончится ошибкой;
-моду он не нужен, а SDK к тому времени уже скачан.
+В конце `check` пробует ещё и сборку под `wasm32`. Без `rustup target add wasm32-unknown-unknown` этот шаг закончится ошибкой; моду он не нужен, а SDK к тому времени уже скачан.
 
 Исходники — в `src/`, данные — в `data/`. Большую часть данных пишут генераторы `tools/gen_*.py` по исходникам Create.
 
+---
+
 ## Благодарности и лицензии
 
-Код physblock — [GNU GPL v3.0](LICENSE). Версии, которые вышли раньше, были под MIT; то уведомление сохранено в
-[LICENSE-physblock.txt](LICENSE-physblock.txt). Код опирается на чужую работу, и она остаётся под своими лицензиями:
+Код physblock распространяется под лицензией [GNU GPL v3.0](LICENSE). Версии, которые вышли раньше, были под MIT; то уведомление сохранено в [LICENSE-physblock.txt](LICENSE-physblock.txt). Код опирается на чужую работу, и она остаётся под своими лицензиями:
 
-* **[Create](https://github.com/Creators-of-Create/Create)** (simibubi и авторы Create) и
-  **[Ponder/Catnip](https://github.com/Creators-of-Create/Ponder)** — код MIT.
+* **[Create](https://github.com/Creators-of-Create/Create)** (simibubi и авторы Create) и **[Ponder / Catnip](https://github.com/Creators-of-Create/Ponder)** — код MIT.
 * **[Create Simulated, Aeronautics](https://github.com/Creators-of-Aeronautics/Simulated-Project)** и Offroad — код MIT.
-* Часть физики — из [Sable](https://github.com/ryanhcode/sable) (RyanHCode).
+* Часть физики — из **[Sable](https://github.com/ryanhcode/sable)** (RyanHCode).
 * **[Rapier](https://rapier.rs)** — физический решатель, Apache-2.0.
 * Часть исправлений — из ветки Create Rustified (skrdew), GPL-3.0.
+* Схемы построек на скриншотах ([createmod.com](https://createmod.com)): *Airship by Migz* (Migz / Uberswe), *Windmill* и *Iron Factory* (Uberswe), *Whitepine Train Remake* (Lunaminal), *Self-Sufficient Level 9 Steam Engine* и *5-Engine Biplane* — использованы исключительно для демонстрации возможностей Physblock.
 
 Что именно и куда перенесено — в [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

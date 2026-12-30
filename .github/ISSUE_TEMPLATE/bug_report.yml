@@ -1,0 +1,79 @@
+name: Bug Report / Сообщить об ошибке
+description: Report a crash, physics bug, visual glitch, or broken machine / Сообщить о краше, баге физики или сломанном механизме
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug in **Physblock**! Please fill out the details below so we can reproduce and fix it quickly.
+        Спасибо за сообщение об ошибке в **Physblock**! Заполните поля ниже, чтобы мы могли быстро её воспроизвести.
+
+  - type: dropdown
+    id: branch
+    attributes:
+      label: Branch / Ветка
+      options:
+        - main
+        - create-rustified
+        - Release (.hmod)
+        - Other / Другое
+    validations:
+      required: true
+
+  - type: input
+    id: horizon_version
+    attributes:
+      label: Horizon & Physblock Version / Версия Horizon и Physblock
+      placeholder: "e.g. nightly-2026-12-28-a397cae, physblock 0.1.4"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area / Область
+      options:
+        - Kinetics & Machines / Кинетика и механизмы
+        - Rigid-Body Physics & Flight / Физика и полёт
+        - Contraptions (Bearings, Pistons, Pulleys) / Постройки
+        - Trains & Tracks / Поезда и рельсы
+        - Logistics & Packages / Логистика и посылки
+        - Ponder & Config UI / Ponder и настройки
+        - Addon API / API для аддонов
+        - Crash / Build Failure / Краш или ошибка сборки
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / Что произошло?
+      description: Clear description of the bug. / Кратко опишите проблему.
+      placeholder: Describe what went wrong...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce / Как повторить
+      placeholder: |
+        1. Place ...
+        2. Power with ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior / Ожидаемое поведение
+      description: How it should behave (or how it behaves in Create 6.0.10 / Create Aeronautics).
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, Screenshots, or Video / Логи, скриншоты или видео
+      description: Drag and drop screenshots/clips or paste relevant log lines here.
+      render: text

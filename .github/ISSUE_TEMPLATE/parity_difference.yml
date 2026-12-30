@@ -1,0 +1,33 @@
+name: Create / Aeronautics Parity Difference / Расхождение с оригиналом
+description: Report behavior that differs from Java Create 6.0.10 or Create Aeronautics / Сообщить об отличии от оригинального Create или Aeronautics
+title: "[Parity]: "
+labels: ["parity"]
+body:
+  - type: input
+    id: component
+    attributes:
+      label: Block, Machine, or Mechanic / Блок, механизм или механика
+      placeholder: "e.g. Mechanical Press, Propeller Bearing, Train Schedule"
+    validations:
+      required: true
+
+  - type: textarea
+    id: original
+    attributes:
+      label: Behavior in Original Create / Aeronautics — Как работает в оригинале
+    validations:
+      required: true
+
+  - type: textarea
+    id: physblock
+    attributes:
+      label: Behavior in Physblock — Как работает здесь
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to Reproduce / Как повторить
+    validations:
+      required: true

@@ -9,6 +9,11 @@
 </p>
 
 <p>
+  <a href="https://discord.gg/YOUR_INVITE_HERE"><img src="https://img.shields.io/badge/Discord-Присоединиться-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" /></a>
+  <a href="https://github.com/peshkapeshka/physblock/issues"><img src="https://img.shields.io/badge/Трекер%20ошибок-Сообщить%20о%20баге-ef4444?style=for-the-badge&logo=github&logoColor=white" alt="Трекер ошибок" /></a>
+</p>
+
+<p>
   <img src="https://img.shields.io/badge/Create-6.0.10-d49b35?style=for-the-badge" alt="Create 6.0.10" />
   <img src="https://img.shields.io/badge/Platform-Minecraft%20Horizon%20(Rust)-b86b27?style=for-the-badge" alt="Horizon" />
   <img src="https://img.shields.io/badge/Physics-Rapier%20Rigid%20Body-3b82f6?style=for-the-badge" alt="Rapier Physics" />

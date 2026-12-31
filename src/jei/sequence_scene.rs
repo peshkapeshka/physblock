@@ -251,7 +251,7 @@ pub(crate) fn submit(h: &dyn ClientHost, e: &mut BlockEntitySubmitEvent<'_>) -> 
         active.motion,
         |d| {
             h.block_key(SHAFT)
-                .is_some_and(|key| d.block(key, &[("axis", "z")]))
+                .is_some_and(|key| crate::client::draw_block(d, key, &[("axis", "z")]))
         },
         part,
     ));

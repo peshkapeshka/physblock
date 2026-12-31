@@ -317,6 +317,24 @@ pub(crate) fn direction_axis(d: mod_api::Direction) -> (usize, i32) {
     }
 }
 
+/// Рукоятка: основание крутится, как уже повёрнут рисунок (сеть), а ручка — своим углом
+/// `handle` (`HandCrankVisual.rotateCrank`); без него (Ponder) — вместе с основанием.
+fn draw_crank(draw: &mut dyn mod_api::BlockEntityDrawContext, block: Option<mod_api::BlockKey>, facing: (usize, i32), handle: Option<f32>) {
+    let (axis, dir) = facing;
+    if let Some(key) = block {
+        crate::client::draw_block(draw, key, &[("facing", mech::facing_name(axis, dir)), ("waterlogged", "false")]);
+    }
+    draw.push();
+    if let Some(angle) = handle {
+        let mut v = [0.0f32; 3];
+        v[axis] = 1.0;
+        draw.still();
+        draw.rotate_about(v, angle, [0.5; 3]);
+    }
+    draw_model(draw, "create:block/hand_crank/handle", &kinetics::turn_steps(kinetics::facing_turns_south(axis, -dir)), None);
+    draw.pop();
+}
+
 /// Шестерни каретки, катящиеся по рельсу (`GantryCarriageRenderer`, код Create — MIT).
 fn draw_gantry_wheels(draw: &mut dyn mod_api::BlockEntityDrawContext, facing: &str, along: bool, rot_axis: usize, speed: f32) {
     let Some(fv) = machines::facing_vec(facing) else { return };
@@ -561,9 +579,9 @@ impl BlockPart for Kinetic {
             return crate::valve::clicked(host, &dim, IVec3::from_array(e.click.pos), &s, &held, shift, player);
         }
         if kinetics::block_of(&s) == "create:hand_crank" {
-            // С ключом в руке — пусть работает ключ (поворот/снятие), а не рукоятка.
+            // Ключом с Shift — пусть работает ключ (снятие), а не рукоятка.
             let held = e.click.stack.map(|st| st.item().id(&*host)).unwrap_or_default();
-            if !crate::crank::takes(&s, &held) {
+            if !crate::crank::takes(&s, &held, sneaking(&*host, e.click.player_entity_id)) {
                 return None;
             }
             return crank_use(host, e.click);
@@ -886,7 +904,7 @@ impl BlockEntityPart for Kinetic {
                 }
                 spin_block(draw, node.axis, speed, offset);
                 if let Some(key) = host.block_key(model_id) {
-                    draw.block(key, &[("axis", ["x", "y", "z"][node.axis])]);
+                    crate::client::draw_block(draw, key, &[("axis", ["x", "y", "z"][node.axis])]);
                 }
             }
             Kind::Drill => {
@@ -1011,23 +1029,13 @@ impl BlockEntityPart for Kinetic {
                     spin_block(draw, node.axis, speed, 0.0);
                 }
                 if let Some(key) = host.block_key(e.block) {
-                    draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
+                    crate::client::draw_block(draw, key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
                 }
             }
             Kind::Crank => {
                 spin_block(draw, node.axis, speed, 0.0);
-                if let Some(key) = host.block_key(e.block) {
-                    draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
-                }
-                // Ручка — своим углом, а не углом сети (`HandCrankVisual.rotateCrank`).
-                draw.push();
-                if pondering.is_none() {
-                    draw.still();
-                    let angle = crate::crank::angle(kinetics::client_key(pos), (node.axis, node.dir), draw.partial(), speed);
-                    draw.rotate_about(axis_vec(node.axis), angle, [0.5; 3]);
-                }
-                draw_model(draw, "create:block/hand_crank/handle", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
-                draw.pop();
+                let handle = pondering.is_none().then(|| crate::crank::angle(kinetics::client_key(pos), (node.axis, node.dir), draw.partial(), speed));
+                draw_crank(draw, host.block_key(e.block), (node.axis, node.dir), handle);
             }
             Kind::Chain { .. } => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));
@@ -1083,7 +1091,7 @@ impl BlockEntityPart for Kinetic {
             Kind::Turntable => {
                 spin_block(draw, 1, speed, 0.0);
                 if let Some(key) = host.block_key(e.block) {
-                    draw.block(key, &[]);
+                    crate::client::draw_block(draw, key, &[]);
                 }
             }
             Kind::WheelMount { .. } => {
@@ -1216,7 +1224,7 @@ impl BlockEntityPart for Kinetic {
                 if let Some(key) = host.block_key(e.block) {
                     let part = kinetics::prop(&s, "part").unwrap_or("single");
                     let powered = kinetics::prop(&s, "powered").unwrap_or("false");
-                    draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("part", part), ("powered", powered)]);
+                    crate::client::draw_block(draw, key, &[("facing", mech::facing_name(node.axis, node.dir)), ("part", part), ("powered", powered)]);
                 }
             }
             Kind::Gantry { facing } => {
@@ -2321,6 +2329,90 @@ mod tests {
         assert_eq!(draw.levels, 0);
         assert_eq!(draw.turns, [([0., 1., 0.], -90., [0.5; 3]), ([0., 0., 1.], 90., [0.5; 3])]);
         assert_eq!(draw.models, [(original, 0xffff_ffff)]);
+    }
+
+    /// Рукоятка — одно основание и одна ручка: в мире, в Ponder и на постройке. `block` здесь
+    /// делает то же, что игра с миксином `kin_display`: модель и всё, что он к ней добавит.
+    #[test]
+    fn crank_is_drawn_with_one_handle_everywhere() {
+        const HANDLE: &str = "create:block/hand_crank/handle";
+        #[derive(Default)]
+        struct Draw {
+            bases: usize,
+            handles: usize,
+            turned: usize,
+            moved: bool,
+        }
+        impl mod_api::BlockEntityDrawContext for Draw {
+            fn push(&mut self) {}
+            fn pop(&mut self) {}
+            fn still(&mut self) {}
+            fn rotate_about(&mut self, _: [f32; 3], degrees: f32, _: [f32; 3]) {
+                self.turned += usize::from(degrees == 123.0);
+            }
+            fn block(&mut self, _: mod_api::BlockKey, props: &[(&str, &str)]) -> bool {
+                let get = |k: &str| props.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+                self.bases += 1;
+                self.handles += kinetics::model_spin("create:hand_crank", get, [0.5; 3]).map_or(0, |s| s.parts.iter().filter(|p| p.model == HANDLE).count());
+                self.moved |= !crate::client::drawn_by_entity();
+                true
+            }
+            fn model(&mut self, _: ModelRef, _: u32) -> Result<(), mod_api::ModelError> {
+                self.handles += 1;
+                Ok(())
+            }
+            fn terrain_model(&mut self, _: ModelRef, _: mod_api::TerrainModelOptions<'_>) -> Result<(), mod_api::TerrainModelError> {
+                self.handles += 1;
+                Ok(())
+            }
+        }
+        MODELS.lock().unwrap_or_else(|e| e.into_inner()).insert(HANDLE, mod_api::__private::built::model_ref(1, 2));
+        let key = mod_api::__private::parts_installation::block_key(1);
+        for (facing, handle, on_build) in [((1, 1), Some(123.0), false), ((2, -1), Some(123.0), false), ((1, -1), Some(123.0), true), ((0, 1), None, false)] {
+            let mut draw = Draw::default();
+            if on_build {
+                crate::client::set_drawing(0xc7a3, [1, 2, 3], [0.0; 3]);
+                crate::client::set_plot_camera(Some([0.0; 3]));
+            }
+            draw_crank(&mut draw, Some(key), facing, handle);
+            // Чужая блок-сущность на теле рисует свою модель напрямую: и её не трогать.
+            if on_build {
+                assert!(crate::client::drawn_by_entity());
+            }
+            crate::client::set_plot_camera(None);
+            crate::client::end_drawing();
+            assert_eq!((draw.bases, draw.handles, draw.moved), (1, 1, false), "{facing:?}, постройка: {on_build}");
+            assert_eq!(draw.turned, usize::from(handle.is_some()), "ручка — своим углом");
+            assert!(!crate::client::drawn_by_entity(), "после рисунка всё как было");
+        }
+        // Блок тела без блок-сущности: ручку добавляет сам миксин, и она тоже одна.
+        let spin = kinetics::model_spin("create:hand_crank", |k| (k == "facing").then(|| "north".to_owned()), [0.5; 3]).unwrap();
+        assert_eq!(spin.parts.iter().filter(|p| p.model == HANDLE).count(), 1);
+    }
+
+    /// Сквозь `kin_display` проходит каждый `draw.block`: в обход `client::draw_block` к модели
+    /// снова добавятся детали, а на постройке она уедет.
+    #[test]
+    fn every_block_model_of_an_entity_goes_through_draw_block() {
+        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() { walk(&p, out) } else if p.extension().is_some_and(|x| x == "rs") { out.push(p) }
+            }
+        }
+        let mut files = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        assert!(files.len() > 100);
+        for f in files.iter().filter(|f| !f.ends_with("src/client.rs")) {
+            let text = std::fs::read_to_string(f).unwrap();
+            for (i, line) in text.lines().enumerate() {
+                let direct = line.match_indices(concat!(".bl", "ock(")).any(|(at, _)| {
+                    let owner = line[..at].rsplit(|c: char| !c.is_alphanumeric() && c != '_').next();
+                    matches!(owner, Some("d" | "draw"))
+                });
+                assert!(!direct || line.trim_start().starts_with("//"), "{}:{}", f.display(), i + 1);
+            }
+        }
     }
 
     #[test]

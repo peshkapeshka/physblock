@@ -1153,6 +1153,8 @@ thread_local! {
     static PLOT_CAMERA: std::cell::Cell<Option<[f64; 3]>> = const { std::cell::Cell::new(None) };
     /// Модель блока сейчас рисуется без деталей: их рисует его блок-сущность.
     static BASE_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Модель блока сейчас рисует блок-сущность этого мода (`draw_block`).
+    static BY_ENTITY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn set_plot_camera(at: Option<[f64; 3]>) {
@@ -1166,6 +1168,26 @@ pub fn set_base_only(on: bool) {
 }
 pub fn base_only() -> bool {
     BASE_ONLY.with(|c| c.get())
+}
+
+/// `draw.block` блок-сущности: только сама модель, на месте и с поворотом рисунка. Миксин
+/// `kin_display` рисует через ту же функцию игры блоки тел и иначе добавил бы к ней детали
+/// (вторую ручку рукоятки) и сдвинул её на место тела.
+pub(crate) fn draw_block(draw: &mut dyn mod_api::BlockEntityDrawContext, block: mod_api::BlockKey, properties: &[(&str, &str)]) -> bool {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            BY_ENTITY.set(self.0);
+        }
+    }
+    let _back = Back(BY_ENTITY.replace(true));
+    draw.block(block, properties)
+}
+
+/// Рисует ли модель блока сейчас блок-сущность: наша (`draw_block`) или любая на теле. Её
+/// рисунок — в координатах блока, место тела добавит миксин отрисовки тел.
+pub fn drawn_by_entity() -> bool {
+    BY_ENTITY.get() || plot_camera().is_some()
 }
 
 /// Вагон ли тело.

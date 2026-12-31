@@ -3378,7 +3378,11 @@ fn run_action_inner(host: &mut dyn ServerHost, st: &mut State, player: PlayerRef
                 }
                 return;
             }
+            // Рукоятку и ручку вентиля ключ без Shift крутит, как в мире: клик забирает блок.
+            let turns = wrench
+                && target.and_then(|t| host.block_state_string(t)).is_some_and(|s| crank::takes(&s, &held_id, sneaking) || valve::handle_takes(&s, &held_id, sneaking));
             if wrench
+                && !turns
                 && let Some(base) = world.subs.get(&id).filter(|s| s.plot_ready).and_then(|s| s.plot)
                 && let Some(level) = level_of(&*host, &dim)
             {

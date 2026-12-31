@@ -11,11 +11,11 @@ use rapier3d_f64::glamx::IVec3;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// Заберёт ли рукоятка клик предметом `held` (пустая рука — ""). Ключ работает сам
-/// (поворот и снятие). Одно правило для сервера и клиента (`clicks::client_takes_click`):
+/// Заберёт ли рукоятка клик предметом `held` (пустая рука — ""): всё, кроме ключа с Shift —
+/// он снимает рукоятку. Ключ без Shift её крутит, как любой предмет. Одно правило для сервера и клиента (`clicks::client_takes_click`):
 /// без него клиент не машет рукой и может предсказать установку блока.
-pub(crate) fn takes(state: &str, held: &str) -> bool {
-    held != "create:wrench"
+pub(crate) fn takes(state: &str, held: &str, sneaking: bool) -> bool {
+    !(held == "create:wrench" && sneaking)
         && (kinetics::block_of(state) == "create:hand_crank"
             || matches!(kinetics::parse(state), Some(kinetics::Node { kind: Kind::Addon(a), .. }) if a.cranked()))
 }
@@ -193,13 +193,14 @@ mod tests {
     }
 
     #[test]
-    fn crank_takes_everything_but_the_wrench() {
+    fn crank_takes_everything_but_the_wrench_with_shift() {
         let crank = "create:hand_crank[facing=up,waterlogged=false]";
         for held in ["", "minecraft:stone", "create:shaft", "create:extendo_grip"] {
-            assert!(takes(crank, held));
+            assert!(takes(crank, held, false) && takes(crank, held, true));
         }
-        assert!(!takes(crank, "create:wrench"));
-        assert!(!takes("create:shaft[axis=y]", "") && !takes("minecraft:stone", ""));
+        // `HandCrankBlock.useItemOn` ключ не отличает; с Shift — `onSneakWrenched`.
+        assert!(takes(crank, "create:wrench", false) && !takes(crank, "create:wrench", true));
+        assert!(!takes("create:shaft[axis=y]", "", false) && !takes("minecraft:stone", "", false));
     }
 
     struct Scene {
@@ -285,8 +286,9 @@ mod tests {
             });
             crate::clicks::client_takes_click(w, &click)
         };
-        assert!(click(&mut w, None) && click(&mut w, Some(&stone)) && !click(&mut w, Some(&wrench)));
+        assert!(click(&mut w, None) && click(&mut w, Some(&stone)) && click(&mut w, Some(&wrench)));
         w.sneaking = true;
+        assert!(!click(&mut w, Some(&wrench)), "ключ с Shift снимает рукоятку");
         assert!(click(&mut w, None), "с Shift — в обратную сторону, рука тоже машет");
         w.sneaking = false;
         w.spectator = true;

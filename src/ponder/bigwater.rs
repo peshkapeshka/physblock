@@ -258,7 +258,7 @@ pub(super) fn draw_strip(
     for shift in [offsets.0, offsets.1] {
         d.push();
         d.translate(shift);
-        ok &= d.block(key, &[]);
+        ok &= crate::client::draw_block(d, key, &[]);
         d.pop();
     }
     ok

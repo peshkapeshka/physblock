@@ -226,7 +226,7 @@ pub(crate) fn render(
         return;
     };
     draw.still();
-    draw.block(key, &[("axis_along_first", a), ("facing", d), ("type", t)]);
+    crate::client::draw_block(draw, key, &[("axis_along_first", a), ("facing", d), ("type", t)]);
 }
 pub(crate) fn remove(
     h: &mut dyn ServerHost,

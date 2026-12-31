@@ -1857,6 +1857,16 @@ pub fn fan_blade_speed(speed: f32) -> f32 {
     }
 }
 
+/// Что игра добавляет к модели блока `name` (миксин `kin_display`): вращение и детали. None —
+/// рисуется одна модель: блок не наш, либо детали рисует его блок-сущность.
+pub fn model_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f32; 3]) -> Option<DisplaySpin> {
+    let ours = ["create:", "aeronautics:", "simulated:"].iter().any(|ns| name.starts_with(ns));
+    if !ours || crate::client::base_only() || crate::client::drawn_by_entity() {
+        return None;
+    }
+    display_spin(name, get, center)
+}
+
 /// Display-сущность рисует блок `name` со свойствами `get`, центр которого сейчас в
 /// `center` (относительно камеры кадра): крутится ли он и как. None — не кинетический блок.
 pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f32; 3]) -> Option<DisplaySpin> {

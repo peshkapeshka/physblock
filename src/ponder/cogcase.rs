@@ -173,9 +173,10 @@ impl Case {
         d.push();
         d.translate(slide);
         let ok = match self {
-            Self::Solid(block) => d.block(block, &[]),
+            Self::Solid(block) => crate::client::draw_block(d, block, &[]),
             Self::WithTeeth(block, large, top) => {
-                let mut ok = d.block(
+                let mut ok = crate::client::draw_block(
+                    d,
                     block,
                     &[
                         ("axis", "y"),

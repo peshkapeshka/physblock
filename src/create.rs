@@ -562,7 +562,8 @@ impl BlockPart for Kinetic {
         }
         if kinetics::block_of(&s) == "create:hand_crank" {
             // С ключом в руке — пусть работает ключ (поворот/снятие), а не рукоятка.
-            if e.click.stack.is_some_and(|st| st.item().id(&*host) == "create:wrench") {
+            let held = e.click.stack.map(|st| st.item().id(&*host)).unwrap_or_default();
+            if !crate::crank::takes(&s, &held) {
                 return None;
             }
             return crank_use(host, e.click);
@@ -1018,7 +1019,15 @@ impl BlockEntityPart for Kinetic {
                 if let Some(key) = host.block_key(e.block) {
                     draw.block(key, &[("facing", mech::facing_name(node.axis, node.dir)), ("waterlogged", "false")]);
                 }
+                // Ручка — своим углом, а не углом сети (`HandCrankVisual.rotateCrank`).
+                draw.push();
+                if pondering.is_none() {
+                    draw.still();
+                    let angle = crate::crank::angle(kinetics::client_key(pos), (node.axis, node.dir), draw.partial(), speed);
+                    draw.rotate_about(axis_vec(node.axis), angle, [0.5; 3]);
+                }
                 draw_model(draw, "create:block/hand_crank/handle", &kinetics::turn_steps(kinetics::facing_turns_south(node.axis, -node.dir)), None);
+                draw.pop();
             }
             Kind::Chain { .. } => {
                 spin(draw, node.axis, speed, kinetics::phase(Kind::Shaft, node.axis, pos));

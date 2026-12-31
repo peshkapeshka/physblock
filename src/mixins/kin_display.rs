@@ -1,3 +1,5 @@
+// Ответ — как у игры: есть ли у модели прозрачная грань. По нему игра уводит модель display-сущности
+// целиком в прозрачный слой, поэтому «что-то нарисовано» здесь не годится.
 fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i64, m: glam::Mat4, light: u32, diffuse: bool, out: &mut Vec<Vertex>) -> bool {
     // Блок тела освещается на клиенте каждый кадр, плавно, как ванильные блоки с мягким
     // освещением: каждая вершина — среднее света клеток мира вокруг точки в полублоке от
@@ -25,9 +27,9 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
         }
         None => m,
     };
-    let drew = physblock_draw(game, state, seed, m, light, diffuse, out);
+    let translucent = physblock_draw(game, state, seed, m, light, diffuse, out);
     if !on_body {
-        return drew;
+        return translucent;
     }
     // Предметы поверх модели (фильтр активатора): на теле нет блок-сущности, что их рисует.
     if let Some(s) = game.pack.assets.registry.state(state)
@@ -79,7 +81,7 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
         v.normal = horizon_client::mesher::cull_back(v.normal);
     }
 
-    return drew || out.len() > start;
+    return translucent;
 
     /// Модель блока display-сущности: как в игре, с ванильными оттенками; кинетический блок
     /// тела (вал, шестерня, мотор, пропеллер, ремень, машины Create) крутится — целиком или
@@ -99,12 +101,11 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
             axis[axis_index] = 1.0;
             glam::Mat4::from_translation(c) * glam::Mat4::from_axis_angle(axis, angle.to_radians()) * glam::Mat4::from_translation(-c)
         };
-        let mut drew = false;
+        let mut translucent = false;
         if !spin.hide_base {
             let base = spin.whole.map_or(glam::Mat4::IDENTITY, |(axis, angle)| turn(axis, angle));
-            drew |= game.tinted_block_model_vertices(state, seed, m * base, |_| light, diffuse, &tint, out);
+            translucent |= game.tinted_block_model_vertices(state, seed, m * base, |_| light, diffuse, &tint, out);
         }
-        let before_parts = out.len();
         for part in &spin.parts {
             let Some(model) = game.pack.render.model_catalog.standalone(part.model) else { continue };
             let o = part.orient;
@@ -129,8 +130,8 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
                 glam::Mat4::from_translation(p) * glam::Mat4::from_axis_angle(a, deg.to_radians()) * glam::Mat4::from_translation(-p)
             });
             let shift = glam::Mat4::from_translation(glam::Vec3::from(part.shift));
-            game.baked_model_vertices([model], m * turn(part.axis, part.angle) * shift * outer * orient * local, |_| light, diffuse, &tint, out);
+            translucent |= game.baked_model_vertices([model], m * turn(part.axis, part.angle) * shift * outer * orient * local, |_| light, diffuse, &tint, out);
         }
-        drew || out.len() > before_parts
+        translucent
     }
 }

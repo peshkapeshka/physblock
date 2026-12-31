@@ -138,8 +138,8 @@ fn setting_file(id: &str, key: &str) -> PathBuf {
     Path::new("horizon-mods/.horizon-mod-data").join(id).join(key)
 }
 
-fn settings(id: &str) -> impl Iterator<Item = &'static SettingSpec> + '_ {
-    mod_api::__private::settings().iter().filter(move |(o, _)| *o == id).map(|(_, s)| s)
+fn settings(id: &str) -> Vec<SettingSpec> {
+    mod_api::__private::settings().iter().filter(|(o, _)| *o == id).map(|(_, s)| s.clone()).collect()
 }
 
 fn setting(host: &dyn ClientHost, id: &str, s: &SettingSpec) -> Item {
@@ -189,7 +189,7 @@ pub(super) fn items(host: &dyn ClientHost, id: &str, kind: Kind) -> Vec<Item> {
             }
         }
         if kind == Kind::Client {
-            let own: Vec<Item> = settings(id).map(|s| setting(host, id, s)).collect();
+            let own: Vec<Item> = settings(id).iter().map(|s| setting(host, id, s)).collect();
             if !own.is_empty() {
                 files.push(("settings".into(), own));
             }
@@ -240,7 +240,7 @@ pub(super) fn save(host: &mut dyn ClientHost, i: &Item, v: &Value) {
             .ok()
             .and_then(|t| doc::set(&t, Format::of(&p.to_string_lossy())?, &i.entry.path, v))
             .is_some_and(|t| replace(p, &t).is_ok()),
-        Store::Setting(key) => settings(&i.mod_id).find(|s| s.key == *key).is_some_and(|s| {
+        Store::Setting(key) => settings(&i.mod_id).iter().find(|s| s.key == *key).is_some_and(|s| {
             let v = match (v, &s.kind) {
                 (Value::Bool(b), _) => SettingValue::Toggle(*b),
                 (Value::Text(t), SettingKind::Choice { options, .. }) => SettingValue::Choice(options.iter().position(|o| o == t).unwrap_or(0)),

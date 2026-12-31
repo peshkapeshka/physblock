@@ -3516,6 +3516,11 @@ fn aim_from(host:&mut dyn ClientHost, reach:f64, mining:bool, input:bool) -> Opt
     let aim = (|| {
         let entity = host.camera_entity()?;
         let eye = entity.eye_position(&*host)?;
+        // Глаза — в том же кадре, что и тела (`pick_blocked`).
+        let eye = match (entity.position(&*host), entity.previous_position(&*host)) {
+            (Some(now), Some(old)) => client::frame_eye(eye, now, old, f64::from(look::camera().1)),
+            _ => eye,
+        };
         // Horizon's RenderFrame camera is from the latest PRESENTED frame.
         // After a quick change of aim it can lag a click by another cell, and
         // in rear/front third person it is not the player's interaction ray.

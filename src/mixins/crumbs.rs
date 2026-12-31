@@ -7,7 +7,7 @@ fn physblock_crumbs(game: &Game<'_>, state: BlockStateId, pos: [i32; 3]) -> std:
     let Some(shown) = mod_physblock::client::crumbs(&game.res.facts().get(state).name, data) else {
         return std::ops::ControlFlow::Continue(());
     };
-    match horizon_client::block_sprites::parse_state(game.pack.assets.registry, &shown) {
+    match horizon_client::block_sprites::parse_state(&game.pack.assets.registry, &shown) {
         Some(shown) if shown != state => std::ops::ControlFlow::Break(game.particle_sprite(shown, pos)),
         _ => std::ops::ControlFlow::Continue(()),
     }

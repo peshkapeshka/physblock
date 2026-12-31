@@ -20,14 +20,14 @@ jei = { version = "=0.6.3", optional = true }
 
 [native]
 game = "26.4.1"
-horizon = "a397caeaceaf33013856fcc42e439022effa5edb"
+horizon = "b7fad5b4222906033b3a3621924169e9256b1eee"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
 
 # Клиент: тело ближе блока мира — ванильный прицел ничего не выбирает (клик уходит телу пакетом).
 [[native.mixin]]
 id = "pick"
-target = "horizon_client::game::Game::pick"
-fingerprint = "ba1ef82ccb0b5159899de9b39a2daa5899ecf7d4be0fbf0f9ec487a68caf50ac"
+target = "horizon_client::game::game_raycast::Game::pick"
+fingerprint = "633932a562250fe53d903ea9e0aa2d0a1dc63704c6c23c38cc3613219cf0c107"
 kind = "OVERWRITE"
 helper = "src/mixins/pick.rs"
 bindings = [{ name = "game", ty = "&Game<'_>", value = "&*self" }]
@@ -210,7 +210,7 @@ bindings = [{ name = "d", ty = "&mut RemoteTextDisplay", value = "&mut *self" }]
 # Клиент: камера и доля тика кадра — для крышек сундуков и трещин на телах.
 [[native.mixin]]
 id = "frame"
-target = "horizon_client::game::Game::entity_geometry"
+target = "horizon_client::game::game_entity_geometry::Game::entity_geometry"
 kind = "HEAD"
 helper = "src/mixins/frame.rs"
 bindings = [
@@ -221,7 +221,7 @@ bindings = [
 # Клиент: трещины на блоках тел — после ванильных трещин кадра, повёрнутые с телом.
 [[native.mixin]]
 id = "cracks"
-target = "horizon_client::game::Game::entity_geometry"
+target = "horizon_client::game::game_entity_geometry::Game::entity_geometry"
 kind = "BEFORE_CALL"
 selector = "self.finish_async_occlusion_culling"
 require = 1
@@ -237,7 +237,7 @@ bindings = [
 [[native.mixin]]
 id = "chest_lid"
 target = "horizon_client::game::minecarts::Game::special_block_model"
-fingerprint = "c5326ba5bd31a1b567c4d4b1a6691848f52e971679ced76b5a1d890f24408f85"
+fingerprint = "51a88bb413109a65a20705df640bd2d4fa0fcf50d2556a78c28248ac98c3bdf3"
 kind = "OVERWRITE"
 helper = "src/mixins/chest_lid.rs"
 bindings = [
@@ -252,7 +252,7 @@ bindings = [
 # тела в хуке entity_move (src/mobs.rs).
 [[native.mixin]]
 id = "mob_tick"
-target = "horizon_client::game::Game::tick_mobs"
+target = "horizon_client::game::game_world_tick::Game::tick_mobs"
 kind = "HEAD"
 helper = "src/mixins/mob_tick.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
@@ -262,7 +262,7 @@ bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
 [[native.mixin]]
 id = "kin_display"
 target = "horizon_client::game::minecarts::Game::block_model_vertices"
-fingerprint = "f167d3a2b1f42c3aa391129887e36ddd7e64d970ec4f1d7dcc7d6a7bbf7a14cb"
+fingerprint = "028e21a62fa9dd6b3aad63079bbde231f6da9bd67c9f9bec9e8a0eb3c52c2421"
 kind = "OVERWRITE"
 helper = "src/mixins/kin_display.rs"
 bindings = [

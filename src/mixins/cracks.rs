@@ -6,7 +6,7 @@ fn physblock_cracks(game: &Game<'_>, out: &mut Vec<Vertex>) {
     }
     let transparent = game.renderer.as_ref().is_some_and(|r| r.translucent_cracks_transparent());
     for c in cracks {
-        let Some(state) = horizon_client::block_sprites::parse_state(game.pack.assets.registry, &c.state) else {
+        let Some(state) = horizon_client::block_sprites::parse_state(&game.pack.assets.registry, &c.state) else {
             continue;
         };
         let rect = |name: String| game.gui.atlas.sprites.get(&name).map(|r| [r.u0, r.v0, r.u1 - r.u0, r.v1 - r.v0]);
@@ -48,6 +48,7 @@ fn physblock_cracks(game: &Game<'_>, out: &mut Vec<Vertex>) {
                 glyphs: (game.gui.atlas.font.epoch(), horizon_client::lang::generation()),
                 font: Some(&game.gui.atlas.font),
                 dynamic_visible: None,
+                submission: None,
                 simple_from: 0,
             };
             game.res.block_entity_render().render_state(&scene, state.0, glam::Mat4::IDENTITY, 0xff, out);

@@ -77,7 +77,8 @@ fn physblock_mounted_dispense(
             }
             // A single bottle comes back filled.
             let filled = match game.dispense_glass_bottle(here, facing, one) {
-                Ok((filled, _)) => filled,
+                Ok(DispenseResult::Success(filled)) => filled,
+                Ok(DispenseResult::Pass(s) | DispenseResult::Stop(s) | DispenseResult::Cancelled(s)) => Some(s),
                 Err(_) => None,
             };
             native_done(Outcome::Done);

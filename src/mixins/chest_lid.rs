@@ -38,6 +38,7 @@ fn physblock_special_block_model(game: &Game<'_>, state: BlockStateId, m: glam::
         glyphs: (game.gui.atlas.font.epoch(), horizon_client::lang::generation()),
         font: Some(&game.gui.atlas.font),
         dynamic_visible: None,
+        submission: None,
         simple_from: 0,
     };
     let render = game.res.block_entity_render();

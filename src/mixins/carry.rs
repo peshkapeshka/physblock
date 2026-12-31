@@ -9,7 +9,7 @@ fn physblock_carry(game: &mut Game<'_>) {
         });
         let state = mod_physblock::client::crumbs(&fx.state, data).map_or(fx.state, Into::into);
         let c = fx.at;
-        let Some(id) = horizon_client::block_sprites::parse_state(game.pack.assets.registry, &state) else { continue };
+        let Some(id) = horizon_client::block_sprites::parse_state(&game.pack.assets.registry, &state) else { continue };
         // Спрайт и оттенок выбирает игра, как у блока в мире: у моделей модов часто нет текстуры
         // `particle`, а мод может подменить крошку своим хуком.
         let Some((sprite, tint)) = game.debris_material(id, c.map(|x| x.floor() as i32), None) else { continue };

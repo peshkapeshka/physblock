@@ -158,7 +158,7 @@
 
 ## Installation
 
-You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and game version `nightly-2026-12-28-a397cae` (Minecraft 26.4.1). Native mods are tied to an exact game build and will not compile on other versions.
+You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and game version `nightly-2026-12-31-b7fad5b` (Minecraft 26.4.1). Native mods are tied to an exact game build and will not compile on other versions.
 
 **From the launcher.** Open **Mods → Add from GitHub** and paste this repository's URL.
 
@@ -279,7 +279,7 @@ With just that registration, the block spins from Create shafts, contributes to 
 ## Building from Source
 
 ```bash
-cargo install --locked --git https://github.com/horizon-rust/horizon --rev a397caeaceaf33013856fcc42e439022effa5edb cargo-horizon-mod
+cargo install --locked --git https://github.com/horizon-rust/horizon --rev b7fad5b4222906033b3a3621924169e9256b1eee cargo-horizon-mod
 cargo horizon-mod check          # downloads the SDK into .horizon/sdk and checks the mod
 cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod

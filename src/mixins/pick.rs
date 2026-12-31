@@ -6,7 +6,10 @@ fn physblock_pick(game: &Game<'_>) -> Option<Hit> {
     if let Some(hit) = mod_physblock::native_use::click() {
         return Some(Hit { pos: hit.pos, face: hit.face, point: hit.point, inside: false });
     }
-    if let Some(hit) = game.tick_hit.get() {
+    if let Some(hit) = game.crosshair_answer_hit() {
+        return hit;
+    }
+    if let client_targeting::Pick::Fixed(hit) = game.crosshair.block.get() {
         return hit;
     }
     let (origin, dir) = match game.aim() {

@@ -48,7 +48,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
         if let Some(id) = body::cached_state_id(state) {
             return Some(BlockStateId(id));
         }
-        let id = horizon_client::block_sprites::parse_state(game.pack.assets.registry, state)?;
+        let id = horizon_client::block_sprites::parse_state(&game.pack.assets.registry, state)?;
         body::cache_state_id(state, id.0);
         Some(id)
     }
@@ -130,7 +130,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
             mod_api::Direction::Down, mod_api::Direction::Up, mod_api::Direction::North,
             mod_api::Direction::South, mod_api::Direction::West, mod_api::Direction::East,
         ][face.quad.facing as usize];
-        let asked = mod_api::PickedFace::new(&state, metadata, at, side, own as u32);
+        let asked = mod_api::PickedFace::new(&state, metadata.as_ref(), at, side, own as u32);
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| picker.callback().pick(&asked, &around))) {
             Ok(mod_api::SpritePick::Sprite { sprite, uv }) if uv.iter().all(|c| (0.0..=1.0).contains(c)) => {
                 Some((*layers.get(picker.sprites.get(sprite as usize)?)?, uv))
@@ -243,7 +243,7 @@ fn physblock_bodies(game: &Game<'_>, camera: glam::DVec3, partial: f64, out: &mu
 
     /// Грань между двумя одинаковыми прозрачными блоками (стекло к стеклу) в мире не рисуется;
     /// у панелей с соединёнными текстурами — и торцы между стоящими друг на друге.
-    fn inner(game: &Game<'_>, id: BlockStateId, pane: bool, at: [i32; 3], cells: &std::collections::HashMap<[i32; 3], BlockStateId>, q: &horizon_assets::bake::ModelQuad) -> bool {
+    fn inner<M>(game: &Game<'_>, id: BlockStateId, pane: bool, at: [i32; 3], cells: &std::collections::HashMap<[i32; 3], BlockStateId>, q: &horizon_assets::bake::ModelQuad<M>) -> bool {
         use horizon_core::geometry::Direction;
         let beside = |d: Direction| {
             let n = d.normal();

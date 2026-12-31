@@ -15,5 +15,5 @@ fn physblock_guest_target(game: &Game<'_>) -> ::core::ops::ControlFlow<Option<Cr
     let [x, y, z] = hit.pos;
     let Ok(state) = game.world.block(x, y, z).try_into_api() else { return Break(target) };
     let seen = crate::game::Hit { pos: hit.pos, face: hit.face, point: hit.point, inside: false };
-    Break(Some(CrosshairTarget::Block { pos: BlockPos::new(x, y, z), state, hit: seen.native() }))
+    Break(Some(CrosshairTarget::Block { pos: horizon_core::position::BlockPos::new(x, y, z), state, hit: seen.native() }))
 }

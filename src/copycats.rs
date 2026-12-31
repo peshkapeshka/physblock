@@ -1146,7 +1146,7 @@ fn draw_material(
         {
             let props: Vec<_> = body.split(',').filter_map(|p| p.split_once('=')).collect();
             draw.still();
-            draw.block(mat.block(), &props);
+            crate::client::draw_block(draw, mat.block(), &props);
         }
         return;
     }

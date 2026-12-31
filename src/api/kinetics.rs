@@ -744,10 +744,7 @@ impl BlockEntityPart for Joined {
 impl BlockPart for Joined {
     fn use_item_on(&self, host: &mut dyn ServerHost, e: &mut mod_api::UseItemOnEvent<'_>) -> Option<mod_api::InteractionResult> {
         let s = host.block_state_string(e.state)?;
-        if let Some(Node { kind: Kind::Addon(a), .. }) = parse(&s)
-            && a.cranked()
-            && e.click.stack.is_none_or(|st| st.item().id(&*host) != "create:wrench")
-        {
+        if crate::crank::takes(&s, &e.click.stack.map(|st| st.item().id(&*host)).unwrap_or_default(), crate::create::sneaking(&*host, e.click.player_entity_id)) {
             return crate::create::crank_use(host, e.click);
         }
         crate::create::case_click(host, e.click, &s)

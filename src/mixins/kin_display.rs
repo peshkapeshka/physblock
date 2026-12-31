@@ -9,7 +9,12 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
     let center = [c.x as f64 + camera[0], c.y as f64 + camera[1], c.z as f64 + camera[2]];
     // Блок тела — там, где тело в этом кадре по позе клиента (как и игрок на нём), а не где
     // его display довёл свою интерполяцию: иначе стоящему на теле кажется, что оно дёргается.
-    let framed = mod_physblock::client::body_block_frame(center, partial as f64);
+    // Модель, которую рисует блок-сущность, — в координатах блока: её место добавят потом.
+    let framed = if mod_physblock::client::drawn_by_entity() {
+        None
+    } else {
+        mod_physblock::client::body_block_frame(center, partial as f64)
+    };
     let on_body = framed.is_some();
     let m = match framed {
         Some((nc, nq)) => {
@@ -82,11 +87,8 @@ fn physblock_block_model_vertices(game: &Game<'_>, state: BlockStateId, seed: i6
     fn physblock_draw(game: &Game<'_>, state: BlockStateId, seed: i64, m: glam::Mat4, light: u32, diffuse: bool, out: &mut Vec<Vertex>) -> bool {
         let tint = |index: i32| game.default_block_tint(state, index);
         let spin = game.pack.assets.registry.state(state).and_then(|s| {
-            if mod_physblock::client::base_only() || !(s.name.starts_with("create:") || s.name.starts_with("aeronautics:") || s.name.starts_with("simulated:")) {
-                return None;
-            }
             let c = m.transform_point3(glam::Vec3::splat(0.5));
-            mod_physblock::kinetics::display_spin(&s.name, |k| s.properties.get(k).cloned(), [c.x, c.y, c.z])
+            mod_physblock::kinetics::model_spin(&s.name, |k| s.properties.get(k).cloned(), [c.x, c.y, c.z])
         });
         let Some(spin) = spin else {
             return game.tinted_block_model_vertices(state, seed, m, |_| light, diffuse, tint, out);

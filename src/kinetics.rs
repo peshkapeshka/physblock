@@ -1402,6 +1402,9 @@ fn with<R>(f: impl FnOnce(&mut ClientKin) -> R) -> R {
 
 pub fn on_msg(msg: KineticMsg) {
     with(|k| {
+        if k.dim != msg.dim {
+            crate::crank::clear();
+        }
         k.dim = msg.dim;
         k.plots = msg.plots.iter().map(|p| (p.body as u64, IVec3::new(p.x, p.y, p.z))).collect();
         k.world = msg.world.iter().map(|w| (IVec3::new(w.x, w.y, w.z), w.speed)).collect();
@@ -1432,6 +1435,7 @@ pub fn on_msg(msg: KineticMsg) {
 pub fn client_clear() {
     crate::engine::clear_client();
     crate::mysterious_clock::clear_client_hands();
+    crate::crank::clear();
     with(|k| {
         k.world.clear();
         k.bodies.clear();
@@ -1556,6 +1560,20 @@ pub fn pulley_drop_on(body: u64, cell: IVec3) -> Option<f64> {
 
 pub fn client_tick() {
     with(|k| k.ticks += 1);
+}
+
+/// Сколько тиков прожил клиент.
+pub(crate) fn client_ticks() -> u64 {
+    with(|k| k.ticks)
+}
+
+/// Блок тела с его скоростью, как из сообщения сервера.
+#[cfg(test)]
+pub(crate) fn set_client_cell(body: u64, cell: IVec3, state: &str, rpm: f32) {
+    with(|k| {
+        k.blocks.insert((body, cell), state.to_owned());
+        k.bodies.insert((body, cell), rpm);
+    });
 }
 
 /// Часы вращения на клиенте: тики и доля тика кадра.
@@ -1839,6 +1857,16 @@ pub fn fan_blade_speed(speed: f32) -> f32 {
     }
 }
 
+/// Что игра добавляет к модели блока `name` (миксин `kin_display`): вращение и детали. None —
+/// рисуется одна модель: блок не наш, либо детали рисует его блок-сущность.
+pub fn model_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f32; 3]) -> Option<DisplaySpin> {
+    let ours = ["create:", "aeronautics:", "simulated:"].iter().any(|ns| name.starts_with(ns));
+    if !ours || crate::client::base_only() || crate::client::drawn_by_entity() {
+        return None;
+    }
+    display_spin(name, get, center)
+}
+
 /// Display-сущность рисует блок `name` со свойствами `get`, центр которого сейчас в
 /// `center` (относительно камеры кадра): крутится ли он и как. None — не кинетический блок.
 pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f32; 3]) -> Option<DisplaySpin> {
@@ -1951,9 +1979,10 @@ pub fn display_spin(name: &str, get: impl Fn(&str) -> Option<String>, center: [f
             DisplaySpin { hide_base: false, whole: None, parts }
         }
         Kind::Crank => {
-            // Ручка крутится вся, с рукоятью.
+            // Вал крутится с сетью, ручка — своим углом (`HandCrankVisual`).
             let a = angle_at(speed, 0.0);
-            let handle = part("create:block/hand_crank/handle", facing_turns_south(node.axis, -node.dir), node.axis, a);
+            let own = near.map_or(0.0, |key| crate::crank::angle(key, (node.axis, node.dir), partial, speed));
+            let handle = part("create:block/hand_crank/handle", facing_turns_south(node.axis, -node.dir), node.axis, own);
             DisplaySpin { hide_base: false, whole: Some((node.axis, a)), parts: vec![handle] }
         }
         Kind::Turntable => DisplaySpin { hide_base: false, whole: Some((1, angle_at(speed, 0.0))), parts: Vec::new() },

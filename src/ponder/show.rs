@@ -720,7 +720,7 @@ fn actor(h: &dyn ClientHost, f: &Frame, d: &mut dyn BlockEntityDrawContext, a: &
             d.scale([0.75; 3]);
             d.translate([-0.5, (offset - 8.0) / 16.0, 0.5]);
             d.rotate_about([0.0, 1.0, 0.0], 90.0, [0.0; 3]);
-            d.block(k, &[("facing", "north")]);
+            crate::client::draw_block(d, k, &[("facing", "north")]);
             d.pop();
         }
         d.scale([-1.0, -1.0, 1.0]);

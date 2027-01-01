@@ -306,7 +306,7 @@ mod tests {
     use super::*;
 
     fn number(min: i32, ticks: i32, zero: bool) -> Number {
-        let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: 72_000, step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
+        let set = Amount { key: "K", side_key: None, title: "", row: "", above: None, format: "%s", min, max: Limit::Fixed(72_000), step: 1, default: 10, clipboard: "Timings", slot: |_, _, _| None };
         let word: fn(&crate::api::State<'_>) -> &'static str = |_| "copy";
         Number { set, time: Some(Time { ticks, zero: zero.then_some(word), click: None, inverts: true, center: [0.5; 3], sided: false }), text: None }
     }

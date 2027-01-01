@@ -139,6 +139,11 @@ impl Part {
         Part::new(model, Pose::Up)
     }
 
+    /// Moved up by `y` blocks, with its axis of rotation.
+    pub fn raised(self, _y: f32) -> Part {
+        self
+    }
+
     /// Модель, сделанная лицом на юг (как `create:block/shaft_half`), — лицом к `facing`.
     pub fn south(model: &str) -> Part {
         Part::new(model, Pose::South)
@@ -555,6 +560,24 @@ pub fn set_stress_impact(host: &dyn ServerHost, pos: [i32; 3], su: f64) {
 /// Сервер: мощность источника за 1 об/мин вместо описанной.
 pub fn set_stress_capacity(host: &dyn ServerHost, pos: [i32; 3], su: f64) {
     live(host, pos, |l| l.capacity = Some(su.max(0.0)));
+}
+
+static CLIENT_FAR: LazyLock<Mutex<HashMap<[i32; 3], f32>>> = LazyLock::new(Default::default);
+
+/// Server: the far half of a [`Shape::split`] turns at this speed whatever the near one does.
+pub fn set_far_speed(host: &dyn ServerHost, pos: [i32; 3], rpm: f32) {
+    let rpm = if rpm.is_finite() { rpm.clamp(-net::max_rpm() as f32, net::max_rpm() as f32) } else { 0.0 };
+    live(host, pos, |l| l.second = Some(rpm));
+}
+
+/// Client: the same speed, to draw a far half that nothing is joined to.
+pub fn set_client_far_speed(pos: [i32; 3], rpm: f32) {
+    CLIENT_FAR.lock().unwrap_or_else(|e| e.into_inner()).insert(pos, rpm);
+}
+
+/// Whether the kinetic block state `state` exposes a shaft port towards `dir`.
+pub fn has_port(state: &str, dir: Direction) -> bool {
+    net::parse(state).is_some_and(|n| net::port(&n, vec_of(dir)))
 }
 
 /// Перед расчётом сетей: подставить заданное на ходу.

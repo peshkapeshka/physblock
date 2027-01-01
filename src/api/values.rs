@@ -98,7 +98,7 @@ pub struct Amount {
     pub above: Option<&'static str>,
     pub format: &'static str,
     pub min: i32,
-    pub max: i32,
+    pub max: Limit,
     /// Одно деление доски; отметки — через десять.
     pub step: i32,
     /// Значение, пока игрок ничего не выбрал.
@@ -108,7 +108,22 @@ pub struct Amount {
     pub slot: Slot,
 }
 
+/// Предел числа: постоянный или из настроек сервера.
+#[derive(Clone, Copy)]
+pub enum Limit {
+    Fixed(i32),
+    Set(crate::cfg::Int),
+}
+
 impl Amount {
+    pub(crate) fn top(&self) -> i32 {
+        match self.max {
+            Limit::Fixed(v) => v,
+            Limit::Set(v) => v.get(),
+        }
+        .max(self.min)
+    }
+
     pub fn register(self, block: &str) {
         AMOUNTS.set(block, self.into());
     }
@@ -119,7 +134,7 @@ impl Amount {
     }
 
     pub(crate) fn clamp(&self, v: i32) -> i32 {
-        if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.max) } else { v.clamp(self.min, self.max) }
+        if self.above.is_some() && v < 0 { -(-v).clamp(self.min, self.top()) } else { v.clamp(self.min, self.top()) }
     }
 
     pub(crate) fn key_at(&self, state: &str, face: [i32; 3]) -> &'static str {
@@ -132,7 +147,7 @@ impl Amount {
     }
 
     pub(crate) fn value(&self, (row, column): (i32, i32)) -> i32 {
-        let v = (column * self.step).clamp(self.min, self.max);
+        let v = (column * self.step).clamp(self.min, self.top());
         if self.above.is_some() && row == 0 { -v } else { v }
     }
 }
@@ -184,17 +199,26 @@ impl Interval {
 
     fn set(self, block: &str, slot: Option<Slot>) {
         let Interval { key, title, min, max, default, ticks, zero, click, inverts, center } = self;
-        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max, step: 1, default, clipboard: "Timings", slot: slot.unwrap_or(|_, _, _| None) };
+        let set = Amount { key, side_key: None, title, row: "", above: None, format: "%s", min, max: Limit::Fixed(max), step: 1, default, clipboard: "Timings", slot: slot.unwrap_or(|_, _, _| None) };
         AMOUNTS.set(block, Number { set, time: Some(Time { ticks, zero, click, inverts, center, sided: slot.is_some() }), text: None });
     }
 }
 
 /// Число в окошке аддона: обычное или промежуток времени.
-pub(crate) struct Number {
+pub struct Number {
     set: Amount,
     pub(crate) time: Option<Time>,
     /// Подпись вместо самого числа.
     pub(crate) text: Option<fn(i32) -> String>,
+}
+
+/// Свои числа у разных граней; None — на этой грани числа нет, может быть режим ([`Modes`]).
+pub type Sides = fn(&super::State<'_>, [i32; 3]) -> Option<&'static Number>;
+
+static SIDES: Table<Sides> = Table::new();
+
+pub fn on_sides(block: &str, number: Sides) {
+    SIDES.set(block, number);
 }
 
 impl From<Amount> for Number {
@@ -273,7 +297,7 @@ pub(crate) fn stored(data: &mod_api::Compound, a: &Amount, key: &str) -> i32 {
 
 impl std::fmt::Debug for Amount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Amount({} {}..={})", self.key, self.min, self.max)
+        write!(f, "Amount({} {}..={})", self.key, self.min, self.top())
     }
 }
 

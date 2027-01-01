@@ -888,7 +888,7 @@ impl State {
 
     /// Все блоки `cells` — одно тело, даже не касающиеся друг друга (физический сборщик:
     /// склеенное медовым клеем держится вместе и по диагоналям).
-    fn assemble_one(&mut self, host: &mut dyn ServerHost, dim: &str, cells: &[IVec3]) -> (usize, usize) {
+    pub(crate) fn assemble_one(&mut self, host: &mut dyn ServerHost, dim: &str, cells: &[IVec3]) -> (usize, usize) {
         self.assemble_as(host, dim, cells, |_| DVec3::ZERO, |_| DVec3::ZERO, true, true, None)
     }
 

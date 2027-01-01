@@ -38,6 +38,8 @@ pub struct Turning<'a> {
     pub tilt: [f64; 4],
     /// Ответ: довернуть до ближайших 90° и поставить блоками.
     pub release: bool,
+    /// Ответ: вместе с `release` — встать на ближайшие 90° сразу, как подшипник Create.
+    pub at_once: bool,
     pub(crate) cells: &'a dyn Fn() -> Vec<Cell>,
 }
 
@@ -138,4 +140,21 @@ pub fn client_rotation(pos: [i32; 3]) -> Option<[f64; 4]> {
     let child = crate::kinetics::bearing_child(body, cell)?;
     let parent = if body == 0 { DQuat::IDENTITY } else { crate::client::body_pose(body)?.rotation };
     Some((parent.inverse() * crate::client::body_pose(child)?.rotation).to_array())
+}
+
+static BY_HAND: Table<()> = Table::new();
+
+/// Собирается только от ПКМ и [`assemble`], не от вращения.
+pub fn by_hand(block: &str) {
+    BY_HAND.set(block, ());
+}
+
+/// Сервер: собрать постройку, если она ещё не собрана.
+pub fn assemble(host: &dyn ServerHost, pos: [i32; 3]) {
+    crate::bearing::request(host.dimension(), IVec3::from_array(pos), 0, true);
+}
+
+/// Client bearing plate rotation angle in degrees.
+pub fn angle(body: u64, pos: [i32; 3], axis: usize, dir: i32) -> f32 {
+    crate::kinetics::bearing_angle(body, IVec3::from_array(pos), axis, dir)
 }

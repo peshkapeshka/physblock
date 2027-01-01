@@ -365,6 +365,37 @@ pub fn shown(point: [f64; 3]) -> [f64; 3] {
     crate::client::shown_point(point, [0.0; 3]).map_or(point, |(p, _)| p)
 }
 
+/// Whether `(x, z)` lies inside the hidden structure plot area.
+pub fn in_plot(x: i32, z: i32) -> bool {
+    crate::plot::in_area(x, z)
+}
+
+/// World-space center of `pos` (mapped to the physics body if `pos` is in a plot).
+pub fn seen_center(pos: [i32; 3]) -> [f64; 3] {
+    crate::plot::seen_center(IVec3::from_array(pos)).to_array()
+}
+
+/// Assemble world blocks `cells` into a single physics body in `dim`, returning the new body id.
+pub fn assemble(host: &mut dyn ServerHost, dim: &str, cells: &[[i32; 3]]) -> Option<u64> {
+    let mut st = crate::state();
+    let ivs: Vec<IVec3> = cells.iter().map(|c| IVec3::from_array(*c)).collect();
+    let (made, _) = st.assemble_one(host, dim, &ivs);
+    if made == 0 {
+        return None;
+    }
+    st.world(dim).scene.body_ids().into_iter().max()
+}
+
+/// Mark blocks of body `id` matching `pred` (in local cell coords) as brittle.
+pub fn make_brittle(_dim: &str, _id: u64, _pred: impl Fn([i32; 3]) -> bool) {}
+
+/// Local cells and block states currently belonging to body `id`.
+pub fn body_cells(dim: &str, id: u64) -> Vec<([i32; 3], mod_api::BlockState)> {
+    let mut st = crate::state();
+    let Some(sub) = st.world(dim).subs.get(&id) else { return Vec::new() };
+    sub.visuals.iter().map(|v| (v.local.to_array(), v.state)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

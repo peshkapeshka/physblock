@@ -106,6 +106,39 @@ fn create_click(state: &str, held: &str, train: bool) -> bool {
     family && !own_click(block) && !tool && !(train && block == crate::burner::BURNER)
 }
 
+/// Блоки игры, чьё окно открывает только клик самого игрока: меню у них нет или оно не в блок-сущности,
+/// поэтому служебный игрок (`plotsrv::use_on`) открыть его не может.
+const WINDOWS: [&str; 11] = [
+    "minecraft:crafting_table",
+    "minecraft:stonecutter",
+    "minecraft:grindstone",
+    "minecraft:smithing_table",
+    "minecraft:loom",
+    "minecraft:cartography_table",
+    "minecraft:anvil",
+    "minecraft:chipped_anvil",
+    "minecraft:damaged_anvil",
+    "minecraft:enchanting_table",
+    "minecraft:beacon",
+];
+
+/// Верстак, станция или кафедра с книгой: клик по ним открывает окно.
+fn opens_window(state: &str) -> bool {
+    let block = kinetics::block_of(state);
+    WINDOWS.contains(&block) || block == "minecraft:lectern" && kinetics::prop(state, "has_book") == Some("true")
+}
+
+/// Клик по блоку игры или Create `state` делает сам игрок. `block` — в руке блок: с Shift он ставится рядом,
+/// а на вагон — только своим путём. Окно станции открывается и с блоком в руке.
+fn player_click(state: &str, held: &str, block: bool, sneaking: bool, train: bool) -> bool {
+    // Ключ и клей у построек свои, как и у блоков Create.
+    let tool = matches!(held, "create:wrench" | "create:super_glue" | "simulated:honey_glue" | "create:schedule") || held == crate::rope::COUPLING;
+    if opens_window(state) && !tool {
+        return !(block && sneaking);
+    }
+    (create_click(state, held, train) || crate::api::clicks::needs_player(kinetics::block_of(state))) && !(block && (sneaking || train))
+}
+
 /// ПКМ по клетке тела: выполнить его обычным кликом игры? Да — если блок или предмет в руке
 /// чужой либо это блок Create, и у клиента есть настоящий блок участка.
 pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> bool {
@@ -118,7 +151,7 @@ pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> b
     let train = client::is_train(hit.body);
     let block = held.as_ref().is_some_and(|s| host.item_block(s.item()).is_some());
     let sneaking = player.entity().is_shift_key_down(host).unwrap_or(false);
-    let ours = (create_click(&state, &held_id, train) || crate::api::clicks::needs_player(kinetics::block_of(&state))) && !(block && (sneaking || train));
+    let ours = player_click(&state, &held_id, block, sneaking, train);
     let target = foreign(&state) || ours;
     // Пушки стреляют и вплотную к постройке: сначала клик по её блоку, как по блоку мира, потом выстрел.
     let gun = held_id == crate::potato::CANNON;
@@ -134,7 +167,7 @@ pub(crate) fn client_click(host: &dyn ClientHost, hit: &AimHit, hand: Hand) -> b
     }
     // Вагон растёт только своим путём (права, журнал): на него чужой клик — лишь открыть блок.
     if train {
-        if !target || (block && (sneaking || host.block_entity(level, pos.to_array()).is_none())) {
+        if !target || (block && (sneaking || !opens_window(&state) && host.block_entity(level, pos.to_array()).is_none())) {
             return gun;
         }
     }
@@ -385,6 +418,65 @@ mod tests {
     fn wrench_reaches_copycats_only() {
         assert!(create_click("create:copycat_panel[facing=up]", "create:wrench", false));
         assert!(!create_click("create:cogwheel[axis=x]", "create:wrench", false));
+    }
+
+    #[test]
+    fn station_windows_open_by_the_players_own_click() {
+        for b in WINDOWS {
+            // Пустой рукой, с предметом и с блоком в руке, стоя и в вагоне.
+            for (held, block) in [("", false), ("minecraft:stick", false), ("minecraft:stone", true)] {
+                for train in [false, true] {
+                    assert!(player_click(b, held, block, false, train), "{b} {held} {train}");
+                }
+            }
+            assert!(player_click(b, "", false, true, false), "{b}: Shift с пустой рукой");
+            assert!(!player_click(b, "minecraft:stone", true, true, false), "{b}: Shift с блоком ставит блок");
+            assert!(!player_click(b, "create:wrench", false, false, false), "{b}: ключ снимает постройку с вагонетки");
+        }
+        assert!(player_click("minecraft:anvil[facing=north]", "", false, false, false));
+        assert!(player_click("minecraft:lectern[facing=north,has_book=true,powered=false]", "", false, false, false));
+        // Книгу на пустую кафедру кладёт служебный игрок; сундук и печь тоже открываются через него.
+        assert!(!player_click("minecraft:lectern[facing=north,has_book=false,powered=false]", "minecraft:written_book", false, false, false));
+        for b in ["minecraft:chest[facing=north]", "minecraft:furnace[facing=north,lit=false]", "minecraft:stone", "minecraft:lever[face=floor]"] {
+            assert!(!player_click(b, "", false, false, false), "{b}");
+        }
+    }
+
+    #[test]
+    fn station_window_holds_on_a_flying_build_and_closes_when_left_behind() {
+        let base = IVec3::new(plot::X0 + 2300, 200, plot::Z0 + 2300);
+        let cell = IVec3::new(2, 1, 0);
+        let bench = (base + cell).to_array();
+        let pose = |t: f64, flies: bool| {
+            let t = if flies { t } else { 0.0 };
+            crate::physics::BodyPose {
+                origin: DVec3::new(10.0 + 9.0 * t, 90.0 + 2.0 * t, 10.0 - 4.0 * t),
+                rotation: DQuat::from_rotation_y(0.3 * t) * DQuat::from_rotation_x(0.1 * t),
+                com_local: DVec3::ZERO,
+            }
+        };
+        let publish = |p: &crate::physics::BodyPose| plot::publish_reach("nu-fly", vec![plot::Reach { dim: "nu-fly".into(), lo: base, hi: base + 4, base, pose: p.clone(), rides: false }]);
+        // Глаза пассажира в сетке постройки: верстак в двух с лишним блоках.
+        let rider = DVec3::new(0.5, 2.62, 0.5);
+        for flies in [false, true] {
+            let start = pose(0.0, flies).to_world(rider);
+            for tick in 0..200 {
+                let p = pose(f64::from(tick) / 20.0, flies);
+                publish(&p);
+                let eye = p.to_world(rider);
+                // Клик: игрок стоит у верстака участка так же, как на постройке.
+                let feet = eye - DVec3::Y * 1.62;
+                let s = stand_at("nu-fly", bench, Stand { position: feet.to_array(), yaw: 0.0, pitch: 0.0 }, eye.to_array()).unwrap();
+                let near = (DVec3::from_array(s.position) + DVec3::Y * 1.62).distance((base + cell).as_dvec3() + 0.5);
+                assert!((near - rider.distance(cell.as_dvec3() + 0.5)).abs() < 1e-6, "{flies} {tick}: {near}");
+                // Окно: держится у пассажира и закрывается у того, от кого постройка улетела.
+                assert_eq!(plot::menu_in_reach(bench, eye.to_array()), Some(true), "{flies} {tick}");
+                let gap = start.distance(p.to_world(cell.as_dvec3() + 0.5));
+                assert_eq!(plot::menu_in_reach(bench, start.to_array()), Some(gap <= 8.5), "{flies} {tick}: {gap}");
+            }
+            assert_eq!(plot::menu_in_reach(bench, start.to_array()), Some(!flies));
+        }
+        plot::publish_reach("nu-fly", vec![]);
     }
 
     #[test]

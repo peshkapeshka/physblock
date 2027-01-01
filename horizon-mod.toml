@@ -114,6 +114,19 @@ bindings = [
     { name = "gs", ty = "&GuestStation", value = "gs" },
 ]
 
+# И для кафедры с книгой.
+[[native.mixin]]
+id = "body_lectern_reach"
+target = "horizon_client::game::lan_stations::Game::lan_lectern_valid"
+kind = "HEAD"
+cancellable = true
+helper = "src/mixins/body_lectern_reach.rs"
+bindings = [
+    { name = "game", ty = "&Game<'_>", value = "&*self" },
+    { name = "g", ty = "&horizon_client::lan::guest::Guest", value = "g" },
+    { name = "key", ty = "(i32, i32, i32)", value = "key" },
+]
+
 # Клиент: выброшенные предметы. Клиент сам ведёт их полёт между поправками сервера;
 # перед его тиком каждому предмету у тела ставится та же скорость, что и на сервере.
 [[native.mixin]]

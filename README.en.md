@@ -158,7 +158,10 @@
 
 ## Installation
 
-You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and game version `nightly-2026-12-31-b7fad5b` (Minecraft 26.4.1). Native mods are tied to an exact game build and will not compile on other versions.
+You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and game version `nightly-2027-01-01-0632bb9` (Minecraft 26.4.1). Native mods are tied to an exact game build and will not compile on other versions.
+
+> [!IMPORTANT]
+> **Preventing Horizon from leaving Physblock out after daily updates:** select **`nightly-2027-01-01-0632bb9`** on your instance and turn off automatic nightly updates (*Settings → Install new versions: Off*). If Horizon auto-updates to a newer nightly and reports *"physblock was left out of this build"* (which also disables addons that depend on Physblock), switch the instance back to the pinned nightly above or update Physblock to the newest release.
 
 **From the launcher.** Open **Mods → Add from GitHub** and paste this repository's URL.
 
@@ -279,7 +282,7 @@ With just that registration, the block spins from Create shafts, contributes to 
 ## Building from Source
 
 ```bash
-cargo install --locked --git https://github.com/horizon-rust/horizon --rev b7fad5b4222906033b3a3621924169e9256b1eee cargo-horizon-mod
+cargo install --locked --git https://github.com/horizon-rust/horizon --rev 0632bb989214233e82dcd837950a521c15d97d02 cargo-horizon-mod
 cargo horizon-mod check          # downloads the SDK into .horizon/sdk and checks the mod
 cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod

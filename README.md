@@ -158,7 +158,10 @@
 
 ## Установка
 
-Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры `nightly-2026-12-31-b7fad5b` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
+Нужны [лаунчер Horizon](https://github.com/horizon-rust/horizon) и версия игры `nightly-2027-01-01-0632bb9` (Minecraft 26.4.1). На другой версии мод не соберётся: нативные моды привязаны к точной сборке.
+
+> [!IMPORTANT]
+> **Чтобы Horizon не отключал мод после автообновления:** в настройках лаунчера выберите версию инстанса **`nightly-2027-01-01-0632bb9`** и отключите автоматическую установку новых версий (*Настройки → Устанавливать новые версии: Выкл*). Если лаунчер обновится на более свежий nightly и напишет *«physblock was left out of this build»*, просто верните версию инстанса на указанную выше или обновите Physblock до последнего релиза.
 
 **Из лаунчера.** Страница «Моды» → «Добавить из GitHub» → адрес этого репозитория.
 
@@ -279,7 +282,7 @@ impl Hooks for Mod {
 ## Сборка из исходников
 
 ```bash
-cargo install --locked --git https://github.com/horizon-rust/horizon --rev b7fad5b4222906033b3a3621924169e9256b1eee cargo-horizon-mod
+cargo install --locked --git https://github.com/horizon-rust/horizon --rev 0632bb989214233e82dcd837950a521c15d97d02 cargo-horizon-mod
 cargo horizon-mod check          # скачивает SDK в .horizon/sdk и проверяет мод
 cargo test --lib --features horizon-mod-api/testing
 tools/addon.sh pack . physblock.hmod

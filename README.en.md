@@ -156,6 +156,25 @@
 
 ---
 
+## Benchmarks
+
+Measured with **physblock only** (no addons, no shaders) vs. vanilla Horizon.
+
+**Test System:** AMD Ryzen 5 5600 (6C/12T) · NVIDIA GeForce RTX 4060 Ti · 32 GB RAM · Windows 11 · 1280×720 · 12-chunk render distance (~637 loaded chunks) · VSync off, uncapped FPS · 20.0 TPS target (`50.0 ms` tick budget).
+
+| Scenario | Avg FPS | Min / Max FPS | Server MSPT (Avg) | P50 / P95 / P99 | Resident RAM |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Vanilla Horizon (no mods)** | **1,434 FPS** | 1,341 / 1,544 | **7.3 ms** | 7.2 / 9.4 / 9.7 ms | **762 MB** |
+| **physblock — Idle Overworld** | **924 FPS** | 836 / 967 | **13.1 ms** | 13.0 / 16.3 / 19.6 ms | **1,213 MB** |
+| **physblock — 512 Spinning Kinetics** *(256 Cogwheels + 256 Shafts @ 256 RPM)* | **471 FPS** | 441 / 483 | **13.7 ms** | 13.6 / 15.1 / 16.4 ms | **1,229 MB** |
+| **physblock — 512 Active Conveyor Belts** | **1,015 FPS** | 1,001 / 1,033 | **11.1 ms** | 11.1 / 12.3 / 15.2 ms | **1,229 MB** |
+| **physblock — 64 Active Create Machines** *(16 Presses, 16 Mixers, 16 Fans, 16 Crushing Wheels)* | **809 FPS** | 798 / 823 | **11.1 ms** | 11.2 / 12.1 / 13.5 ms | **1,229 MB** |
+| **physblock — 3 Dynamic 3D Physics Bodies (684 blocks, Rapier)** | **780 FPS** | 754 / 816 | **16.9 ms** | 16.8 / 20.4 / 22.8 ms | **1,255 MB** |
+
+- Zero Java GC stutter (native Rust) — rock-solid **20 TPS** and **1.21–1.25 GB** resident RAM across all stress tests (684 live rigid-body physics blocks add only **+42 MB** RAM).
+
+---
+
 ## Installation
 
 You need the [Horizon launcher](https://github.com/horizon-rust/horizon) and game version `nightly-2027-01-01-0632bb9` (Minecraft 26.4.1). Native mods are tied to an exact game build and will not compile on other versions.

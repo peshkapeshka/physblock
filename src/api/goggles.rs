@@ -82,7 +82,15 @@ pub(crate) fn is_goggles(item: &str) -> bool {
 }
 
 static GOGGLES: Table<Provider> = Table::new();
+static AFTER: Table<Provider> = Table::new();
 static HOVER: Table<Provider> = Table::new();
+static STRESS: Table<Box<dyn Fn(&Compound) -> f64 + Send + Sync>> = Table::new();
+
+/// The impact or capacity per rpm of a block that sets it with `set_stress_impact` or `set_stress_capacity`,
+/// from the data of its block entity.
+pub fn stress(block: &str, su: impl Fn(&Compound) -> f64 + Send + Sync + 'static) {
+    STRESS.set(block, Box::new(su));
+}
 
 /// Клиент: надеты ли на игрока очки (или то, что их заменяет).
 pub fn worn(host: &dyn ClientHost) -> bool {
@@ -93,6 +101,11 @@ pub fn worn(host: &dyn ClientHost) -> bool {
 /// они пойдут следом.
 pub fn info(block: &str, lines: impl Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync + 'static) {
     GOGGLES.set(block, Box::new(lines));
+}
+
+/// То же, но после нагрузки и мощности, как у блоков, чьи строки идут за `super.addToGoggleTooltip`.
+pub fn after(block: &str, lines: impl Fn(&dyn ClientHost, &Target<'_>, &mut Tooltip<'_>) + Send + Sync + 'static) {
+    AFTER.set(block, Box::new(lines));
 }
 
 /// Строки, видные и без очков: предупреждения вроде «недостаточно быстро».

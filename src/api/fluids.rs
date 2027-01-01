@@ -136,6 +136,32 @@ pub fn at(host: &dyn mod_api::Host, level: mod_api::LevelRef, pos: [i32; 3]) -> 
     crate::material_fluids::at(host, level, pos).map(|f| source(&f.id))
 }
 
+static PUMPS: std::sync::LazyLock<std::sync::RwLock<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+static ENCASED_PIPES: std::sync::LazyLock<std::sync::RwLock<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+static TANKS: std::sync::LazyLock<std::sync::RwLock<std::collections::HashSet<String>>> = std::sync::LazyLock::new(Default::default);
+static ACTIVE_PUMPS: std::sync::LazyLock<std::sync::Mutex<Option<std::collections::HashMap<(String, rapier3d_f64::glamx::IVec3), (rapier3d_f64::glamx::IVec3, f64)>>>> = std::sync::LazyLock::new(Default::default);
+
+/// Register an addon block id as a fluid pump.
+pub fn register_pump(id: &str) {
+    PUMPS.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
+/// Report a running addon pump at `pos` in `dim` pushing along `facing` at `speed` RPM this tick.
+pub fn report_pump(dim: &str, pos: [i32; 3], facing: mod_api::Direction, speed: f64) {
+    let mut g = ACTIVE_PUMPS.lock().unwrap_or_else(|e| e.into_inner());
+    g.get_or_insert_default().insert((dim.to_owned(), rapier3d_f64::glamx::IVec3::from_array(pos)), (super::vec_of(facing), speed));
+}
+
+/// Register an addon block id as an encased fluid pipe.
+pub fn register_encased_pipe(id: &str) {
+    ENCASED_PIPES.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
+/// Register an addon block id as a fluid tank/container.
+pub fn register_tank(id: &str) {
+    TANKS.write().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned());
+}
+
 /// Жидкость, чьё ведро — предмет `item`.
 pub(crate) fn in_bucket(host: &dyn mod_api::Host, item: &str) -> Option<&'static str> {
     FLUIDS.ids().into_iter().find(|f| host.fluid_bucket(f).is_some_and(|k| k.id(host) == item))

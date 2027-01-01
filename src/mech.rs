@@ -118,6 +118,50 @@ fn pillar_axis(look: IVec3, face: IVec3, preferred: Option<IVec3>, sneak: bool) 
     }).0
 }
 
+pub(crate) fn pillar(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<String> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let toward = |d: IVec3| {
+        let s = level.block_state((pos + d).to_array()).and_then(|s| level.state_string(s));
+        s.and_then(|s| kinetics::parse(&s)).is_some_and(|n| kinetics::port(&n, -d))
+    };
+    let axis = pillar_axis(placement_look(c.yaw, c.pitch), face_vec(c.face), preferred_facing(&toward), c.sneaking);
+    Some(plotsrv::with_prop(&level.state_string(e.state)?, "axis", AXES[axis]))
+}
+
+pub(crate) fn pump_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<Option<BlockState>> {
+    let c = &e.context;
+    let pos = IVec3::new(c.pos.x, c.pos.y, c.pos.z);
+    let look = nearest_dir(look_vec(c.yaw, c.pitch));
+    let pipe_axes: Vec<usize> = [IVec3::X, IVec3::NEG_X, IVec3::Y, IVec3::NEG_Y, IVec3::Z, IVec3::NEG_Z]
+        .into_iter()
+        .filter(|d| {
+            let s = level.block_state((pos + *d).to_array()).and_then(|b| level.state_string(b)).unwrap_or_default();
+            kinetics::block_of(&s) == crate::fluids::PIPE
+        })
+        .map(|d| kinetics::axis_sign(d).0)
+        .collect();
+    let mut facing = look;
+    if let Some(&a) = pipe_axes.first()
+        && pipe_axes.iter().all(|x| *x == a)
+        && kinetics::axis_sign(look).0 != a
+    {
+        facing = kinetics::unit(a);
+    }
+    if c.sneaking {
+        facing = -facing;
+    }
+    let (axis, sign) = kinetics::axis_sign(facing);
+    let wet = crate::fluids::placed_in_water(level, pos);
+    level
+        .block_state_id(&plotsrv::with_prop(
+            &plotsrv::with_prop(&level.state_string(e.state)?, "facing", facing_name(axis, sign)),
+            "waterlogged",
+            if wet { "true" } else { "false" },
+        ))
+        .map(Some)
+}
+
 /// Блок с `facing` и валом сзади, поставленный как подшипник Create.
 pub(crate) fn directional(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<BlockState> {
     let c = &e.context;

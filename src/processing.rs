@@ -495,7 +495,7 @@ fn leave(host: &mut dyn ServerHost, ent: EntityRef, rest: Option<ItemStack>) {
     }
 }
 
-fn drop_all(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, items: Vec<ItemStack>) {
+pub(crate) fn drop_all(host: &mut dyn ServerHost, level: LevelRef, p: IVec3, items: Vec<ItemStack>) {
     let at = p.as_dvec3() + 0.5;
     for s in items {
         let v = [fx::rand() * 0.2 - 0.1, 0.2, fx::rand() * 0.2 - 0.1];
@@ -2111,6 +2111,21 @@ pub(crate) fn mill_click(host: &mut dyn ServerHost, click: &mod_api::BlockClick<
     if click.stack.is_some() {
         return None;
     }
+    let dim = click.dimension.key().id().to_owned();
+    let level = level_of(&*host, &dim)?;
+    let items = with_mill(&dim, IVec3::from_array(click.pos), |m| {
+        let mut v: Vec<ItemStack> = m.output.iter_mut().filter_map(|s| s.take()).collect();
+        if v.is_empty() {
+            v.extend(m.input.take());
+        }
+        m.save = true;
+        v
+    })?;
+    give_all(host, click, level, items);
+    Some(InteractionResult::Success)
+}
+
+pub(crate) fn mill_take(host: &mut dyn ServerHost, click: &mod_api::BlockClick<'_>) -> Option<InteractionResult> {
     let dim = click.dimension.key().id().to_owned();
     let level = level_of(&*host, &dim)?;
     let items = with_mill(&dim, IVec3::from_array(click.pos), |m| {

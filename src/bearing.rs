@@ -1015,9 +1015,13 @@ pub(crate) fn server_tick(host: &mut dyn ServerHost, st: &mut State, dim: &str, 
                 turn: 0.0,
                 tilt: [0.0, 0.0, 0.0, 1.0],
                 release: false,
+                at_once: false,
                 cells: &cells,
             };
             (def.tick)(&mut t);
+            if t.at_once {
+                at_once = true;
+            }
             let (turn, tilt, release) = (t.turn, DQuat::from_array(t.tilt), t.release);
             world.scene.tilt_hinge(hk, tilt);
             if !release {

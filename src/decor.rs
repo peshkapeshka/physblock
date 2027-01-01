@@ -36,6 +36,11 @@ const DIRS: [IVec3; 6] = [
     IVec3::X,
 ];
 struct Pillar;
+
+pub(crate) fn register_pillar(r: &mut dyn mod_api::Registrar, name: &str) {
+    let id = r.block_key(name);
+    let _ = r.block_part(id, Pillar);
+}
 struct Trap;
 struct Cardboard;
 struct Ladder;

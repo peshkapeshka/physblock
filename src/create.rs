@@ -2012,7 +2012,7 @@ fn feedback(host: &mut dyn ServerHost, dim: &str, at: DVec3) {
     play_at(host, dim, "minecraft:block.note_block.iron_xylophone", at, 0.03, 1.125);
 }
 
-fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: f32, pitch: f32) {
+pub(crate) fn play_at(host: &mut dyn ServerHost, dim: &str, sound: &str, c: DVec3, volume: f32, pitch: f32) {
     let c = plot::plot_to_world(c.to_array()).map_or(c, |(_, w)| w);
     for (sound, volume, pitch) in crate::sounds::parts(sound, volume, pitch) {
         plotsrv::run_logged(host, &format!("execute in {dim} run playsound {sound} block @a {} {} {} {volume} {pitch}", c.x, c.y, c.z));

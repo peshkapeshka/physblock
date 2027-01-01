@@ -50,6 +50,181 @@ pub fn replaceable(block: &str) -> bool {
     crate::createui::replaceable(block)
 }
 
+/// Find a loaded level by dimension id (`"minecraft:overworld"`, etc.).
+pub fn level_of(host: &dyn mod_api::Host, dim: &str) -> Option<mod_api::LevelRef> {
+    crate::level_of(host, dim)
+}
+
+/// Play a sound on the server at `at` (handles body-plot coordinates automatically).
+pub fn play_sound(
+    host: &mut dyn mod_api::ServerHost,
+    level: mod_api::LevelRef,
+    sound: &str,
+    at: [f64; 3],
+    source: mod_api::SoundSource,
+    volume: f32,
+    pitch: f32,
+) {
+    crate::sounds::play(host, level, sound, at, source, volume, pitch);
+}
+
+/// Register a Create-style rotated pillar block part for `id`.
+pub fn register_pillar(r: &mut dyn mod_api::Registrar, id: &str) {
+    crate::decor::register_pillar(r, id);
+}
+
+/// Whether `pos` in `level` currently contains water (for waterlogged placement).
+pub fn placed_in_water(level: &dyn mod_api::LevelHost, pos: [i32; 3]) -> bool {
+    crate::fluids::placed_in_water(level, IVec3::from_array(pos))
+}
+
+fn png_paeth(a: u8, b: u8, c: u8) -> u8 {
+    let (a, b, c) = (i32::from(a), i32::from(b), i32::from(c));
+    let p = a + b - c;
+    let (pa, pb, pc) = ((p - a).abs(), (p - b).abs(), (p - c).abs());
+    if pa <= pb && pa <= pc { a as u8 } else if pb <= pc { b as u8 } else { c as u8 }
+}
+
+/// Decode a PNG image into `(width, height, rgba_bytes)`.
+pub fn decode_png(png: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    use std::io::Read;
+    let (mut at, mut data, mut head) = (8, vec![], None);
+    let (mut palette, mut clear) = (vec![], vec![]);
+    while let Some(size) = png.get(at..at + 4) {
+        let n = u32::from_be_bytes(size.try_into().ok()?) as usize;
+        let body = png.get(at + 8..at + 8 + n)?;
+        match png.get(at + 4..at + 8)? {
+            b"IHDR" => {
+                let sz = |i: usize| u32::from_be_bytes([body[i], body[i + 1], body[i + 2], body[i + 3]]) as usize;
+                if body[12] != 0 {
+                    return None;
+                }
+                let (bits, kind) = (usize::from(body[8]), body[9]);
+                let channels = match (bits, kind) {
+                    (8, 0) => 1,
+                    (8, 2) => 3,
+                    (1 | 2 | 4 | 8, 3) => 1,
+                    (8, 4) => 2,
+                    (8, 6) => 4,
+                    _ => return None,
+                };
+                head = Some((sz(0), sz(4), channels, bits, kind));
+            }
+            b"IDAT" => data.extend_from_slice(body),
+            b"PLTE" => palette = body.to_vec(),
+            b"tRNS" => clear = body.to_vec(),
+            _ => {}
+        }
+        at += 12 + n;
+    }
+    let (w, h, step, bits, kind) = head.filter(|(w, h, ..)| (1..=512).contains(w) && (1..=512).contains(h))?;
+    let wide = (w * step * bits).div_ceil(8);
+    let mut raw = vec![];
+    flate2::read::ZlibDecoder::new(&*data).take(((wide + 1) * h) as u64).read_to_end(&mut raw).ok()?;
+    let mut last = vec![0u8; wide];
+    let mut out = vec![];
+    for line in raw.chunks_exact(wide + 1) {
+        let mut row = line[1..].to_vec();
+        for i in 0..row.len() {
+            let left = if i >= step { row[i - step] } else { 0 };
+            let corner = if i >= step { last[i - step] } else { 0 };
+            row[i] = row[i].wrapping_add(match line[0] {
+                1 => left,
+                2 => last[i],
+                3 => ((u16::from(left) + u16::from(last[i])) / 2) as u8,
+                4 => png_paeth(left, last[i], corner),
+                _ => 0,
+            });
+        }
+        for x in 0..w {
+            let p = &row[(x * step * bits / 8)..];
+            out.extend(match kind {
+                0 => [p[0], p[0], p[0], 255],
+                2 => [p[0], p[1], p[2], 255],
+                3 => {
+                    let i = usize::from(p[0] >> (8 - bits - x * bits % 8) & (0xFF_u8 >> (8 - bits)));
+                    let c = palette.get(i * 3..i * 3 + 3)?;
+                    [c[0], c[1], c[2], clear.get(i).copied().unwrap_or(255)]
+                }
+                4 => [p[0], p[0], p[0], p[1]],
+                _ => [p[0], p[1], p[2], p[3]],
+            });
+        }
+        last = row;
+    }
+    (out.len() == w * h * 4).then_some((w, h, out))
+}
+
+/// Map a `Direction` to its `mod_api::BlockFace`.
+pub fn block_face(d: Direction) -> mod_api::BlockFace {
+    crate::decor::block_face(vec_of(d))
+}
+
+/// Random float in `0.0..1.0`.
+pub fn rand() -> f64 {
+    crate::fx::rand()
+}
+
+/// Client render game time tick.
+pub fn game_time(draw: &dyn mod_api::BlockEntityDrawContext) -> i64 {
+    crate::create::game_time(draw)
+}
+
+/// Whether server entity `entity_id` is currently sneaking.
+pub fn sneaking(host: &dyn mod_api::ServerHost, entity_id: i32) -> bool {
+    crate::create::sneaking(host, entity_id)
+}
+
+/// Play a sound at `[x, y, z]` in dimension `dim` (handles body-plot coordinates).
+pub fn play_at(host: &mut dyn mod_api::ServerHost, dim: &str, sound: &str, c: [f64; 3], volume: f32, pitch: f32) {
+    crate::create::play_at(host, dim, sound, rapier3d_f64::glamx::DVec3::from_array(c), volume, pitch);
+}
+
+/// Standard Create pump placement state calculation.
+pub fn pump_placement(level: &dyn mod_api::LevelHost, e: &mut mod_api::StateForPlacementEvent<'_>) -> Option<Option<mod_api::BlockState>> {
+    crate::mech::pump_placement(level, e)
+}
+
+/// Standard Create pillar placement state string calculation.
+pub fn pillar_placement(level: &dyn mod_api::LevelHost, e: &mod_api::StateForPlacementEvent<'_>) -> Option<String> {
+    crate::mech::pillar(level, e)
+}
+
+/// Spawn dropped item entities for all stacks in `items` at `pos`.
+pub fn drop_all(host: &mut dyn mod_api::ServerHost, level: mod_api::LevelRef, pos: [i32; 3], items: Vec<mod_api::ItemStack>) {
+    crate::processing::drop_all(host, level, IVec3::from_array(pos), items);
+}
+
+/// Tick a millstone or rolling-mill block entity.
+pub fn mill_tick(host: &mut dyn mod_api::ServerHost, dim: &str, level: mod_api::LevelRef, pos: [i32; 3], nbt: &mut mod_api::Compound, _rolls: bool) -> bool {
+    crate::processing::mill_tick(host, dim, level, IVec3::from_array(pos), nbt)
+}
+
+/// Take output/input items from a millstone or rolling-mill on player click.
+pub fn mill_take(host: &mut dyn mod_api::ServerHost, click: &mod_api::BlockClick<'_>) -> Option<mod_api::InteractionResult> {
+    crate::processing::mill_take(host, click)
+}
+
+/// Drop contents when a millstone or rolling-mill is broken.
+pub fn mill_destroyed(host: &mut dyn mod_api::ServerHost, dim: &str, level: mod_api::LevelRef, pos: [i32; 3]) {
+    crate::processing::mill_destroyed(host, dim, level, IVec3::from_array(pos));
+}
+
+/// Settle pending transaction undo entries for `pos` in `dim`.
+pub fn tx_settle(host: &mut dyn mod_api::ServerHost, dim: &str, pos: [i32; 3]) {
+    crate::txundo::settle(host, dim, pos);
+}
+
+/// Record a transaction rollback closure for `pos` in `dim`.
+pub fn tx_record<U: FnOnce() + Send + 'static>(
+    host: &mut dyn mod_api::ServerHost,
+    dim: &str,
+    pos: [i32; 3],
+    snapshot: impl FnOnce() -> Option<U>,
+) {
+    crate::txundo::record(host, dim, pos, snapshot);
+}
+
 /// Всё нужное одной строкой: `use physblock::api::prelude::*;`.
 pub mod prelude {
     pub use super::arm::ArmPoint;

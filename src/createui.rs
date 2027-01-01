@@ -1516,7 +1516,7 @@ impl Board {
     /// Наибольший столбец и шаг отметок (`createBoard`).
     fn range(&self) -> (i32, i32) {
         if let Some(a) = self.amount {
-            return if a.time.is_some() { (DIODE_MAX, 10) } else { (a.max / a.step, 10) };
+            return if a.time.is_some() { (DIODE_MAX, 10) } else { (a.top() / a.step, 10) };
         }
         match (self.opts, self.filter) {
             (Some(set), _) => (set.values.len() as i32 - 1, 1),
@@ -2071,10 +2071,10 @@ mod tests {
         check(board(|_| ()), &[-256, -1, 1, 256]);
         check(board(|b| b.handle = true), &[-180, 45, 180]);
         check(board(|b| b.batch = true), &[0, 64, 99]);
-        let amount: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: 500, step: 5, default: 500, clipboard: "", slot: |_, _, _| None }.into()));
+        let amount: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: None, format: "", min: 5, max: crate::api::values::Limit::Fixed(500), step: 5, default: 500, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(amount)), &[5, 10, 250, 500]);
         assert_eq!(board(|b| b.amount = Some(amount)).value_of((0, 0)), 5);
-        let signed: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: 50, step: 1, default: -10, clipboard: "", slot: |_, _, _| None }.into()));
+        let signed: &'static crate::api::values::Number = Box::leak(Box::new(crate::api::values::Amount { key: "", side_key: None, title: "", row: "", above: Some(""), format: "", min: 1, max: crate::api::values::Limit::Fixed(50), step: 1, default: -10, clipboard: "", slot: |_, _, _| None }.into()));
         check(board(|b| b.amount = Some(signed)), &[-50, -10, -1, 1, 10, 50]);
         check(board(|b| b.strength = true), &[5, 180]);
         check(board(|b| b.diode = true), &[2, 160, 260]);
